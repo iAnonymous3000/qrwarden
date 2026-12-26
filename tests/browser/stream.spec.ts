@@ -9,6 +9,10 @@ const pair = new URL("../corpus/multi-selection.png", import.meta.url);
 test("the same pair in a file and a resampled camera stream has the same choices", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.addInitScript((png: number[]) => {
+    // A denied optional haptic must never strand an accepted frame.
+    Object.defineProperty(navigator, "vibrate", {
+      value: () => { throw new DOMException("Blocked", "NotAllowedError"); },
+    });
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {

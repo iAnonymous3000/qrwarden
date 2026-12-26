@@ -299,6 +299,11 @@ export function App(props: AppProps) {
     setView(next);
   };
 
+  // An old event may arrive after a new scan or even after returning to
+  // the same report. View identity retires those handlers immediately.
+  const canInteract = (): boolean =>
+    viewRef.current === view && !lockedRef.current && document.visibilityState === "visible";
+
   const navigation = useMemo(
     () =>
       new NavigationBroker(reports, (failure) => {
@@ -344,8 +349,12 @@ export function App(props: AppProps) {
     transitionView({ kind: "result", active: reports.activate(report) });
   };
 
+  const ownsReview = (): boolean =>
+    canInteract() && view.kind === "result" && reports.isLive(view.active) &&
+    navigation.confirmation === confirmation;
+
   const toggleReveal = (id: string): void => {
-    if (lockedRef.current || viewRef.current.kind !== "result") return;
+    if (!ownsReview() || confirmation !== null) return;
     setRevealed((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
@@ -436,7 +445,7 @@ export function App(props: AppProps) {
 
   const picker: PickerHandlers = {
     begin(input) {
-      if (lockedRef.current || viewRef.current !== view || !input.isConnected) return false;
+      if (!canInteract() || !input.isConnected) return false;
       pickerRef.current = input;
       setDragging(false);
       return true;
@@ -662,13 +671,17 @@ export function App(props: AppProps) {
           accepted.preview?.close();
           return;
         }
-        navigator.vibrate?.(30);
         const outcome = acceptedCameraOutcome(accepted);
         if (outcome === null) {
           transitionView({ kind: "error", problem: "reader-stopped" });
           return;
         }
         processOutcome(outcome);
+        try {
+          navigator.vibrate?.(30);
+        } catch {
+          // Haptic feedback is optional, including when the browser denies it.
+        }
       },
       onOverflow: () => {
         if (ownsView()) transitionView({ kind: "error", problem: "overflow" });
@@ -774,6 +787,7 @@ export function App(props: AppProps) {
   }, [clipboard, imageController, navigation, props.bridge, work]);
 
   const goHome = (): void => {
+    if (viewRef.current !== view) return;
     setUpdateActivationFeedback((current) =>
       current === "busy" ? null : current,
     );
@@ -781,6 +795,7 @@ export function App(props: AppProps) {
   };
 
   const resumeCamera = (): void => {
+    if (!canInteract() || pickerRef.current !== null) return;
     resetCameraTasks();
     setCameraUi(EMPTY_CAMERA_UI);
     work.begin();
@@ -788,6 +803,7 @@ export function App(props: AppProps) {
   };
 
   const navigateInfo = (kind: "privacy" | "about" | "glossary"): void => {
+    if (viewRef.current !== view) return;
     // ReportStore owns the only retained report. Leaving the result retires
     // every reveal and pending action, even when the report can be revisited.
     if (reports.active !== null) {
@@ -799,6 +815,7 @@ export function App(props: AppProps) {
   };
 
   const returnFromInfo = (): void => {
+    if (viewRef.current !== view) return;
     const active = reports.active;
     if (active === null) goHome();
     else transitionView({ kind: "result", active });
@@ -937,9 +954,7 @@ export function App(props: AppProps) {
                   type="button"
                   class="source-card source-camera"
                   disabled={controlsDisabled}
-                  onClick={() => {
-                    if (!lockedRef.current && viewRef.current.kind === "home") resumeCamera();
-                  }}
+                  onClick={resumeCamera}
                 >
                   <span class="source-icon camera-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" focusable="false">
@@ -1160,7 +1175,7 @@ export function App(props: AppProps) {
             headingRef={viewHeadingRef}
             onCancel={goHome}
             onChoose={(report) => {
-              if (viewRef.current === view && !lockedRef.current) showReport(report);
+              if (canInteract()) showReport(report);
             }}
             onUnavailable={() => {
               if (viewRef.current === view) transitionView({ kind: "error", problem: "reader-stopped" });
@@ -1191,16 +1206,21 @@ export function App(props: AppProps) {
             confirming={confirmation !== null}
             onDismiss={goHome}
             onToggle={toggleReveal}
-            onReview={(event) => setConfirmation(navigation.beginConfirmation(event, view.active))}
+            onReview={(event) => {
+              if (ownsReview()) setConfirmation(navigation.beginConfirmation(event, view.active));
+            }}
             onOpen={(event) => {
+              if (!ownsReview()) return;
               navigation.openReviewedLink(event, view.active, confirmation);
               setConfirmation(null);
             }}
             onCancel={() => {
+              if (!ownsReview()) return;
               navigation.clearConfirmation();
               setConfirmation(null);
             }}
             onCopy={(event, field) => {
+              if (!ownsReview() || confirmation !== null) return;
               if (field !== null) {
                 copyTargetRef.current = `field:${field.id}`;
                 clipboard.copy(event, view.active, field);

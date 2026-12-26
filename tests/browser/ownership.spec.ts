@@ -136,3 +136,42 @@ test("only files highlight the scanner and dropping never navigates", async ({ p
   await expect(page.locator(".sources")).toBeVisible();
   await expect(target).toHaveCount(0);
 });
+
+test("retired controls cannot reveal or discard the next review", async ({ page }) => {
+  await gotoControlled(page);
+  const scan = async () => {
+    await page.locator('input[type="file"]').setInputFiles(multi);
+    await page.getByRole("button", { name: /code 2.*wi-fi/i }).click();
+    await expect(page.locator("#field-value-password")).toHaveText("••••••••");
+  };
+  await scan();
+  const retired = await page.evaluateHandle(() => ({
+    reveal: document.querySelector<HTMLButtonElement>('[aria-controls="field-value-password"]')!,
+    exit: document.querySelector<HTMLButtonElement>(".result-actions button")!,
+  }));
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await scan();
+  // Exercise old handlers directly, as if an event were delivered late.
+  // An identical field id is not evidence that it is the same scan.
+  await retired.evaluate(({ reveal }) => reveal.click());
+  await expect(page.getByRole("button", { name: "Reveal password" })).toBeVisible();
+  await retired.evaluate(({ exit }) => exit.click());
+  await expect(page.locator("#field-value-password")).toHaveText("••••••••");
+  await retired.dispose();
+});
+
+test("a backgrounded page stays masked even if a reveal event arrives late", async ({ page }) => {
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(multi);
+  await page.getByRole("button", { name: /code 2.*wi-fi/i }).click();
+  await page.getByRole("button", { name: "Reveal password" }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const password = page.locator("#field-value-password");
+  await expect(password).toHaveText("••••••••");
+  await page.getByRole("button", { name: "Reveal password" }).evaluate((el) => (el as HTMLButtonElement).click());
+  await page.waitForFunction(() => document.readyState === "complete");
+  await expect(password).toHaveText("••••••••");
+});
