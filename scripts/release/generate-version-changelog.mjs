@@ -26,7 +26,8 @@ export function extractVersionChangelog(markdown, version) {
       `CHANGELOG.md must contain exactly one dated heading for ${version}; Unreleased or duplicate version headings are forbidden`,
     );
   }
-  if (new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+  const timestamp = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== date) {
     throw new Error(`CHANGELOG.md has an invalid release date for ${version}`);
   }
   const start = matches[0].index;

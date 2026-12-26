@@ -25,6 +25,10 @@ minisign -Vm minisign-0.12-linux.tar.gz -p minisign-upstream.pub
 
 ## Key custody
 
+The upstream key above verifies the Minisign downloads. QRWarden needs its own public key from the offline ceremony. Bring only that public `.pub` file to the development machine. Keep the private key, passphrase and backup offline.
+
+Preview the import with `npm run release:prepare -- --public-key "$OFFLINE_PUBLIC_KEY_FILE"`. The file needs one untrusted comment followed by the Base64 key. [Minisign 0.12 reads both lines with `-p`](https://github.com/jedisct1/minisign/blob/0.12/src/minisign.c#L240-L261). The verifier uses the bare key line for `-P`. Append `--write` to the preparation command after checking the output. Compare the published fingerprint and key bytes with the offline copy. See [local preparation](RELEASE.md#prepare-the-first-release-locally).
+
 - Generate the release key on an offline machine.
 - Protect the secret key with an interactively entered passphrase. Never use `-W` or no-password mode.
 - Never attach primary-key media to a networked development or CI machine.

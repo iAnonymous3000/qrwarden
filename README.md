@@ -85,14 +85,15 @@ npm run test:browser
 
 ## Release engineering
 
+Run `npm run release:status` for a read-only report of pending settings, commit signature, release context and Wrangler files. To preview approved public inputs one at a time, follow [Prepare the first release locally](RELEASE.md#prepare-the-first-release-locally). The preview leaves the development site and deployment controls untouched.
+
 Releases are produced by a fail-closed pipeline. The source is not presented as a signed public release until operator identity, canonical-domain, signing, deployment, and live-verification gates all pass. `npm run release:validate` is the automated local release gate: it requires `git verify-commit HEAD` to succeed against the maintainer's local trust configuration, requires the exact reproducible-release environment described below, rejects placeholder release constants, and runs the repository's source, build, reproducibility, unit, release, and browser checks. It does not perform the manual or hosted evidence gates in the release runbook.
 
 ```sh
 npm run validate:constants:development
 npm run validate:constants:release
 
-# release:validate enforces the reproducible-release environment contract and
-# fails with five environment errors if these are not set. See REPRODUCIBLE_BUILDS.md.
+# Set the reproducible release environment described in REPRODUCIBLE_BUILDS.md.
 export QRWARDEN_COMMIT="$(git rev-parse HEAD)"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
 export TZ=UTC LC_ALL=C LANG=C

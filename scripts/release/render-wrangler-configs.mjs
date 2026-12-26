@@ -2,6 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 
+import { validateReleaseConstants } from "./release-identity.mjs";
+
 const PLACEHOLDER = /(?:<[^>]+>|CHANGE_ME|SET_[A-Z0-9_]+)/;
 
 function requireLiteral(value, label) {
@@ -65,6 +67,18 @@ export function renderWranglerConfig(
   )}\n`;
 }
 
+export function wranglerFiles(constants, baseline) {
+  return new Map([
+    ["wrangler.jsonc", renderWranglerConfig(constants, baseline, false)],
+    ["wrangler.release.jsonc", renderWranglerConfig(constants, baseline, true)],
+    ["wrangler.preview.jsonc", renderWranglerConfig(constants, baseline, true, false)],
+    ["wrangler.triggers.production.jsonc", renderWranglerConfig(constants, baseline, false, true, false)],
+    ["wrangler.triggers.release.jsonc", renderWranglerConfig(constants, baseline, true, true, false)],
+    ["wrangler.triggers.preview.jsonc", renderWranglerConfig(constants, baseline, true, false, false)],
+    ["wrangler.triggers.closed.jsonc", renderWranglerConfig(constants, baseline, false, false, false)],
+  ]);
+}
+
 async function main() {
   const mode = process.argv[2];
   if (mode !== "--check" && mode !== "--write") {
@@ -73,38 +87,13 @@ async function main() {
   const constants = JSON.parse(
     await readFile(new URL("../../release/constants.json", import.meta.url), "utf8"),
   );
+  const errors = validateReleaseConstants(constants, { development: true });
+  if (errors.length) throw new TypeError(errors.join("\n"));
   const baseline = JSON.parse(
     await readFile(new URL("../../release/cloudflare-baseline.json", import.meta.url), "utf8"),
   );
-  const outputs = [
-    [new URL("../../wrangler.jsonc", import.meta.url), renderWranglerConfig(constants, baseline, false)],
-    [
-      new URL("../../wrangler.release.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, true),
-    ],
-    [
-      new URL("../../wrangler.preview.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, true, false),
-    ],
-    [
-      new URL("../../wrangler.triggers.production.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, false, true, false),
-    ],
-    [
-      new URL("../../wrangler.triggers.release.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, true, true, false),
-    ],
-    [
-      new URL("../../wrangler.triggers.preview.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, true, false, false),
-    ],
-    [
-      new URL("../../wrangler.triggers.closed.jsonc", import.meta.url),
-      renderWranglerConfig(constants, baseline, false, false, false),
-    ],
-  ];
-
-  for (const [target, expected] of outputs) {
+  for (const [file, expected] of wranglerFiles(constants, baseline)) {
+    const target = new URL("../../" + file, import.meta.url);
     if (mode === "--write") {
       await writeFile(target, expected);
       continue;

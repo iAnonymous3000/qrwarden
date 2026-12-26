@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
 import { parseHashManifest } from "./release-contract.mjs";
+import { checkKeyFile, KEY_FILE } from "./release-identity.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -69,14 +70,8 @@ async function minisignAvailable() {
   }
 }
 
-/**
- * `minisign -P` takes the bare base64 key, but release/constants.json holds the
- * public-key FILE body: validate-release-constants.mjs explicitly tolerates an
- * "untrusted comment:" line, and validate-release-readiness.mjs byte-matches
- * the whole constant against .well-known/qrwarden-release-key.pub, which always
- * carries one. Passing the comment line through made every signature check fail
- * at the ceremony, where there is no automated coverage to catch it.
- */
+// Minisign -P takes just the Base64 line. The reviewed .pub file used by
+// -p includes an untrusted comment above that line.
 export function bareMinisignKey(publicKey) {
   const line = publicKey
     .replace(/\r\n?/g, "\n")
@@ -237,14 +232,14 @@ async function main() {
 
   const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const constants = JSON.parse(await readFile(path.join(root, "release/constants.json"), "utf8"));
-  const publicKey = constants.signing?.minisignPublicKey;
-  if (typeof publicKey !== "string" || publicKey.length === 0 || /[<>]/u.test(publicKey)) {
-    process.stderr.write(
-      "signed-set verification: release/constants.json still holds a placeholder Minisign public key\n",
-    );
+  try {
+    checkKeyFile(constants.signing, await readFile(path.join(root, KEY_FILE), "utf8"));
+  } catch (error) {
+    process.stderr.write("signed-set verification: " + error.message + "\n");
     process.exitCode = 1;
     return;
   }
+  const publicKey = constants.signing.minisignPublicKey;
 
   const errors = await verifySignedSet({
     directory,

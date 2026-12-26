@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import process from "node:process";
 
 import { freshnessReport } from "./check-data-freshness.mjs";
+import { checkKeyFile, KEY_FILE, PENDING_KEY } from "./release/release-identity.mjs";
 import { extractVersionChangelog } from "./release/generate-version-changelog.mjs";
 
 const errors = [];
@@ -95,13 +96,14 @@ if (
 }
 
 const constants = await readJson("release/constants.json");
-const publicKey = await readFile(
-  new URL("../public/.well-known/qrwarden-release-key.pub", import.meta.url),
-  "utf8",
-);
-const expectedPublicKey = `${constants.signing.minisignPublicKey.replace(/\r\n?/g, "\n").replace(/\n+$/, "")}\n`;
-if (publicKey !== expectedPublicKey) {
-  errors.push("well-known public key must byte-match release constants");
+if (constants?.signing?.minisignPublicKey === PENDING_KEY) {
+  errors.push("well-known public key is pending the offline public signing key");
+} else {
+  try {
+    checkKeyFile(constants?.signing, await readFile(new URL("../" + KEY_FILE, import.meta.url), "utf8"));
+  } catch (error) {
+    errors.push(error.code === "ENOENT" ? "missing " + KEY_FILE : error.message);
+  }
 }
 
 if (errors.length > 0) {

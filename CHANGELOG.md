@@ -6,6 +6,8 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Added
 
+- A local release status command reports all pending checks in one run. Release preparation previews the files derived from the approved domain, public roster, public key and date. Each decision can be supplied separately.
+
 - Repository and exact-pinned toolchain, with privacy, threat-model, release, signing, manifest, and machine-readable release contracts.
 - Disposable same-origin decoder worker with pinned ZXing WASM, bounded image parsing/rasterization, ECI handling, QR-only limits, and multi-code selection data.
 - Pure offline analyzer with inert display fields, explicit action policies, URL/host/IDN/control-character signals, and machine-readable data-provenance status.
@@ -65,6 +67,8 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Vite 8.2.1 and Wrangler 4.123.0 replace 8.1.4 and 4.111.0, clearing one high and two moderate advisories in build-only transitive packages (`sharp`, `undici`, `postcss`). `sharp` no longer declares an install script at this version, so it leaves the reviewed `allowScripts` allowlist entirely and the lifecycle-script surface drops from four packages to three. No runtime dependency changed; `npm audit --omit=dev` reported no vulnerabilities before or after.
 
 ### Fixed
+
+- Builds and release checks now reject a public-key file that differs from the reviewed release identity. They also check the two-line file format used by Minisign 0.12. The missing-tool test works on machines with Minisign installed.
 
 - Keep active scans through first worker control, handle a returning system picker, and recover verified offline files on a later launch.
 - Show the domain before web actions, label embedded hosts and possible account actions, and keep partial fields out of clipboard actions.

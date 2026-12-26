@@ -45,12 +45,7 @@ At steady state, `_qrwarden-release-key.<canonical-domain>` has exactly one TXT 
 
 ## Generated Wrangler configurations
 
-After the canonical domain and release identity are committed, generate and review all seven configurations:
-
-```sh
-node scripts/release/render-wrangler-configs.mjs --write
-npm run release:wrangler:check
-```
+Use [local release preparation](../RELEASE.md#prepare-the-first-release-locally) to derive the TXT owner and all seven configurations from the approved [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). Review the files and run `npm run release:wrangler:check` before committing them. Writing these files does not change any Cloudflare setting. The profiles that enable previews apply only to the separate controlled release window described below.
 
 Their roles are intentionally narrow:
 

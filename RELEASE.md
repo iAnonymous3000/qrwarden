@@ -2,6 +2,40 @@
 
 Releases fail closed. `npm run release:validate` rejects placeholder values for the deliberately public release constants — canonical domain, DNS release-key owner, maintainer roster, and Minisign public key — requires `git verify-commit HEAD` to succeed against the maintainer's local trust configuration, and runs the repository's automated local source, build, reproducibility, release, and browser gates. The hosted workflow independently verifies the exact commit signature once through GitHub in its protected preflight; fresh build containers rely on that successful preflight and do not require an unprovisioned local keyring. These commands do not collect or validate every external fact. The manual and hosted evidence gates below (protected `main`, a signed clean commit, rendered Cloudflare state, physical-browser evidence, independent review, hosted dual-build and attestation evidence, signing-ceremony evidence, and production-rehearsal evidence) remain mandatory for every release.
 
+## Prepare the first release locally
+
+Run `npm run release:status` on any branch to see all four local checks. It reads the current commit and supplies the reproducibility settings to its child processes. A pending item returns a nonzero exit code. The command leaves the branch, files, DNS and hosting unchanged. GitHub protection, independent review and device tests still need separate evidence.
+
+Use `npm run release:prepare` for approved public inputs. Each option can be supplied on its own. The default prints the files that would change. Add `--write` only after reviewing the proposal. Run these examples from the repository root with the variables set to the real inputs.
+
+~~~sh
+npm run release:prepare -- --domain "$HOSTNAME_FOR_RELEASE"
+npm run release:prepare -- --maintainers "$PUBLIC_ROSTER_JSON"
+npm run release:prepare -- --public-key "$OFFLINE_PUBLIC_KEY_FILE"
+npm run release:prepare -- --date "$APPROVED_RELEASE_DATE"
+~~~
+
+| Input | Decision | Local output |
+| --- | --- | --- |
+| Domain | A lowercase hostname in a zone the operator controls, without a scheme or path. The development Pages address cannot serve as the DNS anchor. | The canonical host, TXT owner and seven Wrangler configurations. |
+| Maintainers | A JSON array with at least two consenting people. Each entry contains only `name` and `email`. Use unique names and unique lowercase public contact addresses. Keep the input file outside the checkout. | The public roster in `release/constants.json`. The validator cannot establish consent or independent custody. |
+| Public key | The two-line QRWarden `.pub` file from the offline ceremony in [SIGNING.md](SIGNING.md). Keep private material offline. | The public key with LF line endings, the fingerprint and the matching well-known file. A configured key cannot be replaced through this command. |
+| Date | A confirmed calendar date in `YYYY-MM-DD` format. Leave it unset while the release date is undecided. | Only the pending heading for the version in `package.json` changes. Existing dates cannot be overwritten. |
+
+For example, after approving the hostname, use the following commands to write and review only that decision.
+
+~~~sh
+npm run release:prepare -- --domain "$HOSTNAME_FOR_RELEASE" --write
+git status --short
+git diff -- release/constants.json
+npm run release:wrangler:check
+npm run release:status
+~~~
+
+Review newly generated files as well as the tracked diff. The tool refuses to overwrite a locally edited generated file. It prints a proposed TXT record once the domain and key are available. Compare the fingerprint with the offline record independently. This procedure never sets a DNS record, creates a Worker, changes the Pages pause, signs, commits, pushes or publishes.
+
+Before dispatch, verify that GitHub protects `main` and that the `production-release` environment has the intended reviewers and branch restrictions. [GitHub can create a referenced environment without protection rules](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments). A passing local check cannot establish either setting.
+
 ## Candidate gate
 
 1. Require protected `main`, a clean signed commit, exact tool/action/container pins, matching version metadata, exactly one dated changelog heading for that version, current PSL/IANA snapshots, reviewed Unicode data, passing CI/security/browser/offline/no-egress gates, and successful `npm run release:validate`. Accessibility verification consists of an axe-core baseline (`tests/browser/accessibility.spec.ts`, run by the CI browser job) asserting no WCAG 2.1 A/AA violations across the home, review, confirmation-dialog, recovery, and privacy states, plus the hand-written assertions in `tests/browser/` (forced-colors rendering, the skip link, and view focus handoff) and manual keyboard, screen-reader, and reduced-motion checks. The automated baseline covers five states in the light theme only; the dark palette, the camera views, and the remaining informational views are still manual.

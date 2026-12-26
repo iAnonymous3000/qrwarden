@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
 import { renderHashManifest } from "../../scripts/release/release-contract.mjs";
@@ -63,9 +63,8 @@ async function candidate(): Promise<string> {
   return directory;
 }
 
-// minisign is not installed in the test environment, and installing it is a
-// ceremony step rather than a test dependency, so these exercise every
-// structural check the verifier makes around the cryptographic one.
+// These fixtures exercise the structural checks. The CLI still requires
+// cryptographic verification for real release artifacts.
 const options = { version, commit, publicKey, verifySignatures: false } as const;
 
 describe("signed release set", () => {
@@ -175,10 +174,14 @@ describe("signed release set", () => {
 
   it("requires minisign before it will report a set as verified", async () => {
     const directory = await candidate();
-    const errors = await verifySignedSet({ directory, version, commit, publicKey });
-    // The environment has no minisign, so the verifier must refuse rather than
-    // silently downgrade to structural checks only.
-    expect(errors).toContainEqual(expect.stringContaining("minisign is not available"));
+    // Exercise the missing-binary branch even on a maintainer's signing machine.
+    vi.stubEnv("PATH", directory);
+    try {
+      const errors = await verifySignedSet({ directory, version, commit, publicKey });
+      expect(errors).toContainEqual(expect.stringContaining("minisign is not available"));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("rejects a malformed or re-commented signature file", async () => {

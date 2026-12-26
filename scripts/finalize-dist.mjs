@@ -11,6 +11,7 @@ import process from "node:process";
 import { gzipSync } from "node:zlib";
 import { injectManifest } from "workbox-build";
 
+import { checkKeyFile } from "./release/release-identity.mjs";
 import { expectedCspForClass } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
@@ -24,21 +25,13 @@ const sourceWasm = path.resolve(
 const releaseConstants = JSON.parse(
   await readFile(path.resolve("release/constants.json"), "utf8"),
 );
-const configuredPublicKey = releaseConstants.signing?.minisignPublicKey;
-if (
-  typeof configuredPublicKey === "string" &&
-  configuredPublicKey.length > 0 &&
-  !/[<>]/.test(configuredPublicKey)
-) {
-  const normalizedPublicKey = `${configuredPublicKey
-    .replace(/\r\n?/g, "\n")
-    .replace(/\n+$/, "")}\n`;
-  await writeFile(
-    path.join(DIST, ".well-known", "qrwarden-release-key.pub"),
-    normalizedPublicKey,
-    "utf8",
-  );
-}
+// Vite copies this public file verbatim. A build must expose any drift in
+// the reviewed input instead of silently replacing its bytes in dist.
+checkKeyFile(
+  releaseConstants.signing,
+  await readFile(path.join(DIST, ".well-known", "qrwarden-release-key.pub"), "utf8"),
+  { development: true },
+);
 
 function digest(algorithm, bytes, encoding = "hex") {
   return createHash(algorithm).update(bytes).digest(encoding);
