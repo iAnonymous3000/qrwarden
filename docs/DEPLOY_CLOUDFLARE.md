@@ -2,11 +2,13 @@
 
 ## Current Pages project
 
-The existing public development build runs on the Cloudflare Pages project `qrwarden`. On 26 December 2026 the active deployment stayed in place while Git-triggered production builds were disabled and the preview branch setting was set to `none`. A separate Access application restricts `*.qrwarden.pages.dev` to the project operator. The root `qrwarden.pages.dev` remains public.
+A push to `main` starts a Cloudflare Pages build for the public development site at `qrwarden.pages.dev`. Pages publishes a successful build automatically. GitHub Actions runs independently, so the site can update before CI finishes. The Pages project uses the label “production” for this unsigned development site.
 
-Read back both branch settings and the active deployment before relying on the pause. Check a preview address without signing in and verify that it redirects to Access. Check the public root separately. Changing branch settings alone leaves existing previews reachable. The pause does not prevent a manual release. Keep the Access policy in place when reviewing future branch settings.
+The `qrwarden` project sets preview branch deployments to `none`. This stops new automatic previews. A separate Cloudflare Access policy restricts `*.qrwarden.pages.dev` to the project operator, including existing deployment URLs. After changing branch settings, confirm that a signed-out visit to a preview redirects to Access and the public root still loads without signing in.
 
-For an approved manual update of the **development site**, start with the exact revision that passed both CI jobs on `main`. Follow [Reproducible builds](../REPRODUCIBLE_BUILDS.md) to compare the distribution with CI. Record the active Pages deployment before updating. After the update, check the root and public assets against that manifest, confirm the `X-QRWarden-Release` header, and test an installed copy both online and offline. Recheck branch settings and preview access. Keep the previous deployment available for rollback.
+To verify a deployment, compare the `X-QRWarden-Release` header with the deployed commit. Follow [Reproducible builds](../REPRODUCIBLE_BUILDS.md) to compare the distribution with CI, check the public files against the manifest and test an installed copy online and offline. Keep the previous deployment available for rollback.
+
+For an approved manual update, record the current deployment and use the exact revision that passed both CI jobs on `main`. If you need to prevent a concurrent push from publishing, pause automatic production builds and confirm the setting in Pages. Restore it after verification. Keep the preview restrictions in place throughout.
 
 See Cloudflare's [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) and [preview deployment access](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
 
