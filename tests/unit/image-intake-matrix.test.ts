@@ -261,3 +261,23 @@ describe("image intake validation matrix", () => {
     remove();
   });
 });
+
+it("retires an earlier worker even when its replacement fails validation", async () => {
+  const worker = new SuccessfulWorker();
+  const onResult = vi.fn();
+  const onProblem = vi.fn();
+  const controller = new ImageController({
+    workerFactory: () => worker as unknown as Worker,
+    onProblem,
+    onResult,
+  });
+  controller.choose([fileLike(42, "image/png")]);
+  worker.emit({ type: "ready" });
+  controller.choose([fileLike(1, "text/plain")]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(onProblem).toHaveBeenCalledExactlyOnceWith("unsupported-image-type");
+  expect(onResult).not.toHaveBeenCalled();
+  expect(worker.terminate).toHaveBeenCalledExactlyOnceWith();
+  expect(controller.busy).toBe(false);
+});

@@ -550,10 +550,6 @@ export function App(props: AppProps) {
   const [braveIos, setBraveIos] = useState(false);
   const pendingShareRef = useRef<readonly ShareIntakeEntry[]>([]);
   const [shareRevision, setShareRevision] = useState(0);
-  const infoReturnViewRef = useRef<Extract<View, { kind: "result" }> | null>(
-    null,
-  );
-
   useEffect(
     () => props.themeController.subscribe(setTheme),
     [props.themeController],
@@ -634,6 +630,7 @@ export function App(props: AppProps) {
       new NavigationBroker(reports, (failure) => {
         setConfirmation(null);
         if (failure === "link-changed") {
+          reports.drop();
           transitionView({ kind: "error", problem: "link-changed" });
         }
       }, () => lockedRef.current),
@@ -723,10 +720,6 @@ export function App(props: AppProps) {
       new ImageController({
         workerFactory: props.workerFactory,
         onResult: ({ outcome }) => {
-          if (scanSuspended.current) {
-            if (outcome.kind === "multiple") outcome.preview.bitmap.close();
-            return;
-          }
           processOutcome(outcome);
         },
         onProblem: (problem) => {
@@ -739,7 +732,7 @@ export function App(props: AppProps) {
   );
 
   const chooseImages = (files: readonly File[]): void => {
-    if (lockedRef.current) return;
+    if (lockedRef.current || !["home", "error"].includes(viewRef.current.kind)) return;
     work.begin();
     transitionView({ kind: "reading" });
     imageController.choose(files);
@@ -865,16 +858,28 @@ export function App(props: AppProps) {
     return () => props.statusEvents.removeEventListener("status", handler);
   }, [clipboard, navigation, props.statusEvents]);
 
-  useEffect(() => {
-    // A file drop must never navigate this document away from an active
-    // review. Only the unlocked home view consumes the file as a new scan;
-    // every other view prevents browser navigation without changing state.
-    // Consult refs at event time: passive effect cleanup can lag one paint
-    // behind navigation, leaving the previous render's handler briefly live.
-    return installDropNavigationGuard((files) => {
-      if (lockedRef.current || viewRef.current.kind !== "home") return;
-      chooseImages(files);
+  useLayoutEffect(() => {
+    // A transition claims its input synchronously. Passive listener cleanup
+    // can lag a render, so paste and drop consult the same live view as the
+    // share queue and picker. Never let a drop navigate away from a review.
+    const canReceive = (): boolean =>
+      !lockedRef.current && viewRef.current.kind === "home" &&
+      document.visibilityState === "visible";
+    const removeDropGuard = installDropNavigationGuard((files) => {
+      if (canReceive()) chooseImages(files);
     });
+    const onPaste = (event: ClipboardEvent): void => {
+      if (!canReceive() || event.clipboardData === null) return;
+      const files = filesFromDrop(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      chooseImages(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => {
+      removeDropGuard();
+      window.removeEventListener("paste", onPaste);
+    };
   }, [imageController, work]);
 
   useEffect(() => {
@@ -887,7 +892,7 @@ export function App(props: AppProps) {
     if (
       !canConsumeShare(
         lockedRef.current,
-        view.kind,
+        viewRef.current.kind,
         document.visibilityState,
       )
     ) {
@@ -922,20 +927,6 @@ export function App(props: AppProps) {
   }, []);
 
   useEffect(() => {
-    if (locked || view.kind !== "home") return;
-    const onPaste = (event: ClipboardEvent): void => {
-      const transfer = event.clipboardData;
-      if (transfer === null) return;
-      const files = filesFromDrop(transfer);
-      if (files.length === 0) return;
-      event.preventDefault();
-      chooseImages(files);
-    };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  }, [imageController, locked, view.kind, work]);
-
-  useEffect(() => {
     if (
       props.serviceWorker === null ||
       offlineState !== "ready" ||
@@ -956,7 +947,9 @@ export function App(props: AppProps) {
   }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, view.kind]);
 
   useEffect(() => {
-    if (view.kind !== "camera" || videoRef.current === null) return;
+    if (view.kind !== "camera" || viewRef.current !== view || work.suspended ||
+        videoRef.current === null) return;
+    const ownsView = (): boolean => viewRef.current === view && !scanSuspended.current;
     let adapter: CameraDecoderAdapter;
     try {
       adapter = new CameraDecoderAdapter(props.workerFactory);
@@ -968,7 +961,7 @@ export function App(props: AppProps) {
       video: videoRef.current,
       decoder: adapter,
       onAccepted: (accepted) => {
-        if (scanSuspended.current) {
+        if (!ownsView()) {
           accepted.preview?.close();
           return;
         }
@@ -1009,10 +1002,10 @@ export function App(props: AppProps) {
         });
       },
       onOverflow: () => {
-        if (!scanSuspended.current) transitionView({ kind: "error", problem: "overflow" });
+        if (ownsView()) transitionView({ kind: "error", problem: "overflow" });
       },
       onProblem: (problem) => {
-        if (scanSuspended.current) return;
+        if (!ownsView()) return;
         const mapped = problemFromCamera(problem);
         if (mapped !== null) {
           transitionView({ kind: "error", problem: mapped });
@@ -1025,7 +1018,7 @@ export function App(props: AppProps) {
         }
       },
       onDevices: (devices, activeDeviceId) => {
-        if (scanSuspended.current) return;
+        if (!ownsView()) return;
         setCameraUi((current) => {
           // The controller blanks the device list while a new stream starts so
           // choices from the previous stream cannot be acted on. The picker
@@ -1045,7 +1038,7 @@ export function App(props: AppProps) {
         });
       },
       onCapabilities: (capabilities) => {
-        if (scanSuspended.current) return;
+        if (!ownsView()) return;
         setCameraUi((current) => ({
           ...current,
           zoom: capabilities.zoom,
@@ -1064,7 +1057,7 @@ export function App(props: AppProps) {
     const start = controller.start();
     trackCameraTask(start);
     const finishStart = (): void => {
-      if (cameraRef.current === controller) {
+      if (ownsView() && cameraRef.current === controller) {
         setCameraUi((current) => ({ ...current, starting: false }));
       }
     };
@@ -1084,11 +1077,11 @@ export function App(props: AppProps) {
       if (requireHidden && document.visibilityState !== "hidden") return;
       work.suspend();
       imageController.cancel();
+      if (viewRef.current.kind === "camera" && cameraRef.current === null) {
+        transitionView({ kind: "error", problem: "camera-paused" });
+      }
       cameraRef.current?.suspend(true);
-      navigation.clearConfirmation();
-      clipboard.invalidate();
-      setConfirmation(null);
-      setRevealed(new Set());
+      clearReviewActions();
       const currentKind = viewRef.current.kind;
       if (currentKind === "reading") {
         transitionView({ kind: "error", problem: "image-stopped" });
@@ -1112,7 +1105,6 @@ export function App(props: AppProps) {
   }, [clipboard, imageController, navigation, props.bridge, work]);
 
   const goHome = (): void => {
-    infoReturnViewRef.current = null;
     setUpdateActivationFeedback((current) =>
       current === "busy" ? null : current,
     );
@@ -1127,34 +1119,26 @@ export function App(props: AppProps) {
   };
 
   const navigateInfo = (kind: "privacy" | "about" | "glossary"): void => {
-    const current = viewRef.current;
-    if (current.kind === "result" && reports.isLive(current.active)) {
-      infoReturnViewRef.current = current;
-    } else if (
-      current.kind !== "privacy" &&
-      current.kind !== "about" &&
-      current.kind !== "glossary"
-    ) {
-      infoReturnViewRef.current = null;
+    // ReportStore owns the only retained report. Leaving the result retires
+    // every reveal and pending action, even when the report can be revisited.
+    if (reports.active !== null) {
+      clearReviewActions();
+    } else {
       resetToHome(false);
     }
     transitionView({ kind });
   };
 
   const returnFromInfo = (): void => {
-    const previous = infoReturnViewRef.current;
-    infoReturnViewRef.current = null;
-    if (previous !== null && reports.isLive(previous.active)) {
-      transitionView(previous);
-      return;
-    }
-    goHome();
+    const active = reports.active;
+    if (active === null) goHome();
+    else transitionView({ kind: "result", active });
   };
 
   const offline = offlineCopy(offlineState);
   const controlsDisabled = locked;
   const infoBackLabel =
-    infoReturnViewRef.current === null
+    reports.active === null
       ? COPY.backToScanner
       : COPY.backToReview;
   const cameraTaskBusy = cameraTaskCount.current > 0;
@@ -1463,7 +1447,7 @@ export function App(props: AppProps) {
                       if (task === undefined) return;
                       trackCameraTask(task);
                       void task.then((applied) => {
-                        if (applied !== null) {
+                        if (applied !== null && viewRef.current === view) {
                           setCameraUi((current) => ({ ...current, zoomValue: applied }));
                         }
                       });
@@ -1484,6 +1468,7 @@ export function App(props: AppProps) {
                     if (task === undefined) return;
                     trackCameraTask(task);
                     void task.then((applied) => {
+                      if (viewRef.current !== view) return;
                       setCameraUi((current) => ({ ...current, torchEnabled: applied }));
                     });
                   }}

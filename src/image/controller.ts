@@ -97,6 +97,9 @@ export class ImageController {
   }
 
   choose(files: readonly File[]): void {
+    // Even a rejected replacement owns this choice. No earlier worker
+    // may publish over its error or keep the runtime busy.
+    this.cancel();
     if (files.length !== 1) {
       this.#onProblem("choose-one-image");
       return;
@@ -121,7 +124,6 @@ export class ImageController {
   }
 
   async #decode(file: File): Promise<void> {
-    this.cancel();
     const generation = this.#generation;
     let client: DecoderWorkerClient | null = null;
     let result: ImageScanResult | null = null;
