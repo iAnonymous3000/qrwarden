@@ -1130,6 +1130,37 @@ describe("service-worker release gate races", () => {
 });
 
 describe("idle update checks", () => {
+  it("does not send a network update check for each scan, but observes a local waiting release", async () => {
+    const harness = installHarness(new FakeWorker(readyState()));
+    const states: OfflineState[] = [];
+    const client = createClient({ onState: (state) => states.push(state) });
+    await client.gate();
+    await client.checkForUpdateWhenIdle();
+    await client.checkForUpdateWhenIdle();
+    harness.registration.waiting = new FakeWorker(waitingState());
+    await client.checkForUpdateWhenIdle();
+    expect(harness.registration.update).toHaveBeenCalledTimes(1);
+    expect(states.at(-1)).toBe("update-ready");
+  });
+
+  it("checks again in a long-running tab without persisting scan or update timestamps", async () => {
+    const harness = installHarness(new FakeWorker(readyState()));
+    const client = createClient({});
+    await client.gate();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      await client.checkForUpdateWhenIdle();
+      clock.mockReturnValue(101);
+      await client.checkForUpdateWhenIdle();
+      expect(harness.registration.update).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(3_600_101);
+      await client.checkForUpdateWhenIdle();
+      expect(harness.registration.update).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("bridges an update that is still installing when the check runs", async () => {
     const active = new FakeWorker(readyState());
     const harness = installHarness(active);

@@ -15,6 +15,10 @@ const QUERY_RETRY_MS = 500;
 const REGISTRATION_TIMEOUT_MS = 10_000;
 const MAX_REQUIRED_QUERY_ATTEMPTS = 3;
 const PREPARE_LEASE_MS = 60_000;
+// A return to the scanner is an idle opportunity, not a reason to tell
+// the host when each scan finished. Throttle only explicit network polls.
+// Browser updates, local waiting workers and release checks stay independent.
+const UPDATE_POLL_INTERVAL_MS = 60 * 60 * 1_000;
 const UPDATE_MARKER = "qrwarden-update-check";
 
 function readUpdateMarker(): string | null {
@@ -238,6 +242,7 @@ export class ServiceWorkerClient {
   #reloadStarted = false;
   #lease: UpdateLease | null = null;
   #listenersInstalled = false;
+  #nextUpdatePoll = 0;
   #gateInFlight: Promise<ReleaseGateResult> | null = null;
   #gateReplayRequested = false;
   #queryRetryTimer: number | null = null;
@@ -438,12 +443,19 @@ export class ServiceWorkerClient {
     ) {
       return;
     }
+    const registration = this.#registration;
     try {
-      await this.#registration.update();
+      const now = performance.now();
+      if (now >= this.#nextUpdatePoll && !registration.installing && !registration.waiting) {
+        // Claim the interval synchronously. Two idle notifications can arrive
+        // before update() settles. Nothing survives a document reload.
+        this.#nextUpdatePoll = now + UPDATE_POLL_INTERVAL_MS;
+        await registration.update();
+      }
       // update() resolves while a new worker may still be installing; bridge
       // the installing-to-waiting gap so the check observes the parked worker
       // instead of missing the update until the next lifecycle event.
-      const installing = this.#registration.installing;
+      const installing = registration.installing;
       if (installing !== null) {
         const state = await waitForState(
           installing,
@@ -454,11 +466,11 @@ export class ServiceWorkerClient {
           return;
         }
       }
-      if (!this.#options.isIdle()) {
-        return;
-      }
-      const waitingQuery = await queryWorker(this.#registration.waiting);
-      if (waitingQuery.kind === "unavailable") {
+      const stillIdle = (): boolean =>
+        registration === this.#registration && this.#lease === null && this.#options.isIdle();
+      if (!stillIdle()) return;
+      const waitingQuery = await queryWorker(registration.waiting);
+      if (!stillIdle() || waitingQuery.kind === "unavailable") {
         return;
       }
       const waitingState = queriedState(waitingQuery);
