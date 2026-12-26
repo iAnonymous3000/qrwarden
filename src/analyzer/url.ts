@@ -62,6 +62,19 @@ function rawHostPort(rawAuthority: string): RawHostPort {
   return { host: afterUserinfo, port: null };
 }
 
+/** Locate an @ only when the original spelling actually contains the
+ * reviewed ASCII host. Reuse the same authority boundaries as analysis.
+ * Never infer it from an @ in the path, query or fragment. */
+export function loginSeparator(display: string, asciiHostname: string): number | null {
+  const lexical = lexicalAuthority(display);
+  if (!lexical) return null;
+  const index = lexical.rawAuthority.lastIndexOf("@");
+  const { host } = rawHostPort(lexical.rawAuthority);
+  if (index < 0 || !host || host.length !== asciiHostname.length ||
+      host.toLowerCase() !== asciiHostname) return null;
+  return lexical.prefix.length + index;
+}
+
 function normalizePercentHex(value: string): string {
   return value.replace(/%[0-9a-f]{2}/gi, (match) => match.toUpperCase());
 }

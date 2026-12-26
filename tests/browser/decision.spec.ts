@@ -35,6 +35,16 @@ test("the first phone screen identifies the site, explains @ and gives an exit",
   await expect(page.locator(".result-actions button")).toHaveCount(1);
   await expect(page.locator("main")).not.toContainText("catalogue");
   await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  const source = page.locator(".result-card summary");
+  await expect(source).toBeFocused();
+  await page.keyboard.press("Enter");
+  const original = page.locator("#field-value-original");
+  await expect(original.locator("mark")).toHaveText("@");
+  await expect(original.locator("strong")).toHaveText("books.example.org");
+  await expect(original).toHaveText("https://catalogue.example.com@books.example.org/");
+  await page.keyboard.press("Enter");
+  await expect(original).toHaveCount(0);
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(exit).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#hero-title")).toBeFocused();
@@ -76,6 +86,7 @@ test("copying the exact code is distinct from copying a redacted summary", async
     };
   });
   await gotoControlled(page);
+  await page.setViewportSize({ width: 320, height: 568 });
   await scan(page, parking);
   const summary = page.getByRole("button", { name: COPY.copyReportButton });
   const copy = page.getByRole("button", { name: "Copy original text", exact: true });
@@ -87,7 +98,7 @@ test("copying the exact code is distinct from copying a redacted summary", async
   const value = await page.locator("body").getAttribute("data-write");
   expect(value).toContain("pay.north-lot.pages.dev");
   expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
-  await page.getByText("Show original QR content", { exact: true }).click();
+  await page.getByText("Show original address", { exact: true }).click();
   await expect(page.locator("#field-value-original")).toHaveText(exact);
   await copy.click();
   await expect(page.locator("body")).toHaveAttribute("data-write", exact);

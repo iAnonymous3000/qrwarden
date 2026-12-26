@@ -12,7 +12,7 @@ export const COPY = Object.freeze({
   primaryMessage: "Inspect a QR code",
   privacyStatement: "Scans stay in this browser. The camera and image picker work without uploading your images.",
   noReviewHeading: "Check the address.",
-  noReviewBody: "Compare the entire site name with an address you already trust.",
+  noReviewBody: "Compare the full site name with one you trust.",
   openingDisabledHeading: "Opening is disabled.",
   userInfoBody:
     "The site starts after @. We block this link because login text before the @ sign can look like a site name.",
@@ -192,7 +192,7 @@ export const COPY = Object.freeze({
   webSummaryNote: "Includes the site name and review details. Hides logins, path segments and parameter values.",
   summaryNote: "Includes the type of code and review details. Private fields stay hidden even after you reveal them.",
   imageTypes: "JPEG, PNG or WebP · Up to 25 MB",
-  openNotice: "Opens the full address in your browser or another app.",
+  openNotice: "Opens the full address in a browser or app.",
   versionFailed:
     "Scanning is paused. Reload online to check the app files. If that fails, try another browser.",
   awaitingCamera: "Allow camera access when prompted.",
@@ -257,7 +257,8 @@ export const COPY = Object.freeze({
   unicodeSpelling: "Also written as",
   hostToCheck: "First site",
   hostAfterLogin: "First site · after @",
-  loginWarning: "The original may show a username or password.",
+  originalAddress: "original address",
+  loginWarning: "May show a username or password.",
   actualDestination: "Address with private details hidden",
   redirectCaution: "We haven’t visited this site or checked who runs it. It may send you elsewhere.",
   signalsHeading: "Details to notice",

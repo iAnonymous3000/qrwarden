@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { analyzeText } from "../../src/analyzer";
+import { analyzeText, loginSeparator } from "../../src/analyzer";
 import { COPY } from "../../src/copy";
 import { reviewFor } from "../../src/render/review";
 
 describe("the decision shown before acting", () => {
+  it("only marks the authority separator before the displayed site", () => {
+    const prefix = "https://demo@example.org";
+    const host = "books.example.org";
+    expect(loginSeparator(prefix + "@BOOKS.example.org:8080/hi@other", host)).toBe(prefix.length);
+    expect(loginSeparator("https://" + host + "/?email=demo@" + host, host)).toBeNull();
+    expect(loginSeparator(prefix + "@different.example.org", host)).toBeNull();
+    expect(loginSeparator("https:demo@" + host, host)).toBeNull();
+    expect(loginSeparator("https://demo@%62ooks.example.org", host)).toBeNull();
+  });
+
   it("explains the login even when special-use and HTTP signals precede it", () => {
     const decision = reviewFor(analyzeText("http://carpark.example.com@books.example.org/"));
     expect(decision).toMatchObject({

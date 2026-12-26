@@ -2,7 +2,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
 import { canCopyField, type ClipboardStatus } from "../action/clipboard";
-import type { AnalysisReport, DisplayField } from "../analyzer";
+import { loginSeparator, type AnalysisReport, type DisplayField } from "../analyzer";
 import { COPY } from "../copy";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
 import { kindLabel, reviewFor } from "./review";
@@ -159,10 +159,31 @@ function EmbeddedSites({ names, revealed, onToggle, locked }:
   );
 }
 
-function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, warnLogin }:
-  ReviewControls & { field: DisplayField; warnLogin: boolean }) {
-  const sentence = fieldLabelForSentence(field.label);
-  const { masked, value } = presentFieldValue(field, revealed.has(field.id), locked);
+function AddressText({ value, host }: { value: string; host: string }) {
+  const at = loginSeparator(value, host);
+  if (at === null) return <>{value}</>;
+  const end = at + 1 + host.length;
+  return <>{value.slice(0, at)}<wbr /><mark>@</mark><strong>{value.slice(at + 1, end)}</strong>{value.slice(end)}</>;
+}
+
+function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, address, loginHost }:
+  ReviewControls & { field: DisplayField; address?: boolean; loginHost?: string | null }) {
+  const valueRef = useRef<HTMLElement>(null);
+  const showing = !locked && revealed.has(field.id);
+  useLayoutEffect(() => {
+    const value = valueRef.current;
+    if (!showing || !value) return;
+    // Leave the trigger under the pointer whenever possible. Reveal the
+    // text only as far as necessary, keeping long values at their start.
+    const viewport = window.visualViewport;
+    const height = viewport?.height ?? window.innerHeight;
+    const rect = value.getBoundingClientRect();
+    const bottom = rect.top + Math.min(rect.height, height / 3);
+    const clipped = bottom - height - (viewport?.offsetTop ?? 0);
+    if (clipped > 0) window.scrollBy(0, Math.ceil(clipped) + 8);
+  }, [showing]);
+  const sentence = address ? COPY.originalAddress : fieldLabelForSentence(field.label);
+  const { masked, value } = presentFieldValue(field, showing, locked);
   const expanded = !masked && !locked;
   const valueId = `field-value-${field.id}`;
   const empty = value === "";
@@ -179,8 +200,10 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, warn
     </button>
   ) : null;
   const displayed = (
-    <bdi id={valueId} dir="auto" class="field-value">
-      {empty ? COPY.emptyField : value}
+    <bdi ref={valueRef} id={valueId} dir="auto" class="field-value">
+      {loginHost && showing && complete && !field.escapedForDisplay
+        ? <AddressText value={value} host={loginHost} />
+        : empty ? COPY.emptyField : value}
     </bdi>
   );
   const notices = !masked && (
@@ -209,15 +232,15 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, warn
       </div>
       {disclosure ? (
         locked ? <span class="field-value" aria-disabled="true">{COPY.lockedFieldDetails}</span> :
-          <details class="field-disclosure" open={revealed.has(field.id)}>
-            <summary aria-describedby={warnLogin ? "login-warning" : undefined} onClick={(event) => {
+          <details class="field-disclosure" open={showing}>
+            <summary aria-describedby={loginHost ? "login-warning" : undefined} onClick={(event) => {
               event.preventDefault();
               onToggle(field.id);
             }}>
               <span class="summary-closed-label">{COPY.showField(sentence)}</span>
               <span class="summary-open-label">{COPY.hideField(sentence)}</span>
             </summary>
-            {revealed.has(field.id) && <>{displayed}{copy}{receipt}</>}
+            {showing && <>{displayed}{copy}{receipt}</>}
           </details>
       ) : (
         <>
@@ -237,7 +260,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, warn
           {receipt}
         </>
       )}
-      {warnLogin && <p class="microcopy" id="login-warning">{COPY.loginWarning}</p>}
+      {loginHost && <p class="microcopy" id="login-warning">{COPY.loginWarning}</p>}
       {notices}
       {field.sensitive && <p class="microcopy">{COPY.revealWarning}</p>}
     </div>
@@ -261,11 +284,13 @@ export function ResultView(props: ResultProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
-  // Make the exact source discoverable adjacent to the redacted address.
-  // For structured codes, show useful values before the parser’s inventory.
-  const fields = [...report.displayFields];
-  if (web) fields.sort((a, b) => Number(b.id === "original") - Number(a.id === "original"));
-  else fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
+  // A web address needs to be inspectable before leaving. Keep a single
+  // disclosure next to the decision, using the same masking and copy rules
+  // as other fields. Malformed text without a recipient stays in the list.
+  const original = site && report.displayFields.find((field) => field.id === "original");
+  const fields = report.displayFields.filter((field) => field !== original);
+  fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
+  const controls = { locked, revealed, onToggle, feedback, onCopy: props.onCopy };
   const login = site !== null && orderedSignals.some((item) => item.code === "userinfo");
   const embedded = !web && orderedSignals.find((item) => item.privateHosts)?.privateHosts;
   const description = site ? "result-kind recipient result-reason caution"
@@ -353,6 +378,7 @@ export function ResultView(props: ResultProps) {
                 <p id="result-reason">{status.body}</p>
               </div>
             </div>
+            {original && <EvidenceRow field={original} address loginHost={login ? site.host : null} {...controls} />}
             {embedded && (
               <div class="embedded-note">
                 <p id="embedded-notice">{COPY.embeddedNotice}</p>
@@ -412,9 +438,7 @@ export function ResultView(props: ResultProps) {
           {web && summaryTools}
           <div class="field-list">
             {fields.map((field) => (
-              <EvidenceRow key={field.id} field={field} locked={locked} revealed={revealed}
-                warnLogin={login && field.id === "original"}
-                feedback={feedback} onToggle={onToggle} onCopy={props.onCopy} />
+              <EvidenceRow key={field.id} field={field} {...controls} />
             ))}
           </div>
         </section>

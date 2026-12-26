@@ -67,6 +67,32 @@ test("choosing the same image twice allows different codes and retires private d
   await expect(page.locator("main")).not.toContainText("correct horse");
 });
 
+test("revealing an address shows the text and hiding it restores the decision", async ({ page }) => {
+  await gotoControlled(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator('input[type=file]').setInputFiles(
+    new URL("./fixtures/parking.png", import.meta.url).pathname,
+  );
+  const disclosure = page.locator(".result-card summary");
+  const value = page.locator("#field-value-original");
+  const site = page.locator(".site-name");
+  await expect(site).toHaveText("pay.north-lot.pages.dev");
+  await expect(disclosure).toBeInViewport({ ratio: 1 });
+  await expect(value).toHaveCount(0);
+  const target = await disclosure.boundingBox();
+  await disclosure.tap();
+  await expect(value).toBeInViewport({ ratio: 1 });
+  await expect(value).toContainText("ticket=CANARY-17");
+  await expect(page.getByRole("button", { name: "Copy original text" })).toBeInViewport({ ratio: 1 });
+  expect(await disclosure.boundingBox()).toEqual(target);
+  await disclosure.tap();
+  await expect(value).toHaveCount(0);
+  await expect(site).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Scan again" })).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await fits(page);
+});
+
 test("a rotated confirmation shows the first site and can be canceled by touch", async ({ page }) => {
   const size = page.viewportSize()!;
   await gotoControlled(page);
