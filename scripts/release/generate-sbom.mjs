@@ -35,16 +35,18 @@ function canonicalPurl(component) {
   return npmPurl(name, component.version);
 }
 
-function purlFromRawRef(reference) {
-  if (typeof reference !== "string" || reference.length === 0) {
-    throw new Error("CycloneDX dependency reference must be a nonempty string");
+// CycloneDX references are opaque. In particular, the generator emits a
+// repository qualifier on the root purl that is absent from its bom-ref.
+function componentReferences(raw) {
+  const references = new Map();
+  for (const component of [raw.metadata.component, ...raw.components]) {
+    const ref = component["bom-ref"];
+    if (typeof ref !== "string" || ref.length === 0 || references.has(ref)) {
+      throw new Error("CycloneDX component requires a unique, nonempty bom-ref");
+    }
+    references.set(ref, canonicalPurl(component));
   }
-  const leaf = reference.slice(reference.lastIndexOf("|") + 1);
-  const separator = leaf.lastIndexOf("@");
-  if (separator <= 0 || separator === leaf.length - 1) {
-    throw new Error(`cannot canonicalize CycloneDX dependency reference: ${reference}`);
-  }
-  return npmPurl(leaf.slice(0, separator), leaf.slice(separator + 1));
+  return references;
 }
 
 function stableArray(values, key) {
@@ -144,22 +146,25 @@ function mergeComponents(left, right) {
   return merged;
 }
 
-function normalizeDependencies(rawDependencies, allowedPurls) {
+function normalizeDependencies(rawDependencies, allowedPurls, references, root) {
   const merged = new Map();
   for (const dependency of rawDependencies ?? []) {
-    const reference = purlFromRawRef(dependency.ref);
+    const reference = references.get(dependency.ref);
     if (!allowedPurls.has(reference)) {
-      throw new Error(`CycloneDX dependency has no component: ${reference}`);
+      throw new Error(`CycloneDX dependency has no component: ${dependency.ref}`);
     }
     const dependsOn = merged.get(reference) ?? new Set();
     for (const rawChild of dependency.dependsOn ?? []) {
-      const child = purlFromRawRef(rawChild);
+      const child = references.get(rawChild);
       if (!allowedPurls.has(child)) {
-        throw new Error(`CycloneDX dependency edge has no component: ${child}`);
+        throw new Error(`CycloneDX dependency edge has no component: ${rawChild}`);
       }
       if (child !== reference) dependsOn.add(child);
     }
     merged.set(reference, dependsOn);
+  }
+  if (!merged.has(root)) {
+    throw new Error("raw SBOM dependency graph is missing the application root");
   }
   for (const purl of allowedPurls) {
     if (!merged.has(purl)) merged.set(purl, new Set());
@@ -213,6 +218,9 @@ export function normalizeCycloneDx(
   const componentsByPurl = new Map();
   for (const rawComponent of raw.components) {
     const component = normalizeComponent(rawComponent);
+    if (component.purl === application.purl) {
+      throw new Error("CycloneDX component duplicates the application purl");
+    }
     const previous = componentsByPurl.get(component.purl);
     componentsByPurl.set(
       component.purl,
@@ -240,11 +248,10 @@ export function normalizeCycloneDx(
   }
 
   const allowedPurls = new Set([application.purl, ...componentPurls]);
-  const dependencies = normalizeDependencies(raw.dependencies, allowedPurls);
+  const dependencies = normalizeDependencies(
+    raw.dependencies, allowedPurls, componentReferences(raw), application.purl,
+  );
   const applicationDependency = dependencies.find(({ ref }) => ref === application.purl);
-  if (applicationDependency === undefined) {
-    throw new Error("normalized SBOM dependency graph is missing the application root");
-  }
   applicationDependency.dependsOn = [...new Set([
     ...applicationDependency.dependsOn,
     ...normalizedDataComponents.map(({ purl }) => purl),

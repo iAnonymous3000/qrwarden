@@ -310,6 +310,31 @@ describe("CycloneDX normalization", () => {
     await validateCycloneDxJson(JSON.stringify(first));
   });
 
+  it("resolves opaque references and keeps the root repository qualifier", () => {
+    const root = "pkg:npm/qrwarden@0.1.0?vcs_url=git%2Bhttps%3A%2F%2Fexample.org%2Frepo.git";
+    const raw = {
+      bomFormat: "CycloneDX",
+      specVersion: "1.6",
+      metadata: {
+        component: { name: "qrwarden", version: "0.1.0", "bom-ref": "qrwarden@0.1.0", purl: root },
+        tools: { components: [{ group: "@cyclonedx", name: "cyclonedx-npm", version: "6.0.0" }] },
+      },
+      components: [{ name: "alpha", version: "1.0.0", "bom-ref": "library-1" }],
+      dependencies: [{ ref: "qrwarden@0.1.0", dependsOn: ["library-1"] }],
+    };
+    const options = { version: "0.1.0", commit, epoch: 1_700_000_000 };
+    const normalized = normalizeCycloneDx(raw, options);
+    expect(normalized.metadata.component["bom-ref"]).toBe(root);
+    expect(normalized.dependencies).toContainEqual({ ref: root, dependsOn: ["pkg:npm/alpha@1.0.0"] });
+    expect(() => normalizeCycloneDx({ ...raw, dependencies: [] }, options)).toThrow("application root");
+    expect(() => normalizeCycloneDx({
+      ...raw, components: [...raw.components, ...raw.components],
+    }, options)).toThrow("unique");
+    // An unresolved reference must fail even if its final package name is familiar.
+    raw.dependencies[0]!.dependsOn = ["other|alpha@1.0.0"];
+    expect(() => normalizeCycloneDx(raw, options)).toThrow("no component");
+  });
+
   it("implements RFC 4122 UUIDv5", () => {
     expect(uuidV5("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "www.example.com")).toBe(
       "2ed6657d-e927-568b-95e1-2665a8aea6a2",
