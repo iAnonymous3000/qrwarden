@@ -78,7 +78,7 @@ describe("special-use hostname classification", () => {
     ["printer.local", "Multicast DNS .local"],
     ["gateway.home.arpa", "Home network home.arpa"],
   ] as const)("classifies %s for explicit review", (hostname, category) => {
-    expect(classifyLocalHostname(hostname)).toBe(category);
+    expect(classifyLocalHostname(hostname)?.category).toBe(category);
   });
 
   it("leaves ordinary public hostnames and the DNS root outside special-use review", () => {

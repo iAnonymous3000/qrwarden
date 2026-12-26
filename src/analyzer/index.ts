@@ -178,14 +178,8 @@ function ensureExactStructuredSource(
 
   const highlights = fields.value.slice(1);
   return createReport({
-    kind: report.kind,
+    ...report,
     fields: [...highlights, original],
-    signals: report.signals,
-    limitations: report.limitations,
-    actionPolicy: report.actionPolicy,
-    ...(report.canonicalHref === undefined
-      ? {}
-      : { canonicalHref: report.canonicalHref }),
   });
 }
 
@@ -219,7 +213,7 @@ function appendAssumedIso88591Signal(
   }
 
   return createReport({
-    kind: report.kind,
+    ...report,
     fields: report.displayFields,
     signals: [
       ...report.signals,
@@ -230,11 +224,6 @@ function appendAssumedIso88591Signal(
         "The symbol did not declare an ECI encoding, and its bytes were not valid UTF-8, so QRWarden interpreted them as ISO-8859-1.",
       ),
     ],
-    limitations: report.limitations,
-    actionPolicy: report.actionPolicy,
-    ...(report.canonicalHref === undefined
-      ? {}
-      : { canonicalHref: report.canonicalHref }),
   });
 }
 

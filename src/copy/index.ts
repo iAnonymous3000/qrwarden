@@ -20,6 +20,9 @@ export const COPY = Object.freeze({
   reviewHeading: "Review before opening.",
   reviewBody: (count: number): string =>
     `${count} ${count === 1 ? "detail" : "details"} to review`,
+  sharedSuffixNote: (suffix: string) =>
+    `Sites under ${suffix} can have different owners.`,
+  exampleNote: "This site name is reserved for examples. Check why it’s here.",
   loopbackNote: "This link points back to this device. It could reach a service running here.",
   reviewReasons: Object.freeze({
     "forbidden-authority-character": "The site name or login contains a hidden or forbidden character.",

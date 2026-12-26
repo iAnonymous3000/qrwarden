@@ -275,7 +275,8 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
   };
   const asciiHostname = parsed.hostname;
   const ip = classifyIp(asciiHostname);
-  const localCategory = ip === null ? classifyLocalHostname(asciiHostname) : null;
+  const local = ip === null ? classifyLocalHostname(asciiHostname) : null;
+  let hostContext: AnalysisReport["hostContext"] = ip?.scope ?? local?.scope;
   const trailingDot = asciiHostname.endsWith(".");
   const delimiters = urlDelimiterPresence(parsed);
   const raw = lexical === null ? null : rawHostPort(lexical.rawAuthority);
@@ -328,6 +329,9 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
 
   if (ip === null) {
     const domain = registrableDomain(asciiHostname);
+    if (!hostContext && domain.section === "private" && domain.registrableDomain) {
+      hostContext = { privateSuffix: domain.publicSuffix };
+    }
     addField(
       "registrable-domain",
       "Registrable domain",
@@ -467,7 +471,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     );
   }
   const specialCategory =
-    ip !== null && ip.special && !ip.globallyReachable ? ip.category : localCategory;
+    ip !== null && ip.special && !ip.globallyReachable ? ip.category : local?.category;
   if (specialCategory !== undefined && specialCategory !== null) {
     addField("destination-category", "Destination category", specialCategory, {
       reportPolicy: "safe",
@@ -628,6 +632,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
   return createReport({
     kind: "web-url",
     canonicalHref: parsed.href,
+    ...(hostContext === undefined ? {} : { hostContext }),
     fields: fields.value,
     signals,
     actionPolicy,

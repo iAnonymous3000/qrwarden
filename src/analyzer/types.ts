@@ -96,11 +96,15 @@ export interface AnalysisSignal {
   readonly privateHosts?: readonly string[];
 }
 
+/** Context for explaining an already parsed host. Never grants an action. */
+export type HostContext = "loopback" | "example" | { readonly privateSuffix: string };
+
 export interface AnalysisReport {
   readonly schemaVersion: 1;
   readonly analyzerVersion: string;
   readonly kind: PayloadKind;
   readonly canonicalHref?: string;
+  readonly hostContext?: HostContext;
   readonly displayFields: readonly DisplayField[];
   readonly signals: readonly AnalysisSignal[];
   readonly limitations: readonly string[];

@@ -1408,11 +1408,18 @@ describe("decoder trust boundary and report bounds", () => {
       "analyzerVersion",
       "kind",
       "canonicalHref",
+      "hostContext",
       "displayFields",
       "signals",
       "limitations",
       "actionPolicy",
     ]);
+    expect(report.hostContext).toBe("example");
+    expect(analyzeText("https://parking.sample-site.org/")).not.toHaveProperty("hostContext");
+    const shared = analyzeText("https://visitor.pages.dev/?next=https://test.example");
+    expect(shared.hostContext).toEqual({ privateSuffix: "pages.dev" });
+    expect(Object.isFrozen(shared.hostContext)).toBe(true);
+    expect(shared.actionPolicy).toBe("confirm-web");
     for (const prohibited of ["verdict", "score", "confidence"]) {
       expect(prohibited in report).toBe(false);
     }

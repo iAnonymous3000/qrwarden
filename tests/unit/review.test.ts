@@ -42,6 +42,37 @@ describe("the decision shown before acting", () => {
     expect(decision.status.body).toBe(COPY.loopbackNote);
   });
 
+  it("distinguishes mapped loopback from translated addresses and ignores display labels", () => {
+    const report = analyzeText("http://[::ffff:127.0.0.1]:8080/");
+    const fields = report.displayFields.map((field) => field.id === "destination-category"
+      ? { ...field, value: "Test label" } : field);
+    expect(reviewFor({ ...report, displayFields: fields }).status.body).toBe(COPY.loopbackNote);
+    expect(reviewFor(analyzeText("https://[64:ff9b::7f00:1]")).status.body).not.toBe(COPY.loopbackNote);
+    expect(reviewFor(analyzeText("http://service.localhost.:4444")).status.body).toBe(COPY.loopbackNote);
+  });
+
+  it("points out the shared ending without confusing it with a similarly named subdomain", () => {
+    const tenant = reviewFor(analyzeText("https://parking.pages.dev./ticket"));
+    expect(tenant.status.body).toContain("pages.dev");
+    expect(tenant.policy).toBe("open-web");
+    const example = reviewFor(analyzeText("https://book.example.org"));
+    expect(example.status.body).toBe(COPY.exampleNote);
+    expect(example.policy).toBe("confirm-web");
+    expect(reviewFor(analyzeText("https://book.example.org.test")).status.body).not.toBe(COPY.exampleNote);
+    expect(tenant.site?.parent).toBeNull();
+    const other = reviewFor(analyzeText("https://parking.pages.dev.other-site.org"));
+    expect(other.status.body).not.toContain("pages.dev");
+    expect(other.site?.parent).toBe("other-site.org");
+  });
+
+  it("only shows a shorter parent that matches whole labels in the first site", () => {
+    const report = analyzeText("https://leaf.site-test.org/");
+    const fields = report.displayFields.map((field) => field.id === "registrable-domain"
+      ? { ...field, value: "test.org" } : field);
+    expect(reviewFor({ ...report, displayFields: fields }).site?.parent).toBeNull();
+    expect(reviewFor(analyzeText("https://books.example.org./")).site?.parent).toBe("example.org");
+  });
+
   it("presents the correct tenant, retaining the whole name and the alternate spelling", () => {
     const decision = reviewFor(analyzeText("https://bücher.parking.pages.dev/"));
     expect(decision.site).toEqual({

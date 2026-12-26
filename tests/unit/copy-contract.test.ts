@@ -7,11 +7,11 @@ import * as copyModule from "../../src/copy";
 import { COPY } from "../../src/copy";
 
 const SOURCE_SHA256: Readonly<Record<string, string>> = {
-  "index.ts": "0f84dc0c379b0333a5bd429a58763980c434e8edd35259db1433ed451e40e32a",
+  "index.ts": "65b8c67e594288c1e27cce1392947d59aa508c0702db1ef1028b187ad81bf270",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "db5b46fa6bd95022a00a1f06e5c8c9940ed1ae7596dfa1c5a73157dd1fb4f4c0";
-const COPY_KEY_COUNT = 257;
+  "7c13d46db8efd9d7ead5f5e5a6fff6c6f0180d5ffa15ef71a8d3c3e41f42525d";
+const COPY_KEY_COUNT = 259;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -26,6 +26,8 @@ function materialize(key: string, value: unknown): string {
     throw new TypeError(`Unexpected copy export type for ${key}`);
   }
   switch (key) {
+    case "sharedSuffixNote":
+      return (value as (suffix: string) => string)("pages.dev");
     case "reviewBody":
       return (value as (count: number) => string)(7);
     case "copyField":

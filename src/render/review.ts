@@ -26,11 +26,13 @@ function webReason(report: AnalysisReport): { body: string; primary?: AnalysisSi
     const block = blockingReasons.find((code) => codes.has(code));
     return block ? { body: COPY.reviewReasons[block], primary: block } : { body: COPY.unavailableLinkBody };
   }
-  if (report.displayFields.some((field) => field.id === "destination-category" &&
-    (field.value === "Loopback" || field.value === "Loopback Address" || field.value === "Localhost"))) {
+  if (report.hostContext === "loopback") {
     return { body: COPY.loopbackNote, primary: "local-or-special-destination" };
   }
   const reason = reviewReasons.find((code) => codes.has(code));
+  if (reason === "local-or-special-destination" && report.hostContext === "example") {
+    return { body: COPY.exampleNote, primary: reason };
+  }
   return reason ? { body: COPY.reviewReasons[reason], primary: reason } : { body: COPY.noReviewBody };
 }
 
@@ -87,9 +89,10 @@ function statusForReport(report: AnalysisReport): {
       tone: "review",
     };
   }
+  const suffix = typeof report.hostContext === "object" ? report.hostContext.privateSuffix : null;
   return {
     heading: COPY.noReviewHeading,
-    body: COPY.noReviewBody,
+    body: suffix && suffix.length <= 40 ? COPY.sharedSuffixNote(suffix) : COPY.noReviewBody,
     tone: "neutral",
   };
 }
@@ -106,7 +109,8 @@ export function firstSite(report: AnalysisReport) {
   if (!host) return null;
   const unicode = field("unicode-hostname");
   const domain = field("registrable-domain");
-  const parent = domain && domain !== "Not available" && domain !== host ? domain : null;
+  // A terminal DNS dot does not make this a subdomain of itself.
+  const parent = domain && host.replace(/\.$/u, "").endsWith(`.${domain}`) ? domain : null;
   return { host, parent, unicode };
 }
 

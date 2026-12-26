@@ -77,13 +77,11 @@ export function addLinkContext(report: AnalysisReport, text: string): AnalysisRe
   const context = linkContext(report, text);
   if (context === null) return report;
   return createReport({
-    kind: report.kind,
+    ...report,
     fields: report.displayFields,
     signals: [context, ...report.signals],
-    limitations: report.limitations,
     // Extra context can require a review of the original address. It cannot
     // grant permission to open anything previously marked inspect-only.
     actionPolicy: report.actionPolicy === "open-web" ? "confirm-web" : report.actionPolicy,
-    ...(report.canonicalHref === undefined ? {} : { canonicalHref: report.canonicalHref }),
   });
 }

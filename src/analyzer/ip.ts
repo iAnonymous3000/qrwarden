@@ -7,6 +7,7 @@ export interface IpClassification {
   readonly globallyReachable: boolean;
   readonly category?: string;
   readonly mappedIpv4?: IpClassification;
+  readonly scope?: "loopback";
 }
 
 // Pinned from the IANA Special-Use Domain Names registry captured 2026-05-22.
@@ -130,6 +131,7 @@ function classifyIpv4(value: number): IpClassification {
   return {
     version: 4,
     canonical: ipv4Text(value),
+    ...((value >>> 24) === 127 ? { scope: "loopback" as const } : {}),
     special: match !== undefined,
     globallyReachable: match?.globallyReachable ?? true,
     ...(match === undefined ? {} : { category: match.category }),
@@ -154,6 +156,9 @@ export function classifyIp(hostname: string): IpClassification | null {
       ...(mapped.category === undefined
         ? {}
         : { category: `IPv4-mapped: ${mapped.category}` }),
+      // IPv4-mapped IPv6 represents the IPv4 endpoint itself. A NAT64
+      // destination below is a translation address and gets no such claim.
+      ...(mapped.scope ? { scope: mapped.scope } : {}),
       mappedIpv4: mapped,
     };
   }
@@ -181,22 +186,33 @@ export function classifyIp(hostname: string): IpClassification | null {
   return {
     version: 6,
     canonical: unbracketed,
+    ...(v6 === 1n ? { scope: "loopback" as const } : {}),
     special: match !== undefined,
     globallyReachable: match?.globallyReachable ?? true,
     ...(match === undefined ? {} : { category: match.category }),
   };
 }
 
-export function classifyLocalHostname(hostname: string): string | null {
+interface LocalHostname {
+  readonly category: string;
+  readonly scope?: "loopback" | "example";
+}
+
+export function classifyLocalHostname(hostname: string): LocalHostname | null {
   const value = hostname.toLowerCase().replace(/\.$/, "");
   if (value === "") return null;
-  if (value === "localhost" || value.endsWith(".localhost")) return "Localhost";
-  if (value === "local" || value.endsWith(".local")) return "Multicast DNS .local";
-  if (value === "home.arpa" || value.endsWith(".home.arpa")) return "Home network home.arpa";
+  if (value === "localhost" || value.endsWith(".localhost")) return { category: "Localhost", scope: "loopback" };
+  if (value === "local" || value.endsWith(".local")) return { category: "Multicast DNS .local" };
+  if (value === "home.arpa" || value.endsWith(".home.arpa")) return { category: "Home network home.arpa" };
   const specialUse = IANA_SPECIAL_USE_SUFFIXES.find(
     (suffix) => value === suffix || value.endsWith(`.${suffix}`),
   );
-  if (specialUse !== undefined) return `IANA special-use ${specialUse}`;
-  if (!value.includes(".")) return "Dotless hostname";
+  if (specialUse !== undefined) {
+    const category = `IANA special-use ${specialUse}`;
+    return specialUse === "example" || specialUse.startsWith("example.")
+      ? { category, scope: "example" }
+      : { category };
+  }
+  if (!value.includes(".")) return { category: "Dotless hostname" };
   return null;
 }

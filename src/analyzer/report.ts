@@ -20,6 +20,7 @@ export interface ReportParts {
   readonly signals?: readonly AnalysisSignal[];
   readonly actionPolicy?: ActionPolicy;
   readonly canonicalHref?: string;
+  readonly hostContext?: AnalysisReport["hostContext"];
   readonly limitations?: readonly string[];
 }
 
@@ -31,6 +32,7 @@ export function createReport(parts: ReportParts): AnalysisReport {
     ...(parts.canonicalHref === undefined
       ? {}
       : { canonicalHref: parts.canonicalHref }),
+    ...(parts.hostContext === undefined ? {} : { hostContext: parts.hostContext }),
     displayFields: [...parts.fields],
     signals: [...(parts.signals ?? [])],
     limitations: [...(parts.limitations ?? PERMANENT_LIMITATIONS)],
