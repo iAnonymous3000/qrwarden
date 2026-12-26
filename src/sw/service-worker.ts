@@ -109,6 +109,7 @@ let transactionNonce: string | null = null;
 let cacheVerified = false;
 let cacheVerification: CacheVerification = "pending";
 let cacheVerificationInFlight: Promise<boolean> | null = null;
+let navigationRepair: Promise<boolean> | null = null;
 
 function bytesToHex(bytes: ArrayBuffer): string {
   return [...new Uint8Array(bytes)]
@@ -255,7 +256,9 @@ function refreshCacheVerification(): Promise<boolean> {
   const attempt = (async (): Promise<boolean> => {
     let verified: boolean;
     try {
-      verified = await verifyCurrentCache();
+      // A new document may be restoring entries while an existing tab
+      // queries this waking worker. Do not publish an intermediate failure.
+      verified = await (navigationRepair ?? verifyCurrentCache());
     } catch {
       verified = false;
     }
@@ -349,8 +352,6 @@ async function repairWithDeadline(nonce: string | null): Promise<boolean> {
     if (timeout !== undefined) clearTimeout(timeout);
   }
 }
-
-let navigationRepair: Promise<boolean> | null = null;
 
 // Storage can evict entries while this worker still remembers a successful
 // install. Recheck on navigation. Concurrent launches share the work, never

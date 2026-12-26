@@ -173,6 +173,46 @@ afterEach(() => {
 });
 
 describe("service-worker state contract", () => {
+  it("keeps a waking worker's status check in step with an ongoing launch repair", async () => {
+    let cached: Response | undefined;
+    let resume!: () => void;
+    let started!: () => void;
+    const fetching = new Promise<void>((resolve) => { started = resolve; });
+    const resumeFetch = new Promise<void>((resolve) => { resume = resolve; });
+    const harness = await loadWorker(async () => [], [], async () => cached?.clone());
+    harness.cache.put.mockImplementation(async (_key: string, response: Response) => {
+      cached = response;
+    });
+    vi.stubGlobal("fetch", async () => {
+      started();
+      await resumeFetch;
+      return Object.defineProperty(
+        new Response(SHELL, { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+        "type", { value: "basic" },
+      );
+    });
+    const launch = harness.navigate();
+    await fetching;
+    const reads = harness.cache.match.mock.calls.length;
+    const port = { postMessage: vi.fn() };
+    const query = () => invokeWithLifetime(harness.handlers.get("message")!, {
+      data: { type: "QUERY_WORKER_STATE" }, ports: [port],
+    });
+    const lifetime = query();
+    await Promise.resolve();
+    const during = harness.cache.match.mock.calls.length;
+    resume();
+    await Promise.all(lifetime);
+    expect((await launch).status).toBe(200);
+    expect(during).toBe(reads);
+    expect(query()).toHaveLength(0);
+    expect(port.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      cacheVerified: true, cacheVerification: "verified",
+    }));
+    expect(harness.clientMessages.filter(({ type }) => type === "CACHE_VERIFICATION_COMPLETE"))
+      .toHaveLength(1);
+  });
+
   it("shares a verified repair between navigations and keeps a healthy cache offline", async () => {
     let cached: Response | undefined;
     const harness = await loadWorker(async () => [], [], async () => cached?.clone());
