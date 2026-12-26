@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const mobileTests = /(?:mobile|touch)\.spec\.ts/u;
+const mobileOnly = /(?:mobile|touch)\.spec\.ts/u;
+const mobileTests = [mobileOnly, /first-control\.spec\.ts/u];
 const configuredBrowserPort = process.env.QRWARDEN_TEST_PORT ?? "4173";
 if (!/^\d+$/u.test(configuredBrowserPort)) {
   throw new TypeError("QRWARDEN_TEST_PORT must contain only decimal digits");
@@ -41,17 +42,17 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: mobileTests,
+      testIgnore: mobileOnly,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "firefox",
-      testIgnore: mobileTests,
+      testIgnore: mobileOnly,
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit",
-      testIgnore: mobileTests,
+      testIgnore: mobileOnly,
       use: { ...devices["Desktop Safari"] },
     },
     {
