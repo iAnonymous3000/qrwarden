@@ -241,8 +241,8 @@ export function App(props: AppProps) {
   }, []);
 
   useEffect(() => {
-    // Keep pending and retry guidance visible until another action.
-    if (copyFeedback?.status !== "copied" && copyFeedback?.status !== "failed") return;
+    // Recovery instructions should stay until another action.
+    if (copyFeedback?.status !== "copied") return;
     const timer = window.setTimeout(
       () => setCopyFeedback(null),
       COPY_FEEDBACK_CLEAR_MS,

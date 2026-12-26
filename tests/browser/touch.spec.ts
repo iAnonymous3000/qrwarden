@@ -238,3 +238,36 @@ test("wider text spacing keeps the full first site and both dialog actions reach
   await modal.getByRole("button", { name: "Cancel" }).tap();
   await expect(review).toBeFocused();
 });
+
+test("copy feedback is visible at the lower edge without chasing a late response", async ({ page }) => {
+  await page.addInitScript(() => {
+    let first = true;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async () => {
+          if (first) {
+            first = false;
+            throw new DOMException("Blocked", "NotAllowedError");
+          }
+          await new Promise<void>((resolve) => window.addEventListener("copied", () => resolve(), { once: true }));
+        },
+      },
+    });
+  });
+  await gotoControlled(page);
+  await choose(page, "tenant");
+  const copy = page.getByRole("button", { name: "Copy redacted summary" });
+  const receipt = page.locator(".copy-status");
+  await copy.evaluate((button) => button.scrollIntoView({ block: "end" }));
+  await copy.tap();
+  await expect(receipt).toContainText("Couldn’t copy.");
+  await expect(receipt).toBeInViewport({ ratio: 1 });
+  await expect(copy).toBeInViewport({ ratio: 1 });
+  await copy.tap();
+  await expect(receipt).toContainText("Waiting for the clipboard.");
+  await expect(receipt).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => window.dispatchEvent(new Event("copied")));
+  await expect(receipt).toHaveText("Redacted summary copied.");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

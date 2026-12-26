@@ -94,7 +94,8 @@
 .field-row > p { margin: .4rem 0 0; }
 .field-row > #login-warning { margin: 0; }
 details:not([open]) > summary .summary-open-label, details[open] > summary .summary-closed-label { display: none; }
-.copy-feedback, .copy-status { display: block; margin: .3rem 0 0; font-weight: 650; }
+.copy-feedback, .copy-status { display: block; margin: .45rem 0 0; font-weight: 650; color: var(--ink); }
+.field-row > .copy-feedback { grid-column: 1 / -1; }
 .field-row:has(.field-disclosure) { padding-block: .3rem; }
 .destination-card > .field-row { padding: 0; margin-top: .3rem; grid-column: 1 / -1; }
 .destination-card .field-value { padding: .65rem; background: var(--raised); border-radius: .55rem; }

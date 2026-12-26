@@ -129,11 +129,50 @@ function ExternalIcon() {
   </svg>;
 }
 
-function CopyIcon() {
+function CopyIcon({ status }: { status: ClipboardStatus | undefined }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <rect x="9" y="9" width="11" height="11" rx="2" />
-    <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+    {status === "copied" ? (
+      <path d="m4 12 5 5 11-11" />
+    ) : status === "waiting" || status === "busy" ? (
+      <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>
+    ) : status ? (
+      <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 3v.5" /></>
+    ) : (
+      <><rect x="9" y="9" width="11" height="11" rx="2" />
+        <path d="M5 15V5a2 2 0 0 1 2-2h8" /></>
+    )}
   </svg>;
+}
+
+function CopyReceipt({ feedback, trigger }: {
+  feedback: CopyFeedback;
+  trigger: RefObject<HTMLButtonElement>;
+}) {
+  const messageRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    // A tap at the lower edge can leave the entire response below the
+    // fold. Only make room while the button is still in view. Never
+    // scroll past it or move the page behind a confirmation.
+    const button = trigger.current;
+    const message = messageRef.current;
+    if (!button || !message || document.querySelector("dialog[open]")) return;
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? window.innerHeight);
+    const rect = button.getBoundingClientRect();
+    if (rect.top >= bottom || rect.bottom <= top) return;
+    const clipped = message.getBoundingClientRect().bottom - bottom;
+    if (clipped > 0 && rect.top > top + 8) {
+      window.scrollBy(0, Math.min(Math.ceil(clipped) + 8, Math.floor(rect.top - top - 8)));
+    }
+  }, [feedback, trigger]);
+  // App owns the single live region, including repeat announcements.
+  return (
+    <span ref={messageRef} aria-hidden="true"
+      class={feedback.target === COPY_REPORT_TARGET ? "copy-status" : "copy-feedback"}>
+      {copyFeedbackText(feedback)}
+    </span>
+  );
 }
 
 interface ReviewControls {
@@ -172,6 +211,8 @@ function AddressText({ value, host }: { value: string; host: string }) {
 function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, address, loginHost }:
   ReviewControls & { field: DisplayField; address?: boolean; loginHost?: string | null }) {
   const valueRef = useRef<HTMLElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const response = feedback?.target === `field:${field.id}` ? feedback : null;
   const showing = !locked && revealed.has(field.id);
   useLayoutEffect(() => {
     const value = valueRef.current;
@@ -196,10 +237,10 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
   const labelCopy = literal || disclosure || field.sensitive;
   const copyName = literal ? COPY.copyOriginal : COPY.copyField(sentence);
   const copy = !masked && complete && !empty ? (
-    <button type="button" class={labelCopy ? "text-button copy-value" : "icon-button"}
+    <button type="button" ref={copyRef} class={labelCopy ? "text-button copy-value" : "icon-button"}
       disabled={locked} aria-label={copyName} title={copyName}
       onClick={(event) => onCopy(event, field)}>
-      <CopyIcon />
+      <CopyIcon status={response?.status} />
       {literal ? COPY.copyOriginal : labelCopy ? COPY.copyDisplayed : null}
     </button>
   ) : null;
@@ -225,9 +266,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
       {field.escapedForDisplay && complete && <p class="microcopy">{COPY.escapedField}</p>}
     </>
   );
-  const receipt = feedback?.target === `field:${field.id}` && !masked && (
-    <span class="copy-feedback" aria-hidden="true">{copyFeedbackText(feedback)}</span>
-  );
+  const receipt = response && !masked && <CopyReceipt feedback={response} trigger={copyRef} />;
   return (
     <div class={field.sensitive ? "field-row sensitive-field" : "field-row"}>
       <div class={disclosure && !locked ? "field-heading visually-hidden" : "field-heading"}>
@@ -285,6 +324,8 @@ export function ResultView(props: ResultProps) {
   const { site, parts, address, policy, status, signals: orderedSignals } =
     useMemo(() => reviewFor(report), [report]);
   const trigger = useRef<HTMLButtonElement>(null);
+  const summaryRef = useRef<HTMLButtonElement>(null);
+  const summaryFeedback = feedback?.target === COPY_REPORT_TARGET ? feedback : null;
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
   // A web address needs to be inspectable before leaving. Keep a single
@@ -333,13 +374,11 @@ export function ResultView(props: ResultProps) {
   const summaryTools = (
     <div class="summary-tools">
       <p class="microcopy" id="copy-note">{site ? COPY.webSummaryNote : COPY.summaryNote}</p>
-      <button type="button" class="secondary-button" disabled={locked}
+      <button type="button" ref={summaryRef} class="secondary-button" disabled={locked}
         onClick={(event) => props.onCopy(event, null)} aria-describedby="copy-note">
-        <CopyIcon />{COPY.copyReportButton}
+        <CopyIcon status={summaryFeedback?.status} />{COPY.copyReportButton}
       </button>
-      {feedback?.target === COPY_REPORT_TARGET && (
-        <p class="copy-status" aria-hidden="true">{copyFeedbackText(feedback)}</p>
-      )}
+      {summaryFeedback && <CopyReceipt feedback={summaryFeedback} trigger={summaryRef} />}
     </div>
   );
   return (
