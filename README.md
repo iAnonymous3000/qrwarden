@@ -40,7 +40,7 @@ QRWarden checks encoding markers against the original bytes. QR Kanji requires a
 
 ## Privacy and security model
 
-QRWarden has no account, analytics, telemetry, advertising, scan-history service, or application backend. Inspection does not fetch decoded destinations, redirects, favicons, certificates, DNS answers, previews, or blocklist results.
+The QRWarden app has no account, analytics, telemetry, advertising, scan-history service, or backend. Inspection does not fetch decoded destinations, redirects, favicons, certificates, DNS answers, previews, or blocklist results.
 
 The implementation uses a bounded decoder worker, an inert renderer, object-bound action handling, strict Content Security Policy, closed production artifacts, hash-pinned analyzer data, and reproducible-build checks. The detailed boundaries and residual risks are documented in [PRIVACY.md](PRIVACY.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -49,6 +49,8 @@ The implementation uses a bounded decoder worker, an inert renderer, object-boun
 ### Current public build
 
 [qrwarden.pages.dev](https://qrwarden.pages.dev/) serves an unsigned development build. It can differ from `main`. To identify the installed build, open **About → Technical and release details** and compare the commit after `+` with the [commit history](https://github.com/iAnonymous3000/qrwarden/commits/main/). Automatic deployments are paused and preview URLs require Cloudflare Access. See the [hosting notes](docs/DEPLOY_CLOUDFLARE.md).
+
+On this site, browsers that support network error reporting can send Cloudflare the URL of a failed request. QRWarden keeps scan contents out of these URLs. See [what the host can observe](PRIVACY.md#network-traffic).
 
 ### Pending before the first signed public release
 

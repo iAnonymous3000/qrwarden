@@ -547,6 +547,9 @@ test("keeps information views in-memory and exposes privacy limits", async ({
   await expect(page.getByText("No destination lookup")).toBeVisible();
   await expect(page.getByRole("heading", { name: "App hosting traffic" })).toBeVisible();
   await expect(page.getByText(/hosting provider.*IP address/u)).toBeVisible();
+  await expect(
+    page.getByText(/qrwarden\.pages\.dev.*Cloudflare.*request fails.*requested URL/u),
+  ).toBeVisible();
   await page.getByRole("button", { name: "About" }).click();
   await expect(page.getByRole("button", { name: "Privacy" })).not.toHaveAttribute(
     "aria-current",

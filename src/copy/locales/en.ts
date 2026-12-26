@@ -280,7 +280,9 @@ export const EN_COPY = Object.freeze({
     "Images, decoded content, and reports are kept only in memory while you review them. They are not stored in browser databases, caches, or URLs. Offline caches contain application files only, and a short-lived session marker may hold a release identifier while a verified update activates; neither contains scan contents. QRWarden may also store your light or dark appearance choice.",
   privacyHostingHeading: "App hosting traffic",
   privacyHostingBody:
-    "Opening or updating QRWarden sends ordinary HTTPS requests for application files to the host. The host, hosting provider, and network can observe connection metadata such as your IP address, request time, user agent, and requested application files. QRWarden does not add scan contents to those requests.",
+    "When you open or update QRWarden, your browser requests app files over HTTPS. The hosting provider can see your IP address, browser information, the time and the files requested. QRWarden keeps scan contents out of these requests.",
+  privacyNetworkReports:
+    "On qrwarden.pages.dev, your browser may send Cloudflare a network error report when a request fails. The report can include the requested URL. QRWarden never puts scan contents in URLs.",
   privacyActionsHeading: "Actions you control",
   privacyActionsBody:
     "Opening a link sends it to your browser or operating system. Copying places the reviewed value on your system clipboard, which may sync with other devices or apps.",

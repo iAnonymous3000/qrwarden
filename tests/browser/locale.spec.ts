@@ -77,6 +77,12 @@ test("renders the Spanish locale end to end at narrow mobile width", async ({ pa
   await dialog.getByRole("button", { name: ES_COPY.cancel }).click();
   await expect(dialog).not.toBeVisible();
 
+  await page.getByRole("button", { name: ES_COPY.navPrivacy }).click();
+  await expect(
+    page.getByText(/qrwarden\.pages\.dev.*Cloudflare.*falla.*URL solicitada/u),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(280);
+
   // The About page states honestly that technical signal details remain
   // English for now.
   await page.getByRole("button", { name: ES_COPY.navAbout }).click();

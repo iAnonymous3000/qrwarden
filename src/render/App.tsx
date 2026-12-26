@@ -1878,6 +1878,7 @@ export function App(props: AppProps) {
             <p>{COPY.privacyNoHistoryBody}</p>
             <h2>{COPY.privacyHostingHeading}</h2>
             <p>{COPY.privacyHostingBody}</p>
+            <p>{COPY.privacyNetworkReports}</p>
             <h2>{COPY.privacyActionsHeading}</h2>
             <p>{COPY.privacyActionsBody}</p>
             <button type="button" class="primary-button" onClick={returnFromInfo}>{infoBackLabel}</button>

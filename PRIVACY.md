@@ -4,7 +4,7 @@
 
 This document describes the development source and intended canonical deployment. It is not notice that a canonical service is live. Before launch, the project must publish an effective date, the responsible operator or controller, the selected hosting provider, its handling and retention of ordinary request metadata, an applicable privacy-rights process, and a real contact route. Those facts remain unset rather than being replaced with guesses.
 
-QRWarden decodes QR codes, classifies payloads, parses eligible URLs, and creates reports on the device. It has no account, analytics, telemetry, advertising, crash reporter, URL collection, reputation service, or application backend. It does not fetch a decoded destination, favicon, preview, DNS answer, redirect, certificate, or blocklist result during inspection.
+QRWarden decodes QR codes, classifies payloads, parses eligible URLs, and creates reports on the device. The app has no account, analytics, telemetry, advertising, crash reporter, URL collection, reputation service, or backend. It does not fetch a decoded destination, favicon, preview, DNS answer, redirect, certificate, or blocklist result during inspection.
 
 Decoded images, frames, bytes, text, filenames, reports, and destinations are held only in bounded in-memory work. QRWarden does not intentionally put them in application storage, service-worker caches, history, logs, error reports, or URLs. Sensitive values are masked after lifecycle changes. JavaScript cannot guarantee cryptographic erasure from browser memory.
 
@@ -23,6 +23,8 @@ Opening or reloading an installed copy checks the offline files. If one is missi
 The public development build at `qrwarden.pages.dev` uses Cloudflare Pages. As of 26 December 2026 its separate preview hostnames require Cloudflare Access. A preview sign-in sends authentication information to Cloudflare before the app loads. The public root does not require preview sign-in. This source describes changes that may precede the build currently served.
 
 Opening or updating QRWarden requires ordinary HTTPS requests to the application host. The browser, network operator, host, and hosting provider may therefore observe normal connection metadata such as IP address, time, user agent, requested application assets, and transport/security information. Static hosting does not prevent that ordinary request metadata from reaching the host. It is distinct from decoded QR content, and application code does not add scan content to asset requests. The intended canonical deployment uses static assets only and does not give application code a server-side write path.
+
+On 26 December 2026, the public development site returned `NEL` and `Report-To` headers for every app file we checked. These headers ask compatible browsers to send [network error reports](https://developers.cloudflare.com/network-error-logging/) to Cloudflare. Reports can include the requested URL and details about the failure. QRWarden does not put scan contents in URLs. The observed policy set the sampling rate for successful requests to zero. The headers establish what the browser is asked to do. They do not show whether a particular browser sent a report.
 
 After an installed instance reports **Ready offline**, core image and camera scanning is designed to work without a network connection. The service worker may check the QRWarden origin for an application update only during the separate idle update lifecycle; it never includes scanned content.
 

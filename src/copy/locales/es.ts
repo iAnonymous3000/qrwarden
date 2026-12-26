@@ -277,7 +277,9 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Las imágenes, el contenido decodificado y los informes se conservan solo en memoria mientras los revisas. No se guardan en bases de datos del navegador, cachés ni URL. Las cachés sin conexión contienen solo archivos de la aplicación, y un marcador de sesión de corta duración puede contener un identificador de versión mientras se activa una actualización verificada; ninguno contiene el contenido de los escaneos. QRWarden también puede guardar tu preferencia de apariencia clara u oscura.",
   privacyHostingHeading: "Tráfico de alojamiento de la aplicación",
   privacyHostingBody:
-    "Abrir o actualizar QRWarden envía solicitudes HTTPS ordinarias de archivos de la aplicación al host. El host, el proveedor de alojamiento y la red pueden observar metadatos de conexión como tu dirección IP, la hora de la solicitud, el agente de usuario y los archivos solicitados. QRWarden no añade el contenido de los escaneos a esas solicitudes.",
+    "Cuando abres o actualizas QRWarden, tu navegador solicita los archivos de la aplicación por HTTPS. El proveedor de alojamiento puede ver tu dirección IP, datos del navegador, la hora y los archivos solicitados. QRWarden no incluye el contenido de los escaneos en esas solicitudes.",
+  privacyNetworkReports:
+    "En qrwarden.pages.dev, tu navegador puede enviar a Cloudflare un informe de error de red cuando falla una solicitud. El informe puede incluir la URL solicitada. QRWarden nunca incluye el contenido de los escaneos en las URL.",
   privacyActionsHeading: "Acciones que tú controlas",
   privacyActionsBody:
     "Abrir un enlace lo envía a tu navegador o sistema operativo. Copiar coloca el valor revisado en el portapapeles de tu sistema, que puede sincronizarse con otros dispositivos o aplicaciones.",
