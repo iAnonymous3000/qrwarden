@@ -8,13 +8,13 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 | npm | 11.16.0 | Artistic-2.0 | https://github.com/npm/cli |
 | Preact | 10.29.7 | MIT | https://github.com/preactjs/preact |
 | TypeScript | 6.0.3 | Apache-2.0 | https://github.com/microsoft/TypeScript |
-| Vite | 8.2.1 | MIT | https://github.com/vitejs/vite |
+| Vite | 8.4.6 | MIT | https://github.com/vitejs/vite |
 | @preact/preset-vite | 2.10.5 | MIT | https://github.com/preactjs/preset-vite |
-| Vitest | 4.1.10 | MIT | https://github.com/vitest-dev/vitest |
+| Vitest | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @playwright/test | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/node | 24.13.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | ESLint | 10.7.0 | MIT | https://github.com/eslint/eslint |
-| typescript-eslint | 8.64.0 | MIT | https://github.com/typescript-eslint/typescript-eslint |
+| typescript-eslint | 8.77.0 | MIT | https://github.com/typescript-eslint/typescript-eslint |
 | workbox-build | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-precaching | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-routing | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
@@ -24,7 +24,7 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 | @cyclonedx/cyclonedx-library | 10.1.0 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-javascript-library |
 | license-checker-rseidelsohn | 5.0.1 | BSD-3-Clause | https://github.com/RSeidelsohn/license-checker-rseidelsohn |
 | spdx-expression-parse | 4.0.0 | MIT | https://github.com/jslicense/spdx-expression-parse.js |
-| spdx-license-ids | 3.0.23 | CC0-1.0 | https://github.com/jslicense/spdx-license-ids |
+| spdx-license-ids | 3.0.24 | CC0-1.0 | https://github.com/jslicense/spdx-license-ids |
 | spdx-exceptions | 2.5.0 | CC-BY-3.0 | https://github.com/kemitchell/spdx-exceptions.json |
 | axe-core | 4.11.0 | MPL-2.0 | https://github.com/dequelabs/axe-core |
 | @axe-core/playwright | 4.11.0 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
@@ -62,7 +62,7 @@ Some exact npm artifacts, especially platform-native optional packages, declare 
 
 ## TypeScript compatibility
 
-`typescript-eslint@8.64.0` supports TypeScript `>=4.8.4 <6.1.0`, so the implementation pins `typescript@6.0.3`, the newest stable compiler inside that range. Legacy peer resolution is disabled; clean installation must resolve the parser-backed lint graph without overrides.
+`typescript-eslint@8.77.0` supports TypeScript `>=4.8.4 <6.1.0`, so the implementation pins `typescript@6.0.3`. A clean install must resolve these peers without overrides or legacy peer resolution.
 
 ## Update procedure
 

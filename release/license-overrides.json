@@ -86,24 +86,6 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40rolldown/binding-darwin-arm64@1.2.5",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40rolldown/binding-linux-arm64-gnu@1.2.5",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40rolldown/binding-linux-x64-gnu@1.2.5",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
       "purl": "pkg:npm/%40rollup/pluginutils@4.2.1",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
@@ -224,14 +206,8 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/spdx-license-ids@3.0.23",
+      "purl": "pkg:npm/spdx-license-ids@3.0.24",
       "licenseExpression": "CC0-1.0",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/stackback@0.0.2",
-      "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
     },

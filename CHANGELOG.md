@@ -15,7 +15,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Preact interface with accessible review states, sensitive-value reveal controls, trusted clipboard writes, and object-bound two-step navigation.
 - Integrity-checked precache generation, install-time cache validation, coordinated update state, strict deployment headers, and a closed production artifact set.
 - Unit and browser suites covering analyzer behavior, decoder core/header checks, state lifetimes, camera matching, production response contracts, offline startup, and real QR review flows.
-- Supported `typescript@6.0.3` pin for `typescript-eslint@8.64.0`, with legacy peer resolution removed.
+- TypeScript 6.0.3 with peer dependency checks enabled.
 - Synchronous selection-preview ownership, background canvas disposal, exact update-idle accounting, best-effort post-activation notification, and positional selection labels.
 - Hash-pinned complete PSL, IANA, and Unicode 17 generation with non-mutating drift checks, official normalization/IDNA conformance corpora, and UTS 39 security-profile coverage.
 - Exact-purl license overrides for published packages without eligible root texts, optional-platform lockfile validation, and Unicode License v3 inclusion in deterministic release reports.
@@ -46,6 +46,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Changed
 
+- Updated the development toolchain to Vite 8.4.6, Vitest 5.1.2, typescript-eslint 8.77.0 and spdx-license-ids 3.0.24. CI now pins setup-node 7.2.0, upload-artifact 7.0.2 and download-artifact 8.0.2 by commit.
 - Third-party actions are now checked against a reviewed allowlist rather than only for commit-SHA shape, so a correctly pinned but unreviewed or foreign action is rejected. `actions/setup-node` joined the allowlist and the two divergent `actions/upload-artifact` pins were reconciled.
 - CI now asserts the pinned npm runtime in every job, and its own topology is validated, so removing the browser suite, the reproducibility check, or the advisory gate fails the release validator instead of passing silently.
 - CI browser evidence now runs in the exact digest-pinned Playwright v1.66.1 Noble `linux/amd64` image and validates its installed revisions before testing; local browser downloads remain supported, and neither path adds browser executables to release artifacts.

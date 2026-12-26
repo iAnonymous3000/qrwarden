@@ -60,11 +60,11 @@ if (packageJson) {
     "license-checker-rseidelsohn": "5.0.1",
     "spdx-exceptions": "2.5.0",
     "spdx-expression-parse": "4.0.0",
-    "spdx-license-ids": "3.0.23",
+    "spdx-license-ids": "3.0.24",
     typescript: "6.0.3",
-    "typescript-eslint": "8.64.0",
-    vite: "8.2.1",
-    vitest: "4.1.10",
+    "typescript-eslint": "8.77.0",
+    vite: "8.4.6",
+    vitest: "5.1.2",
     "workbox-build": "7.4.1",
     wrangler: "4.123.0"
   };
