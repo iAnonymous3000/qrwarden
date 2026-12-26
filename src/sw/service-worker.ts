@@ -672,10 +672,26 @@ async function coordinateActivation(): Promise<void> {
   CLIENT_REPLY.clear();
 }
 
+// A failed first install can leave an empty named cache in WebKit. A
+// subsequent install then resolves every put but cannot read back the keys
+// from the first attempt. Recreate that empty cache only when no other
+// worker can be serving it. Never clear a partial or shared deployment.
+async function discardEmptyFirstInstallCache(): Promise<void> {
+  const unowned = (): boolean =>
+    self.registration.active === null && self.registration.waiting === null;
+  if (!unowned() || !(await caches.keys()).includes(CURRENT_CACHE)) return;
+  const cache = await caches.open(CURRENT_CACHE);
+  if ((await cache.keys()).length === 0 && unowned()) {
+    await caches.delete(CURRENT_CACHE);
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       try {
+        // Cleanup is optional. Verification of all files below is mandatory.
+        await discardEmptyFirstInstallCache().catch(() => undefined);
         await precache.install(event);
         cacheVerified = await verifyCurrentCache();
         cacheVerification = cacheVerified ? "verified" : "failed";

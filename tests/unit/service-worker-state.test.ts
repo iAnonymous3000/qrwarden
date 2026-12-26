@@ -537,6 +537,26 @@ describe("service-worker state contract", () => {
     expect(harness.cachesDelete).not.toHaveBeenCalled();
   });
 
+  it.each(["abandoned", "active", "waiting", "not-empty", "another-release", "became-active"] as const)(
+    "discards only an empty, unowned cache on an install retry (%s)",
+    async (scenario) => {
+      const name = "qrwarden-precache-" + RELEASE.replace("+", "-");
+      const harness = await loadWorker(async () => {
+        if (scenario === "became-active") harness.registration.active = {};
+        return scenario === "not-empty" ? [new Request("https://qrwarden.test/")] : [];
+      });
+      vi.mocked(caches.keys).mockResolvedValue([scenario === "another-release" ? name + "-old" : name]);
+      if (scenario === "active") harness.registration.active = {};
+      if (scenario === "waiting") harness.registration.waiting = {};
+      precacheInstall.current = async () => {
+        if (scenario === "abandoned") expect(harness.cachesDelete).toHaveBeenCalledExactlyOnceWith(name);
+        else expect(harness.cachesDelete).not.toHaveBeenCalled();
+      };
+      await Promise.all(invokeWithLifetime(harness.handlers.get("install")!, {}));
+      expect(harness.cache.delete).not.toHaveBeenCalled();
+    },
+  );
+
   it("never deletes the shared cache when precache install fails", async () => {
     // An active sibling worker may still be serving from CURRENT_CACHE; a
     // failed install must not turn into an outage for its open tabs. With

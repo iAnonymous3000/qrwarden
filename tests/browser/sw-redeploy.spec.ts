@@ -266,6 +266,31 @@ test("cold-renders offline after a same-release redeploy", async ({
   await expectServing(page, scriptA);
 });
 
+test("a retry can install after the first download lost its reader", async ({ page }) => {
+  const assets = path.join(distDirectory, "assets");
+  const reader = (await readdir(assets)).find((name) => name.endsWith(".wasm"));
+  if (!reader) throw new Error("Compiled reader missing before the interruption");
+  await rm(path.join(assets, reader));
+  await page.goto("/");
+  await expect(page.locator(".offline-incomplete")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".offline-ready")).toHaveCount(0);
+  await deploy(buildA);
+  await Promise.all([
+    page.waitForEvent("framenavigated"),
+    page.getByRole("button", { name: COPY.reloadApp }).click({ noWaitAfter: true }),
+  ]);
+  await expectOfflineReady(page);
+  expect(await page.evaluate(async () => {
+    const key = (await caches.keys()).find((name) => name.startsWith("qrwarden-precache-"));
+    const entries = key ? await (await caches.open(key)).keys() : [];
+    return entries.some((item) => new URL(item.url).pathname === "/");
+  })).toBe(true);
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/before-at.png", import.meta.url).pathname,
+  );
+  await expect(page.locator(".site-name")).toHaveText("books.example.org");
+});
+
 test("keeps the active deployment serving when a sibling install fails", async ({
   context,
   page,
