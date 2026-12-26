@@ -1,4 +1,4 @@
-import type { Quadrilateral } from "./types";
+import { MAX_SYMBOL_BYTES, type Quadrilateral } from "./types";
 
 /**
  * Deliberately mirrors only the public zxing-wasm fields QRWarden is allowed to
@@ -11,6 +11,8 @@ export interface PublicReaderResult {
   readonly symbology: string;
   readonly bytes: Uint8Array;
   readonly bytesECI: Uint8Array;
+  /** Plain reader output can corroborate a byte-derived QR Kanji reading only. */
+  readonly text?: string;
   readonly contentType: string;
   readonly hasECI: boolean;
   readonly position: Quadrilateral;
@@ -21,6 +23,8 @@ export interface PublicReaderResult {
   readonly extra: string;
 }
 export interface CapturedReaderResult {
+  /** Absent unless the complete payload is a candidate for QR Kanji mode. */
+  readonly matchesQrKanji?: boolean;
   readonly isValid: boolean;
   readonly error: string;
   readonly format: string;
@@ -36,6 +40,37 @@ export interface CapturedReaderResult {
   readonly sequenceId: string;
   readonly extra: string;
   readonly originalIndex: number;
+}
+
+/**
+ * With no ECI, QR Kanji segments and ordinary byte segments can produce
+ * identical bytesECI. ZXing renders the former as Shift JIS, while our
+ * explicit UTF8 fallback applies to the latter. Only compare plain text for
+ * whole double-byte Kanji-mode candidates. Never capture the reader string.
+ */
+function qrKanjiMatch(result: PublicReaderResult, bytes: Uint8Array): boolean | undefined {
+  if (
+    !result.isValid || result.hasECI || result.contentType !== "Text" ||
+    !["QRCode", "MicroQRCode", "rMQRCode"].includes(result.format) ||
+    bytes.length === 0 || bytes.length % 2 !== 0 || bytes.length > MAX_SYMBOL_BYTES
+  ) return undefined;
+
+  for (let i = 0; i < bytes.length; i += 2) {
+    const pair = bytes[i]! * 256 + bytes[i + 1]!;
+    if (!(pair >= 0x8140 && pair <= 0x9ffc) && !(pair >= 0xe040 && pair <= 0xebbf)) {
+      return undefined;
+    }
+  }
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("shift_jis", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+  if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(decoded)) {
+    return undefined;
+  }
+  return result.text === decoded;
 }
 
 function copyPosition(position: Quadrilateral): Quadrilateral {
@@ -55,12 +90,15 @@ export function capturePublicResult(
   result: PublicReaderResult,
   originalIndex = 0,
 ): CapturedReaderResult {
+  const bytes = new Uint8Array(result.bytes);
+  const matchesQrKanji = qrKanjiMatch(result, bytes);
   return {
     isValid: result.isValid,
     error: result.error,
     format: result.format,
     symbology: result.symbology,
-    bytes: new Uint8Array(result.bytes),
+    bytes,
+    ...(matchesQrKanji === undefined ? {} : { matchesQrKanji }),
     bytesECI: new Uint8Array(result.bytesECI),
     contentType: result.contentType,
     hasECI: result.hasECI,

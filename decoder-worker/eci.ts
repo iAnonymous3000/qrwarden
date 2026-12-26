@@ -190,7 +190,7 @@ function textResult(
   return { kind: "text", text, encoding, eci };
 }
 
-/** Derives all user-visible text from bytes; it never accepts reader text. */
+/** Derive every displayed string from validated bytes, including QR Kanji. */
 export function decodeCapturedPayload(result: CapturedReaderResult): TextDecoding {
   const { bytes: rawBytes, bytesECI } = result;
 
@@ -216,6 +216,10 @@ export function decodeCapturedPayload(result: CapturedReaderResult): TextDecodin
     );
     if (invalid !== null) return binary(invalid);
 
+    if (result.matchesQrKanji === true) {
+      return textResult(decodeFatal(rawBytes, "shift_jis"), "shift_jis", null);
+    }
+
     try {
       return textResult(decodeFatal(rawBytes, "utf-8"), "utf-8", null);
     } catch {
@@ -223,7 +227,17 @@ export function decodeCapturedPayload(result: CapturedReaderResult): TextDecodin
       // to ECI 000003 (ISO/IEC 8859-1). UTF-8 stays the primary reading
       // because most writers emit it without an ECI; the spec-default
       // fallback maps every byte, so it cannot fail.
-      return textResult(decodeIso88591(rawBytes), "iso-8859-1", null);
+      const text = decodeIso88591(rawBytes);
+      // Keep unmarked byte mode ambiguous. Offer a second reading only
+      // for multiple matching pairs where Latin-1 would show C1 controls.
+      if (result.matchesQrKanji === false && rawBytes.length >= 4 &&
+          rawBytes.some((byte) => byte >= 0x80 && byte <= 0x9f)) {
+        return {
+          kind: "text", text, encoding: "iso-8859-1", eci: null,
+          possibleShiftJis: decodeFatal(rawBytes, "shift_jis"),
+        };
+      }
+      return textResult(text, "iso-8859-1", null);
     }
   }
 

@@ -90,9 +90,15 @@ function inertReaderText(
   return createReport({ kind, fields: fields.value });
 }
 
-function textReport(text: string): AnalysisReport {
+function textReport(text: string, possibleShiftJis?: string): AnalysisReport {
   const fields = new ReportFields();
   fields.add("text", "Text", text, { collapsed: true });
+  if (possibleShiftJis !== undefined) {
+    fields.add("possible-shift-jis", "Possible Japanese text (Shift JIS)", possibleShiftJis, {
+      sensitive: true,
+      masked: true,
+    });
+  }
   return createReport({ kind: "text", fields: fields.value });
 }
 
@@ -234,6 +240,13 @@ function appendAssumedIso88591Signal(
 export function analyzeDecodeResult(input: AnalyzerInput): AnalysisReport {
   const { decoding } = input;
   if (decoding.kind !== "text") return binaryReport(input.rawBytes);
+
+  // A QR Kanji reading is display evidence only. Neither it nor a possible
+  // alternative reading may be parsed as an address or structured action.
+  if (input.contentType === "Text" && decoding.eci === null &&
+      (decoding.encoding === "shift_jis" || decoding.possibleShiftJis !== undefined)) {
+    return appendAssumedIso88591Signal(textReport(decoding.text, decoding.possibleShiftJis), decoding);
+  }
 
   const report = reportForDecodedText(
     input.contentType,

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 
 import { decodeCapturedPayload } from "../../decoder-worker/eci";
 import { createStrictLocateFile } from "../../decoder-worker/locateFile";
@@ -117,15 +116,33 @@ describe("locked reader contract", () => {
 });
 
 describe("public adapter and Model 2 filter", () => {
-  it("statically bans upstream result.text access", () => {
-    const adapterSource = readFileSync(
-      new URL("../../src/decoder/publicResultAdapter.ts", import.meta.url),
-      "utf8",
-    );
-    expect(adapterSource).not.toMatch(/\bresult\s*(?:\.|\[\s*["'])text\b/);
+  it("retains only agreement with a strict Kanji reading, never reader-supplied text", () => {
+    const bytes = Uint8Array.of(0x93, 0x8c, 0x8b, 0x9e);
+    const matching = result({ bytes, text: "東京" });
+    const different = result({ bytes, text: "https://example.com/" });
+    expect(matching).not.toHaveProperty("text");
+    expect(different).not.toHaveProperty("text");
+    expect(matching.matchesQrKanji).toBe(true);
+    expect(different.matchesQrKanji).toBe(false);
+    expect(decodeCapturedPayload(matching)).toEqual({
+      kind: "text", text: "東京", encoding: "shift_jis", eci: null,
+    });
+    expect(decodeCapturedPayload(different)).toEqual({
+      kind: "text", text: String.fromCharCode(...bytes),
+      encoding: "iso-8859-1", eci: null, possibleShiftJis: "東京",
+    });
+    expect(decodeCapturedPayload({ ...matching, bytesECI: Uint8Array.of(0) })).toMatchObject({
+      kind: "binary", reason: "malformed-eci",
+    });
+    for (const overrides of [
+      { hasECI: true }, { format: "Aztec" }, { contentType: "GS1" }, { isValid: false },
+      { bytes: bytes.slice(0, 3) }, { bytes: Uint8Array.of(0x81, 0x7f) },
+    ]) {
+      expect(result({ bytes, text: "東京", ...overrides })).not.toHaveProperty("matchesQrKanji");
+    }
   });
 
-  it("does not observe poisoned reader text", () => {
+  it("never reads the reader's text for ordinary ASCII", () => {
     const upstream = result() as unknown as PublicReaderResult & { text: string };
     Object.defineProperty(upstream, "text", {
       get: () => {

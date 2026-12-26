@@ -1,6 +1,7 @@
 import type { CapturedReaderResult } from "../src/decoder/publicResultAdapter";
+import { MAX_SYMBOL_BYTES } from "../src/decoder/types";
 
-export const MAX_SYMBOL_BYTES = 8_192;
+export { MAX_SYMBOL_BYTES };
 
 const CANONICAL_MODEL_2_VERSION = /^(?:[1-9]|[1-3][0-9]|40)$/;
 const MODEL_2_IDENTIFIERS = new Set(["]Q1", "]Q3", "]Q5"]);

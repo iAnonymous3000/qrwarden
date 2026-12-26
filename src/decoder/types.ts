@@ -1,5 +1,7 @@
 export type DecodeSource = "camera" | "image";
 
+export const MAX_SYMBOL_BYTES = 8_192;
+
 export type SupportedEci = 3 | 20 | 26;
 
 export type TextEncoding = "utf-8" | "shift_jis" | "iso-8859-1";
@@ -42,6 +44,8 @@ export type TextDecoding =
   | {
       readonly kind: "text";
       readonly text: string;
+      /** Unconfirmed display-only reading of otherwise unmarked bytes. */
+      readonly possibleShiftJis?: string;
       readonly encoding: TextEncoding;
       readonly eci: EciMetadata | null;
     }

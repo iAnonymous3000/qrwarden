@@ -10,6 +10,29 @@ import {
 } from "../../src/render/reportText";
 
 describe("report text rendering", () => {
+  it("keeps a possible Japanese reading private and never acts on a Kanji interpretation", () => {
+    const base = { contentType: "Text", rawBytes: { byteLength: 4, hex: "938c8b9e" } };
+    const report = analyzeDecodeResult({
+      ...base,
+      decoding: {
+        kind: "text", encoding: "iso-8859-1", eci: null,
+        text: "\u0093\u008c\u008b\u009e", possibleShiftJis: "東京",
+      },
+    });
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.displayFields[1]).toMatchObject({
+      value: "東京", masked: true, sensitive: true, reportPolicy: "hidden",
+    });
+    expect(reportAsText({ report, kindLabel: "Text", statusHeading: COPY.inspectOnlyHeading }))
+      .not.toContain("東京");
+    const inert = analyzeDecodeResult({
+      ...base,
+      decoding: { kind: "text", encoding: "shift_jis", eci: null, text: "https://example.com/" },
+    });
+    expect(inert.actionPolicy).toBe("inspect-only");
+    expect(inert.canonicalHref).toBeUndefined();
+  });
+
   it("labels a redacted address honestly and accounts for text before @ without exporting it", () => {
     const report = analyzeText("https://catalogue.example.com@books.example.org/shelf?name=reader#bookmark");
     const text = reportAsText({ report, kindLabel: "Web link", statusHeading: COPY.inspectOnlyHeading });

@@ -116,6 +116,7 @@ export type AnalyzerTextDecoding =
   | {
       readonly kind: "text";
       readonly text: string;
+      readonly possibleShiftJis?: string;
       readonly encoding: "utf-8" | "shift_jis" | "iso-8859-1";
       // Opaque to the analyzer: only presence is meaningful here.
       readonly eci: NonNullable<unknown> | null;

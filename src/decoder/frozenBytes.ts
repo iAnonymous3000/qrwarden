@@ -62,6 +62,7 @@ function freezeDecoding(decoding: TextDecoding): TextDecoding {
   return Object.freeze({
     kind: "text",
     text: decoding.text,
+    ...(decoding.possibleShiftJis === undefined ? {} : { possibleShiftJis: decoding.possibleShiftJis }),
     encoding: decoding.encoding,
     eci:
       decoding.eci === null

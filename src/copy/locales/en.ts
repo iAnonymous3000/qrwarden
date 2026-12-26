@@ -383,6 +383,7 @@ export const EN_COPY = Object.freeze({
     "Telephone": "Telephone",
     "Telephone number": "Telephone number",
     "Text": "Text",
+    "Possible Japanese text (Shift JIS)": "Possible Japanese text (Shift JIS)",
     "Title": "Title",
     "URI scheme": "URI scheme",
     "Unicode host": "Unicode host",

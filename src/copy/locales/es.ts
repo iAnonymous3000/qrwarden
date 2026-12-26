@@ -378,6 +378,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Telephone": "Teléfono",
     "Telephone number": "Número de teléfono",
     "Text": "Texto",
+    "Possible Japanese text (Shift JIS)": "Posible texto en japonés (Shift JIS)",
     "Title": "Cargo",
     "URI scheme": "Esquema de URI",
     "Unicode host": "Host Unicode",

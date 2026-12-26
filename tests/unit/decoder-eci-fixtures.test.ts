@@ -28,6 +28,22 @@ beforeAll(async () => {
 });
 
 describe("real ECI symbols across supported symbologies", () => {
+  // Segno 1.6.6 with micro=False, boost_error=False, error="M",
+  // encoding="shift_jis", eci=False. Only the mode changes.
+  it("distinguishes identical bytes in QR Kanji and unmarked byte modes", async () => {
+    const inputs = await Promise.all(["kanji", "byte"].map(async (mode) => {
+      const image = await readFile(resolve(process.cwd(), "tests/corpus/tokyo-" + mode + ".png"));
+      const results = await readBarcodes(new Blob([image], { type: "image/png" }), makeReaderOptions("file"));
+      expect(results).toHaveLength(1);
+      const captured = capturePublicResult(results[0]!);
+      expect(captured.hasECI).toBe(false);
+      expect(captured.bytes).toEqual(Uint8Array.of(0x93, 0x8c, 0x8b, 0x9e));
+      return decodeCapturedPayload(captured);
+    }));
+    expect(inputs[0]).toMatchObject({ encoding: "shift_jis", text: "東京", eci: null });
+    expect(inputs[1]).toMatchObject({ encoding: "iso-8859-1", possibleShiftJis: "東京", eci: null });
+  });
+
   it.each([
     ["DataMatrix", "]d1", "]d4"],
     ["Aztec", "]z0", "]z3"],
