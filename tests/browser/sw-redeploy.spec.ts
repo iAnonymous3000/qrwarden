@@ -75,10 +75,8 @@ async function registrationState(page: Page): Promise<{
 }
 
 /**
- * Forces the update check a redeploy would otherwise get from an incidental
- * navigation, so the sibling worker's install is ordered against the test
- * rather than against the browser's own soft-update schedule, and reports how
- * that install ended.
+ * Observe the sibling's actual install outcome. Start an update only if the
+ * browser has not already found this deployment.
  */
 async function updateSibling(
   page: Page,
@@ -88,33 +86,40 @@ async function updateSibling(
     if (registration === undefined) {
       throw new Error("Expected an existing registration");
     }
-    // update() resolves as soon as the sibling worker starts installing, so
-    // the outcome has to be read off that worker's own state instead.
+    // The app checks for updates when it becomes idle. It may already have
+    // started or finished installing the sibling before this helper runs.
+    const existing = registration.installing ?? registration.waiting;
     const settled = new Promise<"installed" | "redundant" | "none">(
       (resolve) => {
         const deadline = window.setTimeout(() => resolve("none"), 45_000);
+        const observe = (worker: ServiceWorker): void => {
+          const report = (): void => {
+            if (worker.state === "installed" || worker.state === "activated") {
+              window.clearTimeout(deadline);
+              resolve("installed");
+            } else if (worker.state === "redundant") {
+              window.clearTimeout(deadline);
+              resolve("redundant");
+            }
+          };
+          worker.addEventListener("statechange", report);
+          report();
+        };
+        if (existing !== null) {
+          observe(existing);
+          return;
+        }
         registration.addEventListener(
           "updatefound",
           () => {
-            const worker = registration.installing;
-            if (worker === null) return;
-            const report = (): void => {
-              if (worker.state === "installed" || worker.state === "activated") {
-                window.clearTimeout(deadline);
-                resolve("installed");
-              } else if (worker.state === "redundant") {
-                window.clearTimeout(deadline);
-                resolve("redundant");
-              }
-            };
-            worker.addEventListener("statechange", report);
-            report();
+            const worker = registration.installing ?? registration.waiting;
+            if (worker !== null) observe(worker);
           },
           { once: true },
         );
       },
     );
-    await registration.update().catch(() => undefined);
+    if (existing === null) await registration.update().catch(() => undefined);
     return settled;
   });
 }
@@ -228,6 +233,11 @@ test("serves a tab opened after a sibling deployment installs", async ({
   test.setTimeout(120_000);
   await gotoControlled(page);
   await deploy(buildB);
+  // Exercise a check that starts before the helper subscribes to updatefound.
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    await registration.update();
+  });
   await installSibling(page);
 
   const opened = await context.newPage();
@@ -266,10 +276,12 @@ test("keeps the active deployment serving when a sibling install fails", async (
   test.setTimeout(120_000);
   await gotoControlled(page);
 
-  // A partially uploaded deployment: the sibling's shell and worker are live
-  // but one of its hashed bundles is missing, so its precache fetch 404s.
-  await deploy(buildB);
-  await rm(path.join(distDirectory, "assets", siblingOnlyAsset));
+  // Remove the bundle before serving the new worker. Otherwise the app's
+  // idle check can cache a complete build B before the file is removed.
+  const incomplete = path.join(workspace, "incomplete");
+  await cp(buildB, incomplete, { recursive: true });
+  await rm(path.join(incomplete, "assets", siblingOnlyAsset));
+  await deploy(incomplete);
 
   expect(await updateSibling(page)).toBe("redundant");
   await expect
