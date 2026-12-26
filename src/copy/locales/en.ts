@@ -67,13 +67,13 @@ export const EN_COPY = Object.freeze({
   timeoutBody: "Reading this image timed out. Try a smaller or clearer image.",
   imageTooLargeHeading: "Image too large.",
   imageTooLargeBody:
-    "This image is larger than QRWarden accepts. Use an image no larger than 25 MB or about 16.8 megapixels, and no more than 8,192 pixels on a side.",
+    "Crop around the code, keeping a clear border, or save a smaller copy. Limits are 25 MB, 16,777,216 pixels total and 8,192 pixels per side.",
   unsupportedImageHeading: "Unsupported image type.",
   unsupportedImageBody:
     "Use a screenshot or export this image as JPEG, PNG, or WebP.",
   imageUnreadableHeading: "Image unreadable.",
   imageUnreadableBody:
-    "QRWarden could not read this image. Try another JPEG, PNG, or WebP file.",
+    "Take a screenshot of the code or export a fresh JPEG, PNG, or WebP image. Keep a clear border around the code.",
   chooseOneImageHeading: "Choose one image.",
   chooseOneImageBody: "Drop one JPEG, PNG, or WebP image at a time.",
   shareBusyHeading: "Too many shared images.",
@@ -203,7 +203,7 @@ export const EN_COPY = Object.freeze({
   sourceCameraTitle: "Scan with camera",
   sourceCameraBody: "Point your camera at a QR code",
   sourceImageTitle: "Choose an image",
-  sourceImageBody: "JPEG, PNG, or WebP · up to 25 MB",
+  sourceImageBody: "JPEG, PNG or WebP · 25 MB · ≈16.8 MP",
   privacyPromiseTitle: "Your scan stays here.",
   stepsLabel: "How QRWarden works",
   stepScan: "Scan",

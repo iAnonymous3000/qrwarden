@@ -106,6 +106,17 @@ async function emit(name, image) {
 
 await mkdir(output, { recursive: true });
 
+// Periodic pixel noise, with no randomness or native-image dependencies.
+// The file reader can recover this code at its additional scale.
+const noisy = renderSymbol(await symbol("READABLE-042"), 21);
+for (let index = 0; index < noisy.pixels.length; index += 1) {
+  const x = index % noisy.width;
+  const y = Math.floor(index / noisy.width);
+  const base = noisy.pixels[index] ? 100 : 40;
+  noisy.pixels[index] = base + ((x + y) % 2) * 44;
+}
+await emit("noisy.png", noisy);
+
 await emit(
   "canary-url.png",
   renderSymbol(

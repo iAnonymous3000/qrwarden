@@ -44,8 +44,11 @@ function assertBefore(deadline: number): void {
   if (now() >= deadline) throw new DeadlineError();
 }
 
-async function readCaptured(imageData: ImageData): Promise<ReturnType<typeof captureReaderResults>> {
-  const results: ReadResult[] = await readBarcodes(imageData, makeReaderOptions());
+async function readCaptured(
+  imageData: ImageData,
+  source: "file" | "camera",
+): Promise<ReturnType<typeof captureReaderResults>> {
+  const results: ReadResult[] = await readBarcodes(imageData, makeReaderOptions(source));
   return captureReaderResults(results);
 }
 
@@ -71,7 +74,7 @@ async function decodeImage(
     PASS_1_MAX_EDGE * PASS_1_MAX_EDGE,
     async (imageData, canvas) => {
       assertBefore(deadline);
-      const results = await readCaptured(imageData);
+      const results = await readCaptured(imageData, "file");
       assertBefore(deadline);
       if (results.some(isValidSupportedSymbol)) {
         return { done: true as const, outcome: buildWorkerOutcome(results, canvas) };
@@ -91,10 +94,11 @@ async function decodeImage(
     PASS_2_MAX_PIXELS,
     async (imageData, canvas) => {
       assertBefore(deadline);
-      const results = await readCaptured(imageData);
+      const results = await readCaptured(imageData, "file");
       assertBefore(deadline);
       return buildWorkerOutcome(results, canvas);
     },
+    "white",
   );
 }
 
@@ -104,7 +108,7 @@ async function decodeCamera(
 ): Promise<WorkerDecoderOutcome> {
   assertBefore(deadline);
   return withCameraRaster(bitmap, async (imageData, canvas) => {
-    const results = await readCaptured(imageData);
+    const results = await readCaptured(imageData, "camera");
     assertBefore(deadline);
     return buildWorkerOutcome(results, canvas);
   });

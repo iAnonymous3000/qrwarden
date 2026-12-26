@@ -25,9 +25,12 @@ export const readerOptions = Object.freeze({
 } as const);
 
 /** zxing-wasm's public type uses a mutable array, so each read gets a copy. */
-export function makeReaderOptions(): ReaderOptions {
+export function makeReaderOptions(source: "file" | "camera" | "smoke" = "smoke"): ReaderOptions {
   return {
     ...readerOptions,
+    // Additional scales help on noisy photos. Keep the live camera loop
+    // and the startup check at their existing cost.
+    tryDownscale: source === "file",
     formats: [...readerOptions.formats] as NonNullable<ReaderOptions["formats"]>,
   };
 }

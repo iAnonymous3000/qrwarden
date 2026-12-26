@@ -98,6 +98,7 @@ export async function withRasterizedFile<T>(
     canvas: OffscreenCanvas,
     size: RasterSize,
   ) => Promise<T>,
+  background: "black" | "white" = "black",
 ): Promise<T> {
   let bitmap: ImageBitmap | null = null;
   let canvas: OffscreenCanvas | null = null;
@@ -109,6 +110,12 @@ export async function withRasterizedFile<T>(
     const size = boundedRasterSize(bitmap.width, bitmap.height, maxEdge, maxPixels);
     canvas = new OffscreenCanvas(size.width, size.height);
     const context = contextFor(canvas);
+    // An opaque canvas starts black. Give dark modules on a transparent
+    // background contrast on the retry, including in the selection preview.
+    if (background === "white" && header.format !== "jpeg") {
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, size.width, size.height);
+    }
     context.drawImage(bitmap, 0, 0, size.width, size.height);
     // drawImage is the bitmap's last use; closing it here keeps the
     // full-resolution pixels from staying live alongside the canvas and

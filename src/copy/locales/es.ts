@@ -68,13 +68,13 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "La lectura de esta imagen agotó el tiempo. Prueba con una imagen más pequeña o más clara.",
   imageTooLargeHeading: "Imagen demasiado grande.",
   imageTooLargeBody:
-    "Esta imagen supera lo que QRWarden acepta. Usa una imagen de no más de 25 MB o unos 16,8 megapíxeles, y de no más de 8192 píxeles por lado.",
+    "Recorta el código dejando un borde libre o guarda una copia más pequeña. Los límites son 25 MB, 16 777 216 píxeles en total y 8192 píxeles por lado.",
   unsupportedImageHeading: "Tipo de imagen no compatible.",
   unsupportedImageBody:
     "Usa una captura de pantalla o exporta esta imagen como JPEG, PNG o WebP.",
   imageUnreadableHeading: "Imagen ilegible.",
   imageUnreadableBody:
-    "QRWarden no pudo leer esta imagen. Prueba con otro archivo JPEG, PNG o WebP.",
+    "Haz una captura del código o exporta otra imagen JPEG, PNG o WebP. Deja un borde libre alrededor del código.",
   chooseOneImageHeading: "Elige una sola imagen.",
   chooseOneImageBody: "Suelta una sola imagen JPEG, PNG o WebP a la vez.",
   shareBusyHeading: "Demasiadas imágenes compartidas.",
@@ -201,7 +201,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   sourceCameraTitle: "Escanear con la cámara",
   sourceCameraBody: "Apunta tu cámara a un código QR",
   sourceImageTitle: "Elegir una imagen",
-  sourceImageBody: "JPEG, PNG o WebP · hasta 25 MB",
+  sourceImageBody: "JPEG, PNG o WebP · 25 MB · ≈16,8 MP",
   privacyPromiseTitle: "Tu escaneo se queda aquí.",
   stepsLabel: "Cómo funciona QRWarden",
   stepScan: "Escanea",

@@ -16,7 +16,7 @@ async function decode(name: string): Promise<readonly string[]> {
   const bytes = await readFile(resolve(corpus, name));
   const results = await readBarcodes(
     new Blob([bytes], { type: "image/png" }),
-    makeReaderOptions(),
+    makeReaderOptions("file"),
   );
   return results.filter((result) => result.isValid).map((result) => hex(result.bytes)).sort();
 }
@@ -29,6 +29,12 @@ beforeAll(async () => {
 });
 
 describe("normative QR image corpus", () => {
+  it("reads a low-contrast code with periodic pixel noise from a file", async () => {
+    await expect(decode("noisy.png")).resolves.toEqual([
+      Buffer.from("READABLE-042").toString("hex"),
+    ]);
+  });
+
   it("decodes a network canary without relying on reader text", async () => {
     await expect(decode("canary-url.png")).resolves.toEqual([
       Buffer.from(

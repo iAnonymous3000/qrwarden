@@ -7,7 +7,7 @@ import {
   checkModel2,
   enforceResultCount,
 } from "../../decoder-worker/model2";
-import { readerOptions } from "../../decoder-worker/readerOptions";
+import { makeReaderOptions, readerOptions } from "../../decoder-worker/readerOptions";
 import {
   freezeBytes,
   freezeDecodeResult,
@@ -64,6 +64,12 @@ function withEci(assignment: number, raw: Uint8Array) {
 }
 
 describe("locked reader contract", () => {
+  it("searches additional scales only for files", () => {
+    expect(makeReaderOptions("file")).toEqual({ ...readerOptions, tryDownscale: true });
+    expect(makeReaderOptions("camera")).toEqual(readerOptions);
+    expect(makeReaderOptions("smoke")).toEqual(readerOptions);
+  });
+
   it("snapshots every exact reader option", () => {
     expect(readerOptions).toMatchInlineSnapshot(`
       {
