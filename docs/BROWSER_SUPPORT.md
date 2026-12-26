@@ -29,6 +29,8 @@ QRWarden inspects QR codes entirely on the device. Decoding runs in a Web
 Worker (WebAssembly), and all analysis of the decoded content runs as
 JavaScript in the browser. QRWarden does not send the image or decoded
 payload to a server or contact a decoded destination for analysis.
+For the separate intake risk of an unhandled system share, see
+[Sharing from another app](../PRIVACY.md#sharing-from-another-app).
 Loading, updating or repairing application files can contact the app host.
 Decoding has no server-side fallback.
 
@@ -38,19 +40,22 @@ Decoding has no server-side fallback.
   `index.html` explaining that QRWarden needs JavaScript and why. The notice
   is plain semantic HTML, so it stays readable even if the stylesheet does
   not load.
-- **JavaScript enabled, but the engine is older than the build target:** the
-  module script may fail to parse or execute, and the page can remain blank.
-  The `<noscript>` notice cannot help here because scripting is enabled.
-  Update the browser to a version at or above the floor listed above.
+- **Startup does not finish.** If the HTML arrived but the app script
+  is blocked or incompatible, the starter page offers **Reload app**.
+  Reconnect and retry, then check the browser version.
+- **Offline files missing.** An installed worker that cannot restore
+  verified app files returns a recovery page. Reconnect and reload. If the
+  browser has cleared the worker and site data, a cold offline launch
+  can only show the browser’s own network error. Open QRWarden online
+  again and wait for **Ready offline** in the window you plan to use.
 
 ## Release test matrix
 
-Support claims above are the compile floor. What each release is actually
-verified on is the six-platform matrix in `release/browser-matrix.json`:
+The compile target is only a floor. Release verification requires the
+six-platform matrix in `release/browser-matrix.json`, covering
 Windows 11, macOS (current and previous), Android (current and previous),
 iOS (current and previous), iPadOS (current and previous), and Ubuntu LTS,
-including tab and installed modes where listed. Exact build numbers are
-recorded for every release.
+including tab and installed modes where listed. Record exact build numbers when performing each release check.
 
 Automated CI separately exercises the Chromium, Firefox, and WebKit revisions
 locked in `release/playwright-runtime.json` inside its digest-pinned

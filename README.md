@@ -4,7 +4,7 @@
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 [![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](SECURITY.md)
 
-**See where a QR code points before opening it.** QRWarden reads the code on your device and shows the destination, including the full hostname. It keeps the image and decoded contents in your browser and never visits the destination during inspection.
+**See what a QR code contains before you act.** Use the camera or choose a screenshot. QRWarden reads the code in your browser, shows the first site a link names and explains anything worth checking. Nothing in the code opens automatically. QRWarden cannot tell who operates the site or where it might redirect you.
 
 [Try the unsigned development build](https://qrwarden.pages.dev/) · [Run locally](#quick-start) · [How privacy works](PRIVACY.md) · [Release status](#project-status)
 
@@ -12,21 +12,21 @@
 
 ## Try a sample
 
-Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an image** in QRWarden. The text before the `@` can look like a different site. Look for the full host `books.example.org` and the domain `example.org`. QRWarden disables opening this address.
+Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an image** in QRWarden. The text before the `@` can look like a different site. The first site is **`books.example.org`**. Its main domain is `example.org`. QRWarden disables opening because the login text can be misleading. **Show original address** reveals the exact spelling, which may include a password. **Scan again** clears the result and returns to the scanner.
 
 <details>
 <summary>See the sample result on a phone-sized screen</summary>
 
-<img src="assets/readme-review.png" width="320" alt="QRWarden disables opening, explains the at sign and highlights example.org as the domain to check.">
+<img src="assets/readme-review.png" width="320" alt="First site after the at sign is books.example.org, under example.org. Opening is disabled.">
 
 </details>
 
 ## What it does
 
-- **Scan or import.** Use the camera, choose a file, paste or drop an image, or share one from a supported system share sheet. QRWarden reads QR, Micro QR, rMQR, Data Matrix and Aztec codes.
-- **Inspect the address.** Check the domain, full host and signals such as shortened links, unusual Unicode or control characters. Embedded hosts stay masked until you ask to see them. QRWarden explains what it sees and cannot establish whether a site is safe.
-- **Choose what to copy.** Copy a complete field as displayed, including visible escapes. The redacted summary can include the domain, origin and structural counts. It omits embedded hosts, secrets, paths, and query or fragment names and values.
-- **Work offline.** Wait for **Ready offline** before disconnecting. If the browser removes a required file, reload while online and scan again. QRWarden never fetches a missing decoder during a scan.
+- **Scan or import.** Use the camera, choose a file, or paste or drop an image. On supported devices, installing QRWarden also enables [system sharing](PRIVACY.md#sharing-from-another-app). Use the file picker for private images. QRWarden reads QR, Micro QR, rMQR, Data Matrix and Aztec codes. When several appear, choose the matching number in the image or the list.
+- **Decide what to do.** Check the full first site against a source you trust. Sites under the same ending can have different owners. **Open link** hands the browser the full address. **Review link…** shows it first and offers Cancel. Some links and all non-web codes are for inspection only. The app gives no safety verdict.
+- **Choose what to copy.** Copy the original text when offered or a complete field as displayed, including visible escapes. The redacted summary omits private fields, embedded hosts, path segments and parameter names and values. It can still include identifying site names. Check before pasting.
+- **Work offline.** Wait for **Ready offline** before disconnecting. If the browser removes a required file, reload while online and scan again. After installation, the offline worker only attempts a repair when loading the app.
 
 <details>
 <summary>Image limits and text encoding</summary>
@@ -76,18 +76,18 @@ npm ci --ignore-scripts=false --strict-allow-scripts
 npm run dev
 ```
 
-The local dev server supports interactive development. To test the offline app with its service worker and response headers, use `npm run build` followed by `npm run serve:dist`.
+The local dev server supports interactive development. To test the offline app with its service worker and response headers, set `QRWARDEN_COMMIT` as shown below, then run `npm run build` followed by `npm run serve:dist`.
 
 The checked-in npm configuration skips installation scripts by default. The explicit flags above allow only the reviewed hooks in [the dependency policy](DEPENDENCIES.md).
 
 ### Verify a checkout
 
 ```sh
+npx playwright install chromium firefox webkit
 export QRWARDEN_COMMIT="$(git rev-parse HEAD)"
 npm run validate
 npm run build
 npm run verify:reproducible
-npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
@@ -103,7 +103,7 @@ The development build accepts placeholders. The release checks reject them and r
 
 - **Using QRWarden** · [Browser support](docs/BROWSER_SUPPORT.md) · [Privacy](PRIVACY.md) · [Support](SUPPORT.md)
 - **Contributing** · [Setup and tests](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
-- **Reviewing the code** · [Threat model](THREAT_MODEL.md) · [Security policy](SECURITY.md) · [Dependencies](DEPENDENCIES.md)
+- **Reviewing the code** · [Scan lifecycle](docs/SCAN_LIFECYCLE.md) · [Threat model](THREAT_MODEL.md) · [Security policy](SECURITY.md) · [Dependencies](DEPENDENCIES.md)
 - **Building and hosting** · [Self-hosting](SELF_HOSTING.md) · [Reproducible builds](REPRODUCIBLE_BUILDS.md) · [Cloudflare](docs/DEPLOY_CLOUDFLARE.md)
 - **Releasing** · [Release process](RELEASE.md) · [Signing](SIGNING.md)
 

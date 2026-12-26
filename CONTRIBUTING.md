@@ -49,12 +49,15 @@ npm run validate      # everything above plus runtime, data, constants,
                       # metadata, workflow, and release-fixture checks
 ```
 
-For changes that touch build output or runtime behavior, also run:
+If you set `PLAYWRIGHT_BROWSERS_PATH` to an isolated directory, install the three browsers there **before** running `npm run validate`. That check verifies the installed browser artifacts when the variable is set. Let installation finish first.
+
+For changes that touch build output or runtime behavior, also run the production checks below. Start from a clean local commit and refresh the revision after each commit.
 
 ```sh
+npx playwright install chromium firefox webkit   # one-time browser download
+export QRWARDEN_COMMIT="$(git rev-parse HEAD)"
 npm run build
 npm run verify:reproducible
-npx playwright install chromium firefox webkit   # one-time browser download
 npm run test:browser
 ```
 
@@ -66,11 +69,12 @@ npm run test:browser
 
 | Path | Purpose |
 |---|---|
+| `src/app/`, `src/action/` | [Scan ownership, updates and actions](docs/SCAN_LIFECYCLE.md) |
 | `src/analyzer/` | Offline URL/payload analysis: IDNA, Unicode security, public-suffix, IP, and link-shortener evidence |
 | `src/copy/` | English interface text and signal explanations (hash-pinned, see below) |
-| `src/render/` | Preact UI: inert result rendering, glossary, report text, theme |
+| `src/render/` | Preact views, presentation of site identity, copy formatting and theme |
 | `src/sw/` | Service worker, activation commit, and page client for verified offline use |
-| `src/action/`, `src/camera/`, `src/decoder/`, `src/image/` | Confirmed actions, camera control, decoder-worker client, and bounded image intake |
+| `src/camera/`, `src/decoder/`, `src/image/` | Camera control, decoder worker client and bounded image intake |
 | `decoder-worker/` | The disposable same-origin decode worker: input limits, ECI policy, symbology profiles |
 | `scripts/` | Build, data-generation, lint, and fail-closed release/verification tooling |
 | `tests/` | `unit/`, `integration/`, `browser/` (Playwright), `release/` (pinned release contracts), and the decode `corpus/` |

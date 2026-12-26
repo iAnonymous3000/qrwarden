@@ -1,0 +1,58 @@
+# Who owns a scan?
+
+A scan can end before a browser API settles. Decide whether work is still
+current at the point where it could change the screen, release a resource
+or take an action. Keep the following lifetimes separate.
+
+| Owner | Responsibility | When it ends |
+| --- | --- | --- |
+| `App.tsx` | Claim the input synchronously in `viewRef`. Preact renders the corresponding view. A handler from a retired view cannot act on a later one. | A new view object replaces it, even when the screen looks the same. |
+| Native image picker | The connected input holds a place until change or cancel. Clear its value so the same image works twice. | Release on finish or view change. A file returned during a foreground check can wait in memory. |
+| Image and camera controllers | Image requests own a generation and worker. A camera session owns its track, frame loop, matcher and pending device operations. Check ownership again after awaits. | Cancel work before replacing it. Stop late streams, close bitmaps and ignore stale callbacks. |
+| Selection | The accepted geometry orders the list and preview together. Layout can move the numbered labels without reassigning them. | Leaving selection disposes its canvas and bitmap. Suspending work also releases the retained preview. |
+| `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, failed release check or non-persisted page exit drops it. |
+| Action controllers | Bind a confirmation to one review. Associate a clipboard receipt with the initiating work, report and field. | Leaving the review ends the interaction. A browser write already in progress can still finish. Block overlapping writes within this page and require a new tap to retry. |
+
+## Follow the data
+
+1. `src/image/policy.ts` limits intake to one supported file of at most
+   25,000,000 bytes. A file drop cannot navigate away. Paste and drop
+   need the same available image choice as the picker. System shares
+   have a separate bounded queue and wait for a visible, unlocked home
+   view with no pending picker. See [the sharing limits](../PRIVACY.md#sharing-from-another-app).
+2. `src/decoder/workerClient.ts` separates worker startup from each
+   decode deadline. `decoder-worker/` checks dimensions and format before
+   allocating pixels. It bounds raster sizes and retries. The adapter
+   validates the worker response before handing detections to the app.
+   The camera matcher requires repeat observations.
+3. `src/analyzer/` supplies the parsed fields, site context, signals,
+   canonical target and action policy. `src/render/review.ts` can withhold
+   a target that does not agree with its displayed summary. Never build
+   a navigation target from a rendered label. `reportText.ts` handles
+   visible text and the separate redacted summary.
+4. `src/action/` checks the live report and user activation at the
+   action boundary. A confirmation is single use. An allowed web action
+   opens the full canonical target in a separate browsing context with
+   no opener or referrer. A successful copy means the browser accepted
+   the write. QRWarden cannot revoke or clear the system clipboard.
+
+## Backgrounding and release changes
+
+On hide, suspend decoding, stop the camera, discard selection, remask
+values and dismiss any confirmation. An interrupted file needs a retry.
+An interrupted camera needs a user gesture to resume. A reviewed report
+can remain in memory. Returning to a tab can require release verification
+before actions become available.
+
+The synchronous vote in `src/app/runtimeIdle.ts` covers the whole page,
+including a chooser, pending share and unresolved clipboard write. A
+sibling tab's deferred install must preserve the work that made this
+tab busy. Waking the current worker can also cause a cache verification
+notice in every tab. Lock actions while rechecking the release, preserving
+the scan across overlapping checks. A controller change takes precedence.
+A failed release check retires the report. Controls stay locked until the
+release check succeeds or the page can offer a supported recovery.
+
+Exercise these boundaries with the browser tests for ownership, decisions,
+streams, first control and redeployment. Run them against a production
+build. The development server skips service worker behavior.

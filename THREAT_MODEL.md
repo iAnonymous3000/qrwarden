@@ -1,6 +1,6 @@
 # Threat model
 
-Last reviewed: 2026-07-18 · Applies to: v0.1.0 (pre-release)
+Last reviewed: 2026-12-26 · Applies to: v0.1.0 (pre-release)
 
 ## Security objective
 
@@ -16,7 +16,9 @@ QRWarden lets a person inspect untrusted QR input without that input causing nav
 
 ## Trust boundaries
 
-Hostile camera frames and validated image files enter one disposable decoder worker. Image files arrive by file selection, drag and drop, clipboard paste, or a service-worker share-target handoff that correlates each delivery with a one-time token and forwards the file to the page strictly in memory; every path passes the same validation before the worker. The worker owns file parsing, rasterization, scaling, WASM initialization, matrix-symbology decoding behind per-format canonical-verification profiles (QR Model 2, Micro QR, rMQR, ECC200 Data Matrix, Aztec), result filtering, ECI validation, and text transcoding under a single five-second deadline. The document receives bounded typed results. Pure classifiers and analyzers produce immutable reports, inert renderers display text, and explicit action brokers alone may copy or open a reviewed value.
+Treat camera frames, files, system shares and decoded values as untrusted. The [scan lifecycle](docs/SCAN_LIFECYCLE.md) identifies who owns each resource. Camera and file controllers feed a disposable decoder worker. It checks file structure, rasterizes images, loads the local WASM reader, validates detected symbols and derives displayed text from bytes. The document receives bounded results. The analyzer constructs immutable reports. The renderer treats their values as text. Only explicit action brokers may copy or open a reviewed value.
+
+A supported share target is an incoming web request. A controlling worker limits the multipart body and hands the file to the page in memory using a one-time token. Without interception the request could reach the host. The app cannot retract such a request. Prefer direct file selection for private images.
 
 The application origin, service worker, browser, operating system, Cloudflare static host, GitHub, npm packages, pinned build container, release tooling, signing ceremony, and DNSSEC trust anchor are distinct boundaries. Deployment secrets and the signing secret key never enter application code or artifacts.
 
@@ -25,19 +27,21 @@ The application origin, service worker, browser, operating system, Cloudflare st
 | Threat | Required controls |
 |---|---|
 | Parser exploitation or resource exhaustion | Disposable worker, bounded dimensions/bytes/results, structural image walkers, one monotonic deadline, termination and generation tokens |
+| Oversized share or stalled sender | Count streamed bytes before parsing even without a declared length. Limit the entire form to 25,000,000 bytes plus 64 KiB, time out after ten seconds and bound admitted shares. |
 | Unsupported or misleading decoder output | Version and format checks for QR Model 2, Micro QR, rMQR, ECC200 Data Matrix and Aztec. Validate `bytesECI` against the raw bytes. Only a strict QR Kanji candidate can consult reader text for equality. Displayed strings come from bytes. No structured-append reassembly. |
 | Markup or script injection | Text-only rendering, no HTML/CSS sinks, strict CSP, feature-aware Trusted Types, mutation tests, payload-derived live-attribute ban |
 | Destination egress during inspection | `connect-src 'none'` in the document, no previews/reputation lookups/speculation, DNS/HTTP canary tests, separate explicit Open path |
-| Stale asynchronous action | Immutable object identity plus report/work/action generation tokens; stale clipboard and confirmation settlements cannot update UI |
+| Stale asynchronous action | Retire the active view and confirmation immediately. Check report identity, work generation and visibility. Permit one outstanding clipboard write per page. A competing copy requires a fresh gesture after settlement. |
+| Mistaken recipient | Name the complete parser-derived host first. Distinguish shared suffixes, login text and local addresses without inferring trust. An incomplete or inconsistent presentation can only remove permissions. |
 | Click substitution or automatic navigation | Two-step object-bound confirmation where required, synchronous trusted click, exact revalidation immediately before navigation |
-| Camera or lifecycle leakage | Tracks/workers/bitmaps/buffers torn down on cancel, hidden, pagehide, replacement, update preparation, and generation invalidation |
+| Camera or lifecycle leakage | Release tracks, workers and preview bitmaps on cancellation, hiding or replacement. Re-mask reports and retire actions. A busy tab defers an update. A failed version check drops the scan. |
 | Cache/update substitution | Hash-and-length allowlist, install and launch verification, release-consistency checks. Repair only the installed release from fixed same-origin manifest paths on navigation. Keep actions locked during checks. |
 | Supply-chain compromise | Exact pins and lockfile, decoder WASM hash, digest-pinned release image, two clean reproducible builds, SBOM/licenses, hosted attestations with independent readback, Minisign and DNSSEC |
 | Deployment drift | Closed artifact/header/permissions contracts, static-assets-only Cloudflare baseline, captured version IDs, zero-percent override smoke, drift monitoring |
 
 ## Residual risks
 
-JavaScript strings are immutable and garbage collectors may copy them, so QRWarden minimizes lifetime and remasks presentation but cannot prove memory zeroization. Browser memory, swap, screenshots, screen recording, camera and OS internals, clipboard synchronization, extensions, accessibility tools, and a compromised device remain outside the app's guarantees. A decoder or browser zero-day can cross the worker boundary. Opening a destination deliberately exposes a request to that destination and its infrastructure. Unicode and registry snapshots may contain upstream or implementation errors and can age between reviewed updates. Offline availability depends on browser storage remaining present.
+The browser can complete an already requested clipboard write after dismissal. QRWarden cannot coordinate clipboard contents across applications or tabs. JavaScript strings are immutable and garbage collectors may copy them, so QRWarden minimizes lifetime and remasks presentation but cannot prove memory zeroization. Browser memory, swap, screenshots, screen recording, camera and OS internals, clipboard synchronization, extensions, accessibility tools, and a compromised device remain outside the app's guarantees. A decoder or browser zero-day can cross the worker boundary. Opening a destination deliberately exposes a request to that destination and its infrastructure. Unicode and registry snapshots may contain upstream or implementation errors and can age between reviewed updates. Offline availability depends on browser storage remaining present.
 
 The system also relies on maintainers protecting repository, DNS, Cloudflare, and offline signing credentials. Two independent builds and an external DNS trust anchor reduce, but do not eliminate, maintainer and build-system compromise.
 

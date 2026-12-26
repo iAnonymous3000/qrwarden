@@ -1,6 +1,6 @@
 # Privacy
 
-> Scans stay in this browser. QRWarden does not upload images or QR contents.
+> Use the camera or **Choose an image** to inspect a code locally. The [system share menu](#sharing-from-another-app) has a separate delivery path.
 
 This document describes the development source and intended canonical deployment. It is not notice that a canonical service is live. Before launch, the project must publish an effective date, the responsible operator or controller, the selected hosting provider, its handling and retention of ordinary request metadata, an applicable privacy-rights process, and a real contact route. Those facts remain unset rather than being replaced with guesses.
 
@@ -8,7 +8,7 @@ QRWarden decodes QR codes, classifies payloads, parses eligible URLs, and create
 
 Decoded images, frames, bytes, text, filenames, reports, and destinations are held only in bounded in-memory work. QRWarden does not intentionally put them in application storage, service-worker caches, history, logs, error reports, or URLs. Sensitive values are masked after lifecycle changes. JavaScript cannot guarantee cryptographic erasure from browser memory.
 
-Images can arrive by camera, file selection, drag and drop, clipboard paste, or — on an installed instance — the operating system's share sheet. A shared image is handed from the service worker to the open page as an in-memory message, is never written to caches or storage, and is discarded if no page appears to receive it. Every intake path enters the same bounded in-memory pipeline.
+Camera capture, file selection, clipboard paste and drag and drop pass images directly to local processing. QRWarden never sends the image or QR contents to a server for analysis.
 
 The interface is in English. QRWarden does not read or store your language preferences. Decoded text keeps its original language.
 
@@ -18,25 +18,29 @@ Separately, the service worker caches application files for verified offline use
 
 Opening or reloading an installed copy checks the offline files. If one is missing or no longer matches the installed version, QRWarden can request that version's application files from the same host. Repair requests use fixed paths from the build manifest and omit referrers. They never include the page's query string or your scan. If the decoder disappears during a scan, QRWarden offers a reload instead of downloading a replacement during inspection.
 
+## Sharing from another app
+
+Where supported, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image to the installed app as a multipart POST to `/share-target`. When QRWarden’s service worker handles that request, it parses the bounded body locally and hands the file to the receiving page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
+
+If a browser sends this POST without a working service worker to intercept it, the app host may receive the image and filename, even if the host rejects the request. Use **Choose an image** for private images. Installing the app alone cannot guarantee interception.
+
 ## Network traffic
 
 The public development build at `qrwarden.pages.dev` uses Cloudflare Pages. As of 26 December 2026 its separate preview hostnames require Cloudflare Access. A preview sign-in sends authentication information to Cloudflare before the app loads. The public root does not require preview sign-in. This source describes changes that may precede the build currently served.
 
 Opening or updating QRWarden requires ordinary HTTPS requests to the application host. The browser, network operator, host, and hosting provider may therefore observe normal connection metadata such as IP address, time, user agent, requested application assets, and transport/security information. Static hosting does not prevent that ordinary request metadata from reaching the host. It is distinct from decoded QR content, and application code does not add scan content to asset requests. The intended canonical deployment uses static assets only and does not give application code a server-side write path.
 
-On 26 December 2026, the public development site returned `NEL` and `Report-To` headers for every app file we checked. These headers ask compatible browsers to send [network error reports](https://developers.cloudflare.com/network-error-logging/) to Cloudflare. Reports can include the requested URL and details about the failure. QRWarden does not put scan contents in URLs. The observed policy set the sampling rate for successful requests to zero. The headers establish what the browser is asked to do. They do not show whether a particular browser sent a report.
+On December 26, 2026, the public development site returned `NEL` and `Report-To` headers on the app’s home page. These headers ask compatible browsers to send [network error reports](https://developers.cloudflare.com/network-error-logging/) to Cloudflare. Reports can include the requested URL and details about the failure. QRWarden does not put scan contents in URLs. The observed policy set the sampling rate for successful requests to zero. The headers establish what the browser is asked to do. They do not show whether a particular browser sent a report.
 
-After an installed instance reports **Ready offline**, core image and camera scanning is designed to work without a network connection. The service worker may check the QRWarden origin for an application update only during the separate idle update lifecycle; it never includes scanned content.
+After **Ready offline**, core scanning can work with no network connection while the browser keeps the app files. QRWarden limits explicit update requests to one per hour per open document during idle checks. Each window has its own lifetime. The browser can independently check for updates in the background. Local checks of installed files and waiting releases continue. None of these app-file requests include scan contents.
 
 ## Explicit actions
 
 Copying a field sends its displayed text to the operating-system clipboard. Special characters stay in their visible escaped form. Incomplete fields cannot be copied individually. The redacted summary omits sensitive values and replaces URL details such as path segments and query values with descriptions. Domain names and other context may still be identifying. The OS or a configured cloud clipboard may synchronize it outside QRWarden's control.
 
-Open is available only for eligible HTTP(S) reports and requires a direct, reviewed user action. Nothing is sent to a decoded destination before that action: inspection is entirely local, and no request reaches the destination until you choose to open it.
+An app clipboard write requires a deliberate action. QRWarden allows one outstanding write per page. If another copy is still pending, wait for it to finish and choose Copy again. A previously requested write may finish after you leave a report. Other tabs and applications can also change the system clipboard. Check the pasted value before sending it.
 
-Opening necessarily contacts the destination. That is the point of the action, and it cannot be otherwise. Opening therefore leaves the local inspection boundary and lets the destination, browser, network, extensions, and intermediaries process the request, including your IP address and ordinary connection metadata.
-
-What QRWarden does control is what the navigation carries out of the app. It sends no `Referer`, so the destination is not told that QRWarden sent you or what you were looking at, and it retains no opener relationship, so the opened page cannot reach back into the QRWarden document. QRWarden cannot make the destination itself private or safe.
+Only eligible HTTP(S) links offer an Open action. **Review link…** first shows the complete address and a choice to cancel. Once you open a link, the browser or another app can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Device settings, other apps and network intermediaries can affect how the link opens.
 
 ## Boundaries
 
