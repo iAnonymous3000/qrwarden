@@ -66,6 +66,12 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Fixed
 
+- Keep active scans through first worker control, handle a returning system picker, and recover verified offline files on a later launch.
+- Show the domain before web actions, label embedded hosts and possible account actions, and keep partial fields out of clipboard actions.
+- Read more noisy and transparent images, explain the pixel limit, distinguish QR Kanji from ordinary bytes, and label uncertain Japanese readings.
+- Refresh pinned domain and IP inputs, keep empty hostname labels significant, and reject invalid capture dates.
+- Resolve dependency references against actual components and test both release inventories with installed packages.
+
 - The "How QRWarden works" steps group now exposes its accessible name. A bare `div` maps to the `generic` role, which prohibits naming, so assistive technology discarded the group's `aria-label` entirely; the group and its steps now carry list roles. The accessibility baseline asserts this rule specifically, because axe only ever reports it as an inconclusive result and it would otherwise stay invisible to CI.
 - An update can no longer commit over a live report held in a tab opened at `/index.html` with a query string. The canonicalizing redirect only fires for a bare `/index.html`, so a link carrying parameters is served the shell verbatim; that tab runs the full coordinator, but the activation quorum judged it by pathname and dropped it, so its "busy" vote was never collected and the reader was force-reloaded mid-review. Both shell paths now participate.
 - A structured report can no longer silently omit a field the parser did surface. Retaining the exact decoded payload reserves budget before the parsed rows are re-added, leaving less than the parser had, and the result of adding each row was discarded. A payload crafted to spend that budget early — a maximal SSID followed by the WPA2-Enterprise identities — rendered as an ordinary complete Wi-Fi report with the password row simply absent and nothing to indicate it had existed, while a device acting on the same code would still use it. Any report that cannot retain every parsed field now fails closed to the whole payload as masked, collapsed, inert evidence. `parseWifi` additionally stops discarding the same signal internally.

@@ -1,6 +1,16 @@
 # Cloudflare release operations
 
-This runbook deploys QRWarden as Cloudflare Workers Static Assets. It does not use Pages, a server Worker, Workers Builds, Git integration, or an application binding. Cloudflare configuration is an operational release boundary: complete every readback and verification step rather than treating a successful upload as a release.
+## Current Pages project
+
+The existing public development build runs on the Cloudflare Pages project `qrwarden`. On 26 December 2026 the active deployment stayed in place while Git-triggered production builds were disabled and the preview branch setting was set to `none`. A separate Access application restricts `*.qrwarden.pages.dev` to the project operator. The root `qrwarden.pages.dev` remains public.
+
+Read back both branch settings and the active deployment before relying on the pause. Check a preview address without signing in and verify that it redirects to Access. Check the public root separately. Changing branch settings alone leaves existing previews reachable. The pause does not prevent a manual release. Keep the Access policy in place when reviewing future branch settings.
+
+See Cloudflare's [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) and [preview deployment access](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
+
+## Planned canonical service
+
+The remaining procedures cover a future signed release using Cloudflare Workers Static Assets. They do not manage the existing Pages deployment. Record a separate decision about the Pages site before a canonical launch. The unsigned Pages build cannot serve as a signed rollback baseline.
 
 ## Hard stops
 
@@ -78,7 +88,7 @@ ARTIFACTS=<absolute-signed-artifact-directory>
 STAGE=<absolute-empty-private-staging-directory>
 EVIDENCE=<absolute-private-evidence-directory>
 
-test "$($W --version)" = "4.111.0"
+test "$($W --version)" = "$(node -p "require('./package.json').devDependencies.wrangler")"
 test -d "$ARTIFACTS"
 test ! -e "$STAGE"
 mkdir -m 700 "$STAGE" "$EVIDENCE"

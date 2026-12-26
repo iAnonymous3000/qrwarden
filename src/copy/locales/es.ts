@@ -201,7 +201,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   sourceCameraTitle: "Escanear con la cámara",
   sourceCameraBody: "Apunta tu cámara a un código QR",
   sourceImageTitle: "Elegir una imagen",
-  sourceImageBody: "JPEG, PNG o WebP · 25 MB · ≈16,8 MP",
+  sourceImageBody: "JPEG, PNG o WebP · 25\u00a0MB · ≈16,8\u00a0MP",
   privacyPromiseTitle: "Tu escaneo se queda aquí.",
   stepsLabel: "Cómo funciona QRWarden",
   stepScan: "Escanea",

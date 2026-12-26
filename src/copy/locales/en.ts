@@ -203,7 +203,7 @@ export const EN_COPY = Object.freeze({
   sourceCameraTitle: "Scan with camera",
   sourceCameraBody: "Point your camera at a QR code",
   sourceImageTitle: "Choose an image",
-  sourceImageBody: "JPEG, PNG or WebP · 25 MB · ≈16.8 MP",
+  sourceImageBody: "JPEG, PNG or WebP · 25\u00a0MB · ≈16.8\u00a0MP",
   privacyPromiseTitle: "Your scan stays here.",
   stepsLabel: "How QRWarden works",
   stepScan: "Scan",

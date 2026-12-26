@@ -2,16 +2,16 @@
 
 ## Minimum supported engines
 
-The production bundle is compiled with a single Vite build target:
-`safari16.4` (see `build.target` in `vite.config.ts`). iOS browsers all use
-WebKit, and Safari 16.4 is the first WebKit release with the worker
-`OffscreenCanvas` support the decoder requires, so that release sets the
-floor for every platform.
+The Vite build target is `safari16.4` (see `build.target` in
+`vite.config.ts`). The decoder also requires `OffscreenCanvas` in a
+worker. A successful compilation does not establish device compatibility.
+Check the browser and engine on each device. Apple permits
+[alternative browser engines](https://developer.apple.com/support/alternative-browser-engines/)
+in eligible iOS and iPadOS apps in the EU.
 
 In practice that means:
 
-- **WebKit / Safari:** 16.4 or later (covers all iOS and iPadOS browsers,
-  which share the system WebKit).
+- **Safari:** 16.4 or later is the build target.
 - **Chromium (Chrome, Edge, Brave) and Firefox:** any release that supports
   the same JavaScript syntax and worker features as Safari 16.4. All
   Chromium and Firefox versions in the release test matrix (below) are far
@@ -27,10 +27,10 @@ supports it.
 
 QRWarden inspects QR codes entirely on the device. Decoding runs in a Web
 Worker (WebAssembly), and all analysis of the decoded content runs as
-JavaScript in the browser. There is no server-side fallback because there is
-no server-side processing: the app makes no network requests during
-analysis, and no data leaves the browser. Without JavaScript there is
-nothing the page can do.
+JavaScript in the browser. QRWarden does not send the image or decoded
+payload to a server or contact a decoded destination for analysis.
+Loading, updating or repairing application files can contact the app host.
+Decoding has no server-side fallback.
 
 ## What happens on unsupported browsers
 

@@ -11,11 +11,13 @@ QRWarden is a pre-release, local-first progressive web app for inspecting QR cod
 ## What it does
 
 - Scans QR, Micro QR, rMQR, Data Matrix, and Aztec codes with a camera or from a local image, pasted image, dropped file, or (when installed on a platform supporting Web Share Target) the system share sheet.
-- Decodes in a disposable same-origin worker with strict input and time limits behind per-symbology canonical-verification profiles.
-- Shows decoded content as inert text before offering any action.
+- Accepts one static JPEG, PNG or WebP image up to 25,000,000 bytes, 16,777,216 pixels and 8,192 pixels per side. For larger photos, crop around the whole code and leave a clear border.
+- Tries extra scales for image files and a white background on retry for transparent images. Camera scanning keeps its own frame budget.
+- Shows the domain and full host before web actions. Embedded web hosts in supported content are optional, masked hints. QRWarden never follows them. An embedded link can require confirmation on the outer URL.
+- Validates encoding markers against the original bytes. For QR Kanji, a strict Shift JIS reading must agree with the reader. Some unmarked byte sequences have several possible readings. Where shown, the Japanese alternative is labeled and hidden until requested. Mixed encodings can remain undecodable.
 - Highlights observable URL, hostname, Unicode, control-character, link-shortener, and payload properties, with a plain-language glossary for every signal.
-- Requires explicit confirmation for actions that need additional review, and can copy a redacted plain-text evidence report. The whole-report copy hides decoded or unclassified structured content, structured secrets, URL path segments, and query/fragment names and values; it retains reviewed structure such as origin and host, registrable domain, port, and path/query/fragment presence or counts.
-- Works offline after the application shell has been installed and verified.
+- Copies individual fields as displayed, including visible escapes. A truncated field cannot be copied. The redacted summary can include the domain, origin and structural counts. It excludes embedded hosts, secrets, path segments, and query or fragment names and values.
+- Works offline while the verified application files remain available. Opening or reloading the app online can restore missing files from the same release. A missing reader during a scan requires a reload and a fresh scan.
 - Follows the browser language for its interface (English and Spanish).
 
 QRWarden reports evidence, not reputation. It does not label a destination safe, trusted, malicious, clean, or verified.
@@ -28,6 +30,10 @@ The implementation uses a bounded decoder worker, an inert renderer, object-boun
 
 ## Project status
 
+### Current public build
+
+As of 26 December 2026, the existing Cloudflare Pages site at `qrwarden.pages.dev` remains online as an unsigned development build. Automatic production and preview deployments are paused. Existing Pages previews require Cloudflare Access. The public build predates the repairs on this branch. See the [hosting notes](docs/DEPLOY_CLOUDFLARE.md) before changing either service.
+
 ### Implemented now
 
 The current source implements the local inspection pipeline, report and action boundaries, installable offline shell, release artifact contracts, and automated source, unit, browser, build, and reproducibility checks. It is still pre-release and is not supported for production use.
@@ -38,7 +44,7 @@ The first signed public release is still blocked on real operator-controlled fac
 
 **Two maintainer identities means two people, not two rows in a config file.** [SIGNING.md](SIGNING.md) requires a second human to independently re-verify the complete signed set offline in a clean environment, both before upload and again against the downloaded draft assets. A sole maintainer can satisfy every automated gate listed here and still be unable to ship. This is the largest human blocker in the project.
 
-**The first public deployment ships as a signed beta or release rehearsal, not as stable v1.** No independently verified previous artifact exists yet, so it is verified through a route-less Access-protected preview and deployed **with the canonical domain detached**; the domain is attached only after preview success. Its only failure rollback is Workers Domains API deletion of the captured immutable domain ID, followed by exact absence readback.
+**The first signed deployment to the canonical domain is a beta or release rehearsal.** The current Pages build cannot serve as the previous signed release. The canonical workflow verifies an Access-protected preview before attaching the domain. See the [release process](RELEASE.md) for the bootstrap and rollback procedure.
 
 Release automation currently stops at an approved unsigned candidate. Before approval, it reads back and fail-closed verifies both SLSA provenance and CycloneDX attestations for the exact seven-file candidate, requiring at least two distinct matching bundles for each predicate. Offline signing, independent signed-set verification by a second maintainer, draft upload/readback, deployment, and publication remain operator-run gates that one person cannot complete alone. An automated signed-set finalizer and the deterministic key-transition/recovery statement path are not implemented yet; [RELEASE.md](RELEASE.md) and [SIGNING.md](SIGNING.md) state the current boundary.
 

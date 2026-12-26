@@ -25,13 +25,13 @@ The application origin, service worker, browser, operating system, Cloudflare st
 | Threat | Required controls |
 |---|---|
 | Parser exploitation or resource exhaustion | Disposable worker, bounded dimensions/bytes/results, structural image walkers, one monotonic deadline, termination and generation tokens |
-| Unsupported or misleading decoder output | QR Model 2 versions 1 through 40 only, public zxing-wasm fields only, no ZXing human text, strict `bytesECI`, no structured-append reassembly |
+| Unsupported or misleading decoder output | Version and format checks for QR Model 2, Micro QR, rMQR, ECC200 Data Matrix and Aztec. Validate `bytesECI` against the raw bytes. Only a strict QR Kanji candidate can consult reader text for equality. Displayed strings come from bytes. No structured-append reassembly. |
 | Markup or script injection | Text-only rendering, no HTML/CSS sinks, strict CSP, feature-aware Trusted Types, mutation tests, payload-derived live-attribute ban |
 | Destination egress during inspection | `connect-src 'none'` in the document, no previews/reputation lookups/speculation, DNS/HTTP canary tests, separate explicit Open path |
 | Stale asynchronous action | Immutable object identity plus report/work/action generation tokens; stale clipboard and confirmation settlements cannot update UI |
 | Click substitution or automatic navigation | Two-step object-bound confirmation where required, synchronous trusted click, exact revalidation immediately before navigation |
 | Camera or lifecycle leakage | Tracks/workers/bitmaps/buffers torn down on cancel, hidden, pagehide, replacement, update preparation, and generation invalidation |
-| Cache/update substitution | Hash-and-length allowlist, install/pre-commit verification, no fallible activation work, release-consistency gate, availability-preserving failure |
+| Cache/update substitution | Hash-and-length allowlist, install and launch verification, release-consistency checks. Repair only the installed release from fixed same-origin manifest paths on navigation. Keep actions locked during checks. |
 | Supply-chain compromise | Exact pins and lockfile, decoder WASM hash, digest-pinned release image, two clean reproducible builds, SBOM/licenses, hosted attestations with independent readback, Minisign and DNSSEC |
 | Deployment drift | Closed artifact/header/permissions contracts, static-assets-only Cloudflare baseline, captured version IDs, zero-percent override smoke, drift monitoring |
 

@@ -20,6 +20,8 @@ Opening or reloading an installed copy checks the offline files. If one is missi
 
 ## Network traffic
 
+The public development build at `qrwarden.pages.dev` uses Cloudflare Pages. As of 26 December 2026 its separate preview hostnames require Cloudflare Access. A preview sign-in sends authentication information to Cloudflare before the app loads. The public root does not require preview sign-in. This source describes changes that may precede the build currently served.
+
 Opening or updating QRWarden requires ordinary HTTPS requests to the application host. The browser, network operator, host, and hosting provider may therefore observe normal connection metadata such as IP address, time, user agent, requested application assets, and transport/security information. Static hosting does not prevent that ordinary request metadata from reaching the host. It is distinct from decoded QR content, and application code does not add scan content to asset requests. The intended canonical deployment uses static assets only and does not give application code a server-side write path.
 
 After an installed instance reports **Ready offline**, core image and camera scanning is designed to work without a network connection. The service worker may check the QRWarden origin for an application update only during the separate idle update lifecycle; it never includes scanned content.
