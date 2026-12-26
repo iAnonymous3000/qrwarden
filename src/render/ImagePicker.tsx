@@ -1,4 +1,5 @@
 import type { RefObject } from "preact";
+import { COPY } from "../copy";
 import { IMAGE_TYPES } from "../image/policy";
 
 export interface PickerHandlers {
@@ -16,7 +17,12 @@ export function ImagePicker({ disabled, handlers, trigger }: {
 }) {
   return (
     <input
-      {...(trigger && { ref: trigger, tabIndex: -1, "aria-hidden": true })}
+      {...(trigger
+        ? { ref: trigger, tabIndex: -1, "aria-hidden": true }
+        : {
+          "aria-label": COPY.sourceImageTitle,
+          "aria-describedby": "image-source-hint image-types",
+        })}
       class="visually-hidden"
       type="file"
       accept={IMAGE_TYPES.join(",")}

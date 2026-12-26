@@ -188,7 +188,7 @@ export function App(props: AppProps) {
   const [view, setView] = useState<View>({ kind: "home" });
   const viewRef = useRef<View>(view);
   const viewHeadingRef = useRef<HTMLHeadingElement>(null);
-  const previousViewKindRef = useRef<View["kind"]>(view.kind);
+  const firstView = useRef(true);
   const [offlineState, setOfflineState] = useState(props.initialOfflineState);
   const [locked, setLocked] = useState(props.initialLocked);
   const lockedRef = useRef(props.initialLocked);
@@ -247,11 +247,11 @@ export function App(props: AppProps) {
 
   useLayoutEffect(() => {
     document.title = documentTitleForView(view.kind);
-    const previousKind = previousViewKindRef.current;
-    previousViewKindRef.current = view.kind;
-    if (previousKind === view.kind) return;
-    viewHeadingRef.current?.focus({ preventScroll: true });
-  }, [view.kind]);
+    // A rejected retry can render error → reading → error in one batch.
+    // Announce the new problem even though the screen kind did not change.
+    if (!firstView.current) viewHeadingRef.current?.focus({ preventScroll: true });
+    firstView.current = false;
+  }, [view]);
 
   useLayoutEffect(() => {
     // Disabling Install while the worker votes removes keyboard focus. Give
@@ -990,12 +990,12 @@ export function App(props: AppProps) {
                     </svg>
                   </span>
                   <strong>{COPY.sourceImageTitle}</strong>
-                  <span>{COPY.sourceImageBody}</span>
+                  <span id="image-source-hint">{COPY.sourceImageBody}</span>
                   <ImagePicker disabled={controlsDisabled} handlers={picker} />
                 </label>
               </div>
               <p class="microcopy intake-hint">{COPY.pasteHint}</p>
-              <p class="microcopy image-types">{COPY.imageTypes}</p>
+              <p id="image-types" class="microcopy image-types">{COPY.imageTypes}</p>
             </div>
             <div class="privacy-promise">
               <span class="lock-glyph" aria-hidden="true" />

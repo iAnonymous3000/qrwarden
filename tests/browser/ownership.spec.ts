@@ -175,3 +175,19 @@ test("a backgrounded page stays masked even if a reveal event arrives late", asy
   await page.waitForFunction(() => document.readyState === "complete");
   await expect(password).toHaveText("••••••••");
 });
+
+test("a rejected retry returns keyboard focus to the new problem", async ({ page }) => {
+  await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  await expect(picker).toHaveAccessibleName("Choose an image");
+  await expect(picker).toHaveAccessibleDescription(/photo or screenshot.*JPEG, PNG or WebP/u);
+  await picker.setInputFiles(new URL("../corpus/no-code.png", import.meta.url).pathname);
+  await expect(page.getByRole("heading", { name: "No QR code found." })).toBeFocused();
+  const choose = page.getByRole("button", { name: "Choose an image" });
+  const [retry] = await Promise.all([page.waitForEvent("filechooser"), choose.press("Enter")]);
+  await retry.setFiles({ name: "unsupported.txt", mimeType: "text/plain", buffer: Buffer.from("abc") });
+  await expect(page.getByRole("heading", { name: "Unsupported image type." })).toBeFocused();
+  const [next] = await Promise.all([page.waitForEvent("filechooser"), choose.press("Enter")]);
+  await next.setFiles(multi);
+  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeFocused();
+});
