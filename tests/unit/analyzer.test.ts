@@ -467,6 +467,7 @@ describe("ordered payload classification", () => {
       "payment",
       "bitcoin",
     ],
+    ["upi://pay?pa=demo%40example&am=1.00&cu=INR", "payment", "upi"],
     ["ftp://example.test/file?token=hidden", "custom-uri", "ftp"],
   ])("keeps %s exactly inspectable and inert as %s", (text, kind, highlight?: string) => {
     const report = analyzeText(text);
@@ -1425,6 +1426,8 @@ describe("private and incomplete evidence", () => {
     " \nBEGIN:VCARD\nVERSION:4.0\nFN:Demo\nEND:VCARD",
     "\uFEFFotpauth://totp/Demo?secret=AAAAAAAAAAAAAAAA",
     "https://user:example-key@[broken",
+    "   upi://pay?pa=demo%40example&am=1.00",
+    "  example:private-reference",
   ])("preserves the exact source while masking ambiguous input %s", (source) => {
     const report = analyzeText(source);
     expect(report.actionPolicy).toBe("inspect-only");

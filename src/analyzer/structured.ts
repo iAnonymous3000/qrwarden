@@ -1000,6 +1000,7 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     "monero",
     "payto",
     "solana",
+    "upi",
     "zcash",
   ]);
   const paymentRelated = paymentSchemes.has(scheme);
@@ -1025,8 +1026,9 @@ export function analyzeStructuredText(text: string): AnalysisReport | null {
   // not silently strip it and act on a different string, or let it opt a
   // secret out of masking. Preserve the entire original for review.
   const unpadded = text.trimStart();
-  if (unpadded !== text &&
-      /^(?:(?:WIFI|otpauth|otpauth-migration|DPP|MECARD|sms|smsto|mms|mmsto|mailto|tel|geo):|BEGIN:(?:VCARD|VCALENDAR|VEVENT)\b)/i.test(unpadded)) {
+  // This covers the same scheme grammar as parseApplicationUri, including
+  // non-web app links and any future payment schemes.
+  if (unpadded !== text && /^[a-z][a-z0-9+.-]*:/i.test(unpadded)) {
     return maskedUnparsedSensitiveReport(text);
   }
   if (/^WIFI:/i.test(text)) {
