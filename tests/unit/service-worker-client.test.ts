@@ -1563,3 +1563,25 @@ describe("waiting update activation", () => {
     expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(2);
   });
 });
+
+it("does not cancel a busy scanner when another tab abandons its prepare", async () => {
+  const active = new FakeWorker(readyState());
+  const waiting = new FakeWorker(waitingState());
+  const harness = installHarness(active);
+  harness.registration.waiting = waiting;
+  const locks: [boolean, boolean][] = [];
+  const client = createClient({
+    isIdle: () => false,
+    onLockChange: (locked, keep) => locks.push([locked, keep]),
+  });
+  await client.gate();
+  locks.length = 0;
+  const message = harness.workerHandlers.get("message")!;
+  const nonce = "a".repeat(32);
+  const release = waitingState().releaseId;
+  message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+  expect(waiting.messages).toContainEqual({ type: "BUSY", nonce, release });
+  message({ data: { type: "RELEASE_UPDATE_PREPARE", nonce, release }, source: waiting });
+  expect(locks).toEqual([[true, true]]);
+  await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
+});

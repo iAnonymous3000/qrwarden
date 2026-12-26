@@ -347,3 +347,53 @@ test("activates the sibling deployment and prunes build A once every tab closes"
   expect(precached.paths).toContain(scriptB);
   expect(precached.paths).not.toContain(scriptA);
 });
+
+test("a second tab can defer a real update without losing the code picker", async ({
+  context,
+  page,
+}) => {
+  await gotoControlled(page);
+  await expectOfflineReady(page);
+  // Exercise the cross-release protocol. Build a genuinely different release
+  // locally, keeping the original running in two controlled tabs.
+  const candidate = "a".repeat(40);
+  const next = process.env.QRWARDEN_COMMIT === candidate ? "b".repeat(40) : candidate;
+  await runCommand("npm", ["run", "build"], {
+    cwd: repositoryRoot, env: { ...process.env, QRWARDEN_COMMIT: next },
+  });
+  const scriptNext = await moduleScript(distDirectory);
+  expect(scriptNext).not.toBe(scriptA);
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/multi-selection.png", import.meta.url).pathname,
+  );
+  const choice = page.getByRole("button", { name: /code 2.*wi-fi/i });
+  await expect(choice).toBeEnabled();
+
+  await installSibling(page);
+  const tab = await context.newPage();
+  await tab.goto("/");
+  const install = tab.getByRole("button", { name: COPY.installUpdate });
+  await expect(install).toBeEnabled({ timeout: 20_000 });
+  await page.evaluate(() => {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      if (event.data?.type === "RELEASE_UPDATE_PREPARE") {
+        document.documentElement.dataset.deferred = "yes";
+      }
+    });
+  });
+  await install.click();
+  await expect(page.locator("html")).toHaveAttribute("data-deferred", "yes", { timeout: 20_000 });
+  await expect(choice).toBeEnabled();
+  await choice.click();
+  await expect(page.locator("#field-value-password")).toHaveText("••••••••");
+
+  await page.getByRole("button", { name: COPY.scanAnother }).click();
+  await expect(install).toBeEnabled({ timeout: 20_000 });
+  await install.click();
+  for (const client of [page, tab]) {
+    await expect(client.locator('script[type="module"]')).toHaveAttribute(
+      "src", scriptNext, { timeout: 45_000 },
+    );
+    await expectOfflineReady(client);
+  }
+});

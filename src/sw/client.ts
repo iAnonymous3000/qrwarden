@@ -760,7 +760,10 @@ export class ServiceWorkerClient {
         message.type === "NO_ACTIVE_PREPARE") &&
       this.#lease === null
     ) {
-      this.#regateFromLifecycle();
+      // Abort notifications go to all tabs, including those that voted
+      // BUSY and never took a lease. Recheck the release with actions
+      // locked, but do not destroy a scan for a prepare that never committed.
+      this.#regateFromLifecycle(message.type === "RELEASE_UPDATE_PREPARE");
       return;
     }
 
