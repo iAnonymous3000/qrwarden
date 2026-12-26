@@ -2,49 +2,61 @@
   "schemaVersion": 1,
   "overrides": [
     {
-      "purl": "pkg:npm/%40cloudflare/kv-asset-handler@0.5.0",
+      "purl": "pkg:npm/%40cloudflare/kv-asset-handler@0.5.1",
       "licenseExpression": "MIT OR Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40cloudflare/unenv-preset@2.16.1",
+      "purl": "pkg:npm/%40cloudflare/unenv-preset@2.16.2",
       "licenseExpression": "MIT OR Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40cloudflare/workerd-darwin-arm64@1.20260811.1",
+      "purl": "pkg:npm/%40cloudflare/workerd-darwin-arm64@1.20261217.1",
       "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40cloudflare/workerd-linux-64@1.20260811.1",
+      "purl": "pkg:npm/%40cloudflare/workerd-linux-64@1.20261217.1",
       "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40cloudflare/workerd-linux-arm64@1.20260811.1",
+      "purl": "pkg:npm/%40cloudflare/workerd-linux-arm64@1.20261217.1",
       "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.1",
+      "purl": "pkg:npm/%40cloudflare/workers-types@5.20261217.1",
+      "licenseExpression": "MIT OR Apache-2.0",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
+      "purl": "pkg:npm/%40cloudflare/workers-utils@0.67.1",
+      "licenseExpression": "MIT OR Apache-2.0",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.2",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40esbuild/linux-arm64@0.28.1",
+      "purl": "pkg:npm/%40esbuild/linux-arm64@0.28.2",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40esbuild/linux-x64@0.28.1",
+      "purl": "pkg:npm/%40esbuild/linux-x64@0.28.2",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
@@ -56,26 +68,20 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40img/sharp-libvips-darwin-arm64@1.3.1",
+      "purl": "pkg:npm/%40img/sharp-libvips-darwin-arm64@1.3.4",
       "licenseExpression": "LGPL-3.0-or-later",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40img/sharp-libvips-linux-arm64@1.3.1",
+      "purl": "pkg:npm/%40img/sharp-libvips-linux-arm64@1.3.4",
       "licenseExpression": "LGPL-3.0-or-later",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40img/sharp-libvips-linux-x64@1.3.1",
+      "purl": "pkg:npm/%40img/sharp-libvips-linux-x64@1.3.4",
       "licenseExpression": "LGPL-3.0-or-later",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40npmcli/agent@3.0.0",
-      "licenseExpression": "ISC",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
@@ -92,24 +98,6 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40rollup/rollup-darwin-arm64@4.62.2",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.62.2",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40rollup/rollup-linux-x64-gnu@4.62.2",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
       "purl": "pkg:npm/%40sigstore/verify@3.1.1",
       "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
@@ -118,24 +106,6 @@
     {
       "purl": "pkg:npm/boolbase@1.0.0",
       "licenseExpression": "ISC",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/eastasianwidth@0.2.0",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/err-code@2.0.3",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/esrecurse@4.3.0",
-      "licenseExpression": "BSD-2-Clause",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
@@ -170,13 +140,7 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/keyv@4.5.4",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/miniflare@5.20260811.1-alpha",
+      "purl": "pkg:npm/miniflare@5.20261217.1",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
@@ -212,13 +176,13 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/workerd@1.20260811.1",
+      "purl": "pkg:npm/workerd@1.20261217.1",
       "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/wrangler@4.123.0",
+      "purl": "pkg:npm/wrangler@4.177.0",
       "licenseExpression": "MIT OR Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []

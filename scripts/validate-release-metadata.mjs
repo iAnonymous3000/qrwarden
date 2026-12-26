@@ -34,11 +34,9 @@ if (packageJson) {
   equal(
     packageJson.allowScripts,
     {
-      "esbuild@0.28.1": true,
-      "fsevents@2.3.2": false,
+      "esbuild@0.28.2": true,
       "fsevents@2.3.3": false,
-      "libxmljs2@0.37.0": true,
-      "workerd@1.20260811.1": true
+      "workerd@1.20261217.1": true
     },
     "reviewed install-script allowlist"
   );
@@ -49,14 +47,17 @@ if (packageJson) {
     "zxing-wasm": "3.1.1"
   };
   const expectedDevDependencies = {
-    "@axe-core/playwright": "4.11.0",
-    "axe-core": "4.11.0",
-    "@cyclonedx/cyclonedx-npm": "6.0.0",
-    "@cyclonedx/cyclonedx-library": "10.1.0",
+    "@axe-core/playwright": "4.14.1",
+    "axe-core": "4.14.1",
+    "@cyclonedx/cyclonedx-npm": "7.0.1",
+    "@cyclonedx/cyclonedx-library": "10.5.1",
     "@playwright/test": "1.66.1",
-    "@preact/preset-vite": "2.10.5",
-    "@types/node": "24.13.3",
-    eslint: "10.7.0",
+    "@preact/preset-vite": "2.10.6",
+    "@types/node": "24.19.5",
+    ajv: "8.21.0",
+    "ajv-formats": "3.0.1",
+    "ajv-formats-draft2019": "1.6.1",
+    eslint: "10.17.0",
     "license-checker-rseidelsohn": "5.0.1",
     "spdx-exceptions": "2.5.0",
     "spdx-expression-parse": "4.0.0",
@@ -66,7 +67,7 @@ if (packageJson) {
     vite: "8.4.6",
     vitest: "5.1.2",
     "workbox-build": "7.4.1",
-    wrangler: "4.123.0"
+    wrangler: "4.177.0"
   };
   equal(packageJson.dependencies, expectedDependencies, "runtime dependency pins");
   equal(packageJson.devDependencies, expectedDevDependencies, "development dependency pins");

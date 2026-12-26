@@ -46,6 +46,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Changed
 
+- Upgraded Wrangler, ESLint and axe-core. CycloneDX now uses explicit JSON validators. Removing the unused XML tools eliminates a native installation step. The shipped dependency graph is unchanged.
 - Updated the development toolchain to Vite 8.4.6, Vitest 5.1.2, typescript-eslint 8.77.0 and spdx-license-ids 3.0.24. CI now pins setup-node 7.2.0, upload-artifact 7.0.2 and download-artifact 8.0.2 by commit.
 - Third-party actions are now checked against a reviewed allowlist rather than only for commit-SHA shape, so a correctly pinned but unreviewed or foreign action is rejected. `actions/setup-node` joined the allowlist and the two divergent `actions/upload-artifact` pins were reconciled.
 - CI now asserts the pinned npm runtime in every job, and its own topology is validated, so removing the browser suite, the reproducibility check, or the advisory gate fails the release validator instead of passing silently.

@@ -25,7 +25,7 @@ import {
 } from "./release-contract.mjs";
 
 const execFileAsync = promisify(execFile);
-const GENERATOR_VERSION = "6.0.0";
+const GENERATOR_VERSION = "7.0.1";
 
 function canonicalPurl(component) {
   if (typeof component.purl === "string" && component.purl.startsWith("pkg:npm/")) {

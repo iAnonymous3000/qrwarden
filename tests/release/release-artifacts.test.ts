@@ -206,7 +206,7 @@ describe("CycloneDX normalization", () => {
         tools: {
           components: [
             { type: "application", name: "npm", version: "99.0.0" },
-            { type: "application", group: "@cyclonedx", name: "cyclonedx-npm", version: "6.0.0" },
+            { type: "application", group: "@cyclonedx", name: "cyclonedx-npm", version: "7.0.1" },
           ],
         },
         component: {
@@ -317,7 +317,7 @@ describe("CycloneDX normalization", () => {
       specVersion: "1.6",
       metadata: {
         component: { name: "qrwarden", version: "0.1.0", "bom-ref": "qrwarden@0.1.0", purl: root },
-        tools: { components: [{ group: "@cyclonedx", name: "cyclonedx-npm", version: "6.0.0" }] },
+        tools: { components: [{ group: "@cyclonedx", name: "cyclonedx-npm", version: "7.0.1" }] },
       },
       components: [{ name: "alpha", version: "1.0.0", "bom-ref": "library-1" }],
       dependencies: [{ ref: "qrwarden@0.1.0", dependsOn: ["library-1"] }],

@@ -9,25 +9,28 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 | Preact | 10.29.7 | MIT | https://github.com/preactjs/preact |
 | TypeScript | 6.0.3 | Apache-2.0 | https://github.com/microsoft/TypeScript |
 | Vite | 8.4.6 | MIT | https://github.com/vitejs/vite |
-| @preact/preset-vite | 2.10.5 | MIT | https://github.com/preactjs/preset-vite |
+| @preact/preset-vite | 2.10.6 | MIT | https://github.com/preactjs/preset-vite |
 | Vitest | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @playwright/test | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright |
-| @types/node | 24.13.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| ESLint | 10.7.0 | MIT | https://github.com/eslint/eslint |
+| @types/node | 24.19.5 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| ESLint | 10.17.0 | MIT | https://github.com/eslint/eslint |
 | typescript-eslint | 8.77.0 | MIT | https://github.com/typescript-eslint/typescript-eslint |
 | workbox-build | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-precaching | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-routing | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | zxing-wasm | 3.1.1 | MIT | https://github.com/Sec-ant/zxing-wasm |
-| Wrangler | 4.123.0 | MIT OR Apache-2.0 | https://github.com/cloudflare/workers-sdk |
-| @cyclonedx/cyclonedx-npm | 6.0.0 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-node-npm |
-| @cyclonedx/cyclonedx-library | 10.1.0 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-javascript-library |
+| Wrangler | 4.177.0 | MIT OR Apache-2.0 | https://github.com/cloudflare/workers-sdk |
+| @cyclonedx/cyclonedx-npm | 7.0.1 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-node-npm |
+| @cyclonedx/cyclonedx-library | 10.5.1 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-javascript-library |
+| ajv | 8.21.0 | MIT | https://github.com/ajv-validator/ajv |
+| ajv-formats | 3.0.1 | MIT | https://github.com/ajv-validator/ajv-formats |
+| ajv-formats-draft2019 | 1.6.1 | MIT | https://github.com/luzlab/ajv-formats-draft2019 |
 | license-checker-rseidelsohn | 5.0.1 | BSD-3-Clause | https://github.com/RSeidelsohn/license-checker-rseidelsohn |
 | spdx-expression-parse | 4.0.0 | MIT | https://github.com/jslicense/spdx-expression-parse.js |
 | spdx-license-ids | 3.0.24 | CC0-1.0 | https://github.com/jslicense/spdx-license-ids |
 | spdx-exceptions | 2.5.0 | CC-BY-3.0 | https://github.com/kemitchell/spdx-exceptions.json |
-| axe-core | 4.11.0 | MPL-2.0 | https://github.com/dequelabs/axe-core |
-| @axe-core/playwright | 4.11.0 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
+| axe-core | 4.14.1 | MPL-2.0 | https://github.com/dequelabs/axe-core |
+| @axe-core/playwright | 4.14.1 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
 | Minisign | 0.12 | ISC | https://github.com/jedisct1/minisign |
 
 ## Decoder provenance
@@ -39,7 +42,7 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 
 The build verifies lockfile integrity and the reader hash before copying the unchanged, self-hosted artifact. Updating decoder provenance requires an isolated security-reviewed dependency change.
 
-The root `allowScripts` policy narrowly approves only the exact versions of the three transitive packages whose lifecycle scripts are required by the pinned build/release toolchain (`esbuild`, `libxmljs2`, and `workerd`). The optional hooks for `fsevents@2.3.2` and `fsevents@2.3.3` are explicit version-scoped denials, not approvals. Every registry package in `package-lock.json` carries its resolved URL and integrity digest, and CI/release installation enables strict script enforcement so a newly introduced or upgraded lifecycle-script package fails before dependency installation until it is reviewed and explicitly classified. `npm run validate:install-policy` uses a packed local marker fixture to prove that unreviewed hooks fail before installation, approved hooks run, and denied hooks remain skipped under the pinned runtime.
+The root `allowScripts` policy permits installation hooks only for the locked esbuild and workerd binaries. It denies the optional `fsevents@2.3.3` hook. Our SBOM uses CycloneDX 1.6 JSON. We install the three Ajv peers explicitly for validation and omit the unused XML tools and their native build hook. Every registry package in `package-lock.json` carries its resolved URL and integrity digest, and CI/release installation enables strict script enforcement so a newly introduced or upgraded lifecycle-script package fails before dependency installation until it is reviewed and explicitly classified. `npm run validate:install-policy` uses a packed local marker fixture to prove that unreviewed hooks fail before installation, approved hooks run, and denied hooks remain skipped under the pinned runtime.
 
 Some exact npm artifacts, especially platform-native optional packages, declare a valid SPDX license but publish no package-root `LICENSE*`, `COPYING*`, or `NOTICE*` file. `release/license-overrides.json` enumerates those exact purls and uses empty selected-text lists only for that verified absence. The release generator still rejects an unlisted omission, a stale non-optional override, a checker/package identity mismatch, and any incompatible or unreviewed SPDX expression; optional platform overrides must resolve to an exact package-lock entry.
 
