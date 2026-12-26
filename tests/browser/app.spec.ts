@@ -1526,18 +1526,32 @@ test("keeps a shared image buffered across a synchronous release re-gate", async
     }).observe(shell, { attributes: true, attributeFilter: ["class"] });
     Object.assign(window, { __qrwardenShareTransitions: transitions });
 
-    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
-      data: {
-        type: "SHARED_IMAGE",
-        release,
-        file: new File([data], "regate-race.png", { type: "image/png" }),
-      },
-    }));
-
-    // Preact has committed the share revision by this frame, but its passive
-    // consumption effect has not run yet. Locking here reproduces the stale
-    // state window that used to dequeue and then drop the in-memory file.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    // Keep the file queued even if Preact flushes a pending startup effect
+    // while rendering this delivery. Restore visibility after the render
+    // microtask and re-check the release before the share effect runs.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    try {
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+        data: {
+          type: "SHARED_IMAGE",
+          release,
+          file: new File([data], "regate-race.png", { type: "image/png" }),
+        },
+      }));
+      await Promise.resolve();
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    if (
+      document.visibilityState !== "visible" ||
+      transitions.reading !== 0 ||
+      !shell.classList.contains("view-home")
+    ) {
+      throw new Error("The share must still be queued when the release check starts");
+    }
     navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
   }, bytes.toString("base64"));
 
