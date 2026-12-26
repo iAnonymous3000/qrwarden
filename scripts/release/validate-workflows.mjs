@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 export const ACTIONS = Object.freeze({
   checkout: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
   attest: "actions/attest@a1948c3f048ba23858d222213b7c278aabede763",
-  upload: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
-  download: "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
-  setupNode: "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+  upload: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+  download: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+  setupNode: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
 });
 
 const ALLOWED_ACTIONS = Object.freeze(new Set(Object.values(ACTIONS)));
