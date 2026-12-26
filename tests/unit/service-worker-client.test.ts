@@ -1616,3 +1616,71 @@ it("does not cancel a busy scanner when another tab abandons its prepare", async
   expect(locks).toEqual([[true, true]]);
   await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
 });
+
+describe("cache verification while a scanner is busy", () => {
+  function busyTab() {
+    const active = new FakeWorker(readyState());
+    const harness = installHarness(active);
+    const locks: [boolean, boolean][] = [];
+    const dropReport = vi.fn();
+    const client = createClient({
+      isIdle: () => false,
+      dropReport,
+      onLockChange: (locked, keep) => locks.push([locked, keep]),
+    });
+    const rechecked = () => harness.workerHandlers.get("message")!({
+      data: { type: "CACHE_VERIFICATION_COMPLETE", release: RELEASE }, source: active,
+    });
+    return { active, harness, locks, client, rechecked, dropReport };
+  }
+
+  it("keeps actions locked across coalesced checks without discarding a scan", async () => {
+    const { client, locks, rechecked, harness, dropReport } = busyTab();
+    await client.gate();
+    locks.length = 0;
+    rechecked();
+    rechecked();
+    expect(locks).toEqual([[true, true], [true, true]]);
+    await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
+    expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(3);
+    expect(locks.slice(0, -1).every(([locked, keep]) => locked && keep)).toBe(true);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("never relaxes a controller change because a same-release check followed it", async () => {
+    const { client, locks, rechecked, harness } = busyTab();
+    await client.gate();
+    locks.length = 0;
+    rechecked();
+    harness.workerHandlers.get("controllerchange")!({});
+    rechecked();
+    expect(locks.at(-1)).toEqual([true, false]);
+    await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
+    expect(locks.slice(1, -1).every(([locked, keep]) => locked && !keep)).toBe(true);
+  });
+
+  it("also preserves a scan when a pending cache check needs a timed retry", async () => {
+    vi.useFakeTimers();
+    const { active, client, locks, dropReport } = busyTab();
+    active.response = readyState(false);
+    await expect(client.gate()).resolves.toEqual({ controlsEnabled: true, offlineState: "preparing" });
+    active.response = readyState();
+    locks.length = 0;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(locks).toEqual([[true, true], [false, false]]);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("still drops the review when the reader check fails", async () => {
+    const active = new FakeWorker(readyState());
+    const harness = installHarness(active);
+    const dropReport = vi.fn();
+    const decoderSmoke = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const client = createClient({ isIdle: () => false, dropReport, decoderSmoke });
+    await client.gate();
+    harness.workerHandlers.get("message")!({
+      data: { type: "CACHE_VERIFICATION_COMPLETE", release: RELEASE }, source: active,
+    });
+    await vi.waitFor(() => expect(dropReport).toHaveBeenCalledTimes(1));
+  });
+});

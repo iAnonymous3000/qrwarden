@@ -217,3 +217,33 @@ for (const gesture of ["paste", "drop"] as const) {
     await expect(page.locator(".site-name")).toHaveText("books.example.org");
   });
 }
+
+test("a waking worker rechecks the same release without taking away the code choices", async ({ page }) => {
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(multi);
+  const second = page.getByRole("button", { name: /code 2.*wi-fi/i });
+  await expect(second).toBeEnabled();
+  const locked = await page.evaluate(async () => {
+    const source = navigator.serviceWorker.controller;
+    if (!source) throw new Error("Missing worker");
+    const release = await new Promise<string>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (event: MessageEvent<{ releaseId: string }>) => {
+        channel.port1.close();
+        resolve(event.data.releaseId);
+      };
+      source.postMessage({ type: "QUERY_WORKER_STATE" }, [channel.port2]);
+    });
+    // Simulate the notification, then exercise the real release check twice.
+    const data = { type: "CACHE_VERIFICATION_COMPLETE", release };
+    for (let i = 0; i < 2; i++) {
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { source, data }));
+    }
+    await Promise.resolve();
+    return document.querySelector(".selection-option:disabled") !== null;
+  });
+  expect(locked).toBe(true);
+  await expect(second).toBeEnabled();
+  await second.click();
+  await expect(page.locator("#field-value-password")).toHaveText("••••••••");
+});

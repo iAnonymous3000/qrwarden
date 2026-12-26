@@ -58,6 +58,12 @@ export interface ReleaseGateResult {
   readonly offlineState: OfflineState;
 }
 
+interface PendingGate {
+  readonly result: Promise<ReleaseGateResult>;
+  replay: boolean;
+  keepScan: boolean;
+}
+
 export type WaitingUpdateActivationResult =
   | { readonly status: "started" }
   | { readonly status: "busy" }
@@ -243,8 +249,7 @@ export class ServiceWorkerClient {
   #lease: UpdateLease | null = null;
   #listenersInstalled = false;
   #nextUpdatePoll = 0;
-  #gateInFlight: Promise<ReleaseGateResult> | null = null;
-  #gateReplayRequested = false;
+  #gateInFlight: PendingGate | null = null;
   #queryRetryTimer: number | null = null;
   #requiredQueryAttempts = 0;
   #terminalGateResult: ReleaseGateResult | null = null;
@@ -268,19 +273,16 @@ export class ServiceWorkerClient {
     // before the first asynchronous registration query can yield.
     this.#publishLock(true, keepScan);
     if (this.#gateInFlight !== null) {
-      return this.#gateInFlight;
+      return this.#gateInFlight.result;
     }
-    const run = this.#runGate();
-    this.#gateInFlight = run;
+    const gate: PendingGate = { result: this.#runGate(), replay: false, keepScan };
+    this.#gateInFlight = gate;
     try {
-      return await run;
+      return await gate.result;
     } finally {
-      if (this.#gateInFlight === run) {
-        this.#gateInFlight = null;
-      }
-      if (this.#gateReplayRequested) {
-        this.#gateReplayRequested = false;
-        queueMicrotask(() => this.#regateFromLifecycle());
+      this.#gateInFlight = null;
+      if (gate.replay) {
+        queueMicrotask(() => this.#regateFromLifecycle(gate.keepScan));
       }
     }
   }
@@ -544,7 +546,9 @@ export class ServiceWorkerClient {
   async #completeReadiness(active: WorkerState): Promise<ReleaseGateResult> {
     const state = await this.#readinessState(active);
     if (state === "preparing") {
-      this.#scheduleQueryRetry(QUERY_TIMEOUT_MS);
+      // The current controller and release already match. Only the
+      // cache check is pending, and the user can start a scan meanwhile.
+      this.#scheduleQueryRetry(QUERY_TIMEOUT_MS, true);
     }
     if (state === "update-failed") {
       this.#options.dropReport();
@@ -739,7 +743,9 @@ export class ServiceWorkerClient {
       message.release === this.#options.loadedRelease
     ) {
       this.#resetRequiredQueryFailures();
-      this.#regateFromLifecycle();
+      // An idle worker waking for another tab broadcasts to every client.
+      // Recheck the release, but let work continue for this same controller.
+      this.#regateFromLifecycle(event.source !== null && event.source === navigator.serviceWorker.controller);
       return;
     }
 
@@ -972,11 +978,14 @@ export class ServiceWorkerClient {
   // authoritative. Keeping that derivation here prevents one lifecycle path
   // from publishing an unlock while another still owns the lock.
   #publishLock(requestedLocked: boolean, keepScan = false): void {
-    const lifecycleRequiresLock =
-      this.#lease !== null || this.#reloadStarted || this.#gateReplayRequested;
-    const locked = requestedLocked || lifecycleRequiresLock;
+    const gate = this.#gateInFlight;
+    const activating = this.#lease !== null || this.#reloadStarted;
+    const locked = requestedLocked || activating || gate?.replay === true;
+    // A controller change or failed check wins over any number of
+    // same-release notifications, including while a replay is pending.
+    if (gate && (activating || (requestedLocked && !keepScan))) gate.keepScan = false;
     this.#assertLockInvariant(locked);
-    this.#options.onLockChange(locked, keepScan && !lifecycleRequiresLock);
+    this.#options.onLockChange(locked, locked && !activating && (gate?.keepScan ?? keepScan));
   }
 
   #assertLockInvariant(locked: boolean): void {
@@ -984,19 +993,19 @@ export class ServiceWorkerClient {
     if (
       this.#lease !== null ||
       this.#reloadStarted ||
-      this.#gateReplayRequested
+      this.#gateInFlight?.replay
     ) {
       throw new Error("Service worker lifecycle attempted an unsafe unlock");
     }
   }
 
-  #scheduleQueryRetry(milliseconds = QUERY_RETRY_MS): void {
+  #scheduleQueryRetry(milliseconds = QUERY_RETRY_MS, keepScan = false): void {
     if (this.#queryRetryTimer !== null || this.#reloadStarted) {
       return;
     }
     this.#queryRetryTimer = window.setTimeout(() => {
       this.#queryRetryTimer = null;
-      this.#regateFromLifecycle();
+      this.#regateFromLifecycle(keepScan);
     }, milliseconds);
   }
 
@@ -1059,9 +1068,7 @@ export class ServiceWorkerClient {
     // passes: App could otherwise consume in-memory work and have the replay's
     // immediate lock cancel it. Preserve the effective result for callers and
     // terminal latching; only the UI publication waits for the replay.
-    const publishedControlsEnabled =
-      effectiveControlsEnabled && !this.#gateReplayRequested;
-    this.#publishLock(!publishedControlsEnabled);
+    this.#publishLock(!effectiveControlsEnabled);
     this.#setState(offlineState);
     return { controlsEnabled: effectiveControlsEnabled, offlineState };
   }
@@ -1075,8 +1082,8 @@ export class ServiceWorkerClient {
       return;
     }
     if (this.#gateInFlight !== null) {
-      this.#publishLock(true);
-      this.#gateReplayRequested = true;
+      this.#gateInFlight.replay = true;
+      this.#publishLock(true, keepScan);
       return;
     }
     void this.#gate(keepScan).catch(() => {
