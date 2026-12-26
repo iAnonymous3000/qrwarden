@@ -713,6 +713,15 @@ export class ServiceWorkerClient {
       return;
     }
 
+    if (message.type === "CACHE_FILES_MISSING" &&
+        message.release === this.#options.loadedRelease &&
+        event.source !== null && event.source === navigator.serviceWorker.controller &&
+        this.#lease === null && !this.#reloadStarted && this.#terminalGateResult === null) {
+      // Report the loss without cancelling work or triggering a network check.
+      this.#setState("incomplete");
+      return;
+    }
+
     if (
       message.type === "CACHE_VERIFICATION_COMPLETE" &&
       message.release === this.#options.loadedRelease

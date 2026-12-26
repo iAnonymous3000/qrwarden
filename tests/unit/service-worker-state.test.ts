@@ -27,6 +27,7 @@ type WorkerHandler = (event: {
 }) => void;
 
 interface WorkerHarness {
+  readonly navigate: () => Promise<Response>;
   readonly handlers: Map<string, WorkerHandler>;
   readonly client: {
     readonly id: string;
@@ -136,7 +137,12 @@ async function loadWorker(
   vi.stubGlobal("crypto", webcrypto);
 
   await import("../../src/sw/service-worker");
+  const routes = await import("workbox-routing");
+  const route = (vi.mocked(routes.registerRoute) as ReturnType<typeof vi.fn>)
+    .mock.calls.find(([match]) => typeof match === "function");
+  if (route === undefined) throw new Error("Missing shell route");
   return {
+    navigate: route[1] as () => Promise<Response>,
     handlers,
     client,
     clientMessages,
@@ -167,6 +173,47 @@ afterEach(() => {
 });
 
 describe("service-worker state contract", () => {
+  it("shares a verified repair between navigations and keeps a healthy cache offline", async () => {
+    let cached: Response | undefined;
+    const harness = await loadWorker(async () => [], [], async () => cached?.clone());
+    harness.cache.put.mockImplementation(async (_key: string, response: Response) => {
+      cached = response;
+    });
+    const network = vi.fn(async () => Object.defineProperty(
+      new Response(SHELL, { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+      "type", { value: "basic" },
+    ));
+    vi.stubGlobal("fetch", network);
+
+    const launches = await Promise.all([harness.navigate(), harness.navigate()]);
+    for (const response of launches) expect(await response.text()).toBe("verified shell\n");
+    expect(await (await harness.navigate()).text()).toBe("verified shell\n");
+    expect(network).toHaveBeenCalledOnce();
+    expect(network).toHaveBeenCalledWith(new URL("https://qrwarden.test/"), expect.objectContaining({
+      cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+      mode: "same-origin", integrity: INTEGRITY,
+    }));
+    expect(harness.cache.put).toHaveBeenCalledOnce();
+  });
+
+  it.each(["offline", "wrong bytes", "wrong type"])("does not install an unusable shell (%s)", async (cause) => {
+    const harness = await loadWorker(async () => [], [], async () => undefined);
+    vi.stubGlobal("fetch", async () => {
+      if (cause === "offline") throw new TypeError("Offline");
+      const bytes = SHELL.slice();
+      if (cause === "wrong bytes") bytes[0] = 0;
+      const type = cause === "wrong type" ? "text/plain" : "text/html; charset=utf-8";
+      return Object.defineProperty(new Response(bytes, { headers: { "Content-Type": type } }),
+        "type", { value: "basic" });
+    });
+    const result = await harness.navigate();
+    expect(result.status).toBe(503);
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
+    expect(await result.text()).toContain("Reconnect and reload");
+    expect(harness.cache.put).not.toHaveBeenCalled();
+    expect(harness.cachesDelete).not.toHaveBeenCalled();
+  });
+
   it("replies immediately and runs one background verification for concurrent queries", async () => {
     let resolveMatch!: (response: Response | undefined) => void;
     const harness = await loadWorker(

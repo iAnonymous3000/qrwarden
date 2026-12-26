@@ -102,7 +102,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   readyOfflineBody: "QRWarden está listo para escanear sin conexión a internet.",
   offlineIncompleteHeading: "Configuración sin conexión incompleta.",
   offlineIncompleteBody:
-    "La configuración sin conexión no terminó. QRWarden funciona con conexión y reintentará la configuración en el próximo inicio con internet.",
+    "Pueden faltar archivos. Recarga con conexión para comprobarlos y vuelve a escanear.",
   updateReadyHeading: "Actualización lista.",
   updateReadyBody:
     "Hay una actualización de QRWarden lista. Elige Instalar actualización cuando el escaneo y la revisión estén inactivos.",

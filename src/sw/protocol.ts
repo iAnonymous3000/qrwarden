@@ -75,7 +75,7 @@ export type WorkerToClientMessage =
     }
   | ActivationCommittedMessage
   | {
-      readonly type: "CACHE_VERIFICATION_COMPLETE" | "NO_ACTIVE_PREPARE";
+      readonly type: "CACHE_VERIFICATION_COMPLETE" | "CACHE_FILES_MISSING" | "NO_ACTIVE_PREPARE";
       readonly release: string;
     }
   | SharedImageMessage
@@ -232,6 +232,7 @@ export function readWorkerToClientMessage(
           isRelease(value.release)
         ? { type: value.type, nonce: value.nonce, release: value.release }
         : null;
+    case "CACHE_FILES_MISSING":
     case "CACHE_VERIFICATION_COMPLETE":
     case "NO_ACTIVE_PREPARE":
       return hasExactKeys(value, ["type", "release"]) &&

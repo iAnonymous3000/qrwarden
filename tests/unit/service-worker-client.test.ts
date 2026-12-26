@@ -204,6 +204,24 @@ afterEach(() => {
 });
 
 describe("service-worker release gate races", () => {
+  it("retires stale offline readiness without cancelling the current scan", async () => {
+    const worker = new FakeWorker(readyState());
+    const harness = installHarness(worker);
+    const onState = vi.fn();
+    const onLockChange = vi.fn();
+    const client = createClient({ onState, onLockChange });
+    await client.gate();
+    onLockChange.mockClear();
+    const message = harness.workerHandlers.get("message")!;
+    const data = { type: "CACHE_FILES_MISSING", release: RELEASE };
+    message({ data, source: new FakeWorker(readyState()) });
+    message({ data: { ...data, release: waitingState().releaseId }, source: worker });
+    expect(onState).toHaveBeenLastCalledWith("ready");
+    message({ data, source: worker });
+    expect(onState).toHaveBeenLastCalledWith("incomplete");
+    expect(onLockChange).not.toHaveBeenCalled();
+  });
+
   it("replays the latest status snapshot after the subscriber is installed", async () => {
     let current = { offlineState: "preparing" as OfflineState, locked: true };
     const publish = vi.fn();

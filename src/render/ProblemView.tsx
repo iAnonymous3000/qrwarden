@@ -6,6 +6,7 @@ import { COPY } from "../copy";
 
 interface ProblemViewProps {
   readonly problemCode: ProblemCode;
+  readonly offlineIncomplete: boolean;
   readonly braveIos: boolean;
   readonly locked: boolean;
   readonly headingRef: RefObject<HTMLHeadingElement>;
@@ -16,6 +17,7 @@ interface ProblemViewProps {
 
 export function ProblemView({
   problemCode,
+  offlineIncomplete,
   braveIos,
   locked,
   headingRef,
@@ -25,6 +27,7 @@ export function ProblemView({
 }: ProblemViewProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const problem = PROBLEM_COPY[problemCode];
+  const offerReload = offlineIncomplete && problemCode === "reader-stopped";
   const canResumeCamera = problem.primaryAction === "resume-camera";
   const canRetryCamera = problem.primaryAction === "retry-camera";
   const hasCameraAction = canResumeCamera || canRetryCamera;
@@ -86,11 +89,18 @@ export function ProblemView({
         {canResumeCamera ? "↻" : isRecovery ? "i" : "!"}
       </span>
       <h1 ref={headingRef} tabIndex={-1}>{problem.heading}</h1>
-      <p>{problem.body}</p>
+      <p>{offerReload ? COPY.offlineIncompleteBody : problem.body}</p>
       {problemCode === "camera-access-needed" && braveIos ? (
         <p>{COPY.braveIosCameraBody}</p>
       ) : null}
-      {hasCameraAction ? (
+      {offerReload ? (
+        <div class="recovery-actions">
+          <button type="button" class="primary-button" disabled={locked} onClick={() => location.reload()}>
+            {COPY.reloadApp}
+          </button>
+          {dismissButton}
+        </div>
+      ) : hasCameraAction ? (
         <div class="recovery-actions">
           <button
             type="button"

@@ -90,6 +90,17 @@ if (rootEntry === undefined) {
 const precache = new PrecacheController({
   cacheName: CURRENT_CACHE,
   fallbackToNetwork: false,
+  plugins: [{
+    // A decoder fetch can happen in the middle of a private scan. It must
+    // never trigger a network repair. Only a document launch can do that.
+    handlerDidError: async ({ event }) => {
+      if (event.type !== "fetch") return undefined;
+      cacheVerified = false;
+      cacheVerification = "failed";
+      await notifyCacheState("CACHE_FILES_MISSING");
+      return new Response(null, { status: 503 });
+    },
+  }],
 });
 precache.addToCacheList([...manifest]);
 
@@ -218,6 +229,22 @@ async function pruneForeignCacheEntries(): Promise<void> {
   }
 }
 
+async function notifyCacheState(
+  type: "CACHE_VERIFICATION_COMPLETE" | "CACHE_FILES_MISSING",
+): Promise<void> {
+  try {
+    for (const client of await windowClients()) {
+      try {
+        postWorkerToClient(client, { type, release: RELEASE_ID });
+      } catch {
+        // A window may close while the notification is in flight.
+      }
+    }
+  } catch {
+    // A later client query observes the in-memory state.
+  }
+}
+
 function refreshCacheVerification(): Promise<boolean> {
   if (cacheVerification === "verified") {
     return Promise.resolve(true);
@@ -234,21 +261,7 @@ function refreshCacheVerification(): Promise<boolean> {
     }
     cacheVerified = verified;
     cacheVerification = verified ? "verified" : "failed";
-    try {
-      const clients = await windowClients();
-      for (const client of clients) {
-        try {
-          postWorkerToClient(client, {
-            type: "CACHE_VERIFICATION_COMPLETE",
-            release: RELEASE_ID,
-          });
-        } catch {
-          // Verification remains valid if a client disappears mid-notify.
-        }
-      }
-    } catch {
-      // A later client query observes the verified in-memory state.
-    }
+    await notifyCacheState("CACHE_VERIFICATION_COMPLETE");
     return verified;
   })();
   cacheVerificationInFlight = attempt;
@@ -260,7 +273,9 @@ function refreshCacheVerification(): Promise<boolean> {
   return attempt;
 }
 
-function repairIsLive(nonce: string, signal: AbortSignal): boolean {
+// A null nonce belongs to a root navigation, outside update coordination.
+function repairIsLive(nonce: string | null, signal: AbortSignal): boolean {
+  if (nonce === null) return !signal.aborted && transactionState === "idle";
   return (
     !signal.aborted &&
     transactionState === "preparing" &&
@@ -269,7 +284,7 @@ function repairIsLive(nonce: string, signal: AbortSignal): boolean {
 }
 
 async function repairAndVerifyCache(
-  nonce: string,
+  nonce: string | null,
   signal: AbortSignal,
 ): Promise<boolean> {
   if (await verifyCurrentCache()) {
@@ -285,6 +300,7 @@ async function repairAndVerifyCache(
     }
     const response = await fetch(new URL(entry.url, self.location.origin), {
       mode: "same-origin",
+      referrerPolicy: "no-referrer",
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
@@ -316,7 +332,7 @@ async function repairAndVerifyCache(
   return repairIsLive(nonce, signal) && (await verifyCurrentCache());
 }
 
-async function repairWithDeadline(nonce: string): Promise<boolean> {
+async function repairWithDeadline(nonce: string | null): Promise<boolean> {
   const abort = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -332,6 +348,57 @@ async function repairWithDeadline(nonce: string): Promise<boolean> {
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
   }
+}
+
+let navigationRepair: Promise<boolean> | null = null;
+
+// Storage can evict entries while this worker still remembers a successful
+// install. Recheck on navigation. Concurrent launches share the work, never
+// a Response body. The only URLs fetched are the pinned manifest paths.
+async function prepareNavigation(): Promise<boolean> {
+  if (navigationRepair !== null) return navigationRepair;
+  const attempt = (async () => {
+    if (cacheVerificationInFlight !== null) await cacheVerificationInFlight;
+    if (transactionState !== "idle") return false;
+    const verified = await repairWithDeadline(null).catch(() => false);
+    cacheVerified = verified;
+    cacheVerification = verified ? "verified" : "failed";
+    return verified;
+  })();
+  navigationRepair = attempt;
+  try {
+    return await attempt;
+  } finally {
+    navigationRepair = null;
+  }
+}
+
+async function serveShell(entry: VerifiedManifestEntry): Promise<Response> {
+  try {
+    const complete = await prepareNavigation();
+    const cache = await caches.open(CURRENT_CACHE);
+    if (!complete) {
+      // A missing optional icon shouldn't strand an otherwise usable reader.
+      // Never return HTML that would boot with missing or mismatched code.
+      for (const asset of manifest) {
+        if (asset === entry || asset.url.endsWith(".js") ||
+            asset.url.endsWith(".css") || asset.url.endsWith(".wasm")) {
+          if (!(await cachedEntryIsValid(cache, asset))) return unavailableShell();
+        }
+      }
+    }
+    return (await cache.match(cacheKey(entry))) ?? unavailableShell();
+  } catch {
+    return unavailableShell();
+  }
+}
+
+function unavailableShell(): Response {
+  return new Response(
+    "QRWarden could not verify the app files. Reconnect and reload this page.\n\n" +
+    "QRWarden no pudo verificar los archivos. Vuelve a conectarte y recarga esta página.",
+    { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
+  );
 }
 
 function nonce128(): string {
@@ -638,6 +705,17 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Register before PrecacheRoute so both / and /?… run the same repair. Never
+// forward the navigation request (which can contain a pending share token).
+registerRoute(
+  ({ request, url }) =>
+    request.method === "GET" &&
+    request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    url.pathname === "/",
+  () => serveShell(rootEntry),
+);
+
 registerRoute(
   new PrecacheRoute(precache, {
     ignoreURLParametersMatching: [],
@@ -647,19 +725,6 @@ registerRoute(
     // @ts-expect-error Workbox's declaration excludes the supported null value.
     directoryIndex: null,
   }),
-);
-
-registerRoute(
-  ({ request, url }) =>
-    request.method === "GET" &&
-    request.mode === "navigate" &&
-    url.origin === self.location.origin &&
-    url.pathname === "/",
-  async () => {
-    const cache = await caches.open(CURRENT_CACHE);
-    const response = await cache.match(cacheKey(rootEntry));
-    return response ?? new Response("Offline", { status: 503 });
-  },
 );
 
 const SHARE_TARGET_PATH = "/share-target";

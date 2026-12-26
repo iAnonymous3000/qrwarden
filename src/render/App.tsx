@@ -1540,6 +1540,7 @@ export function App(props: AppProps) {
         {view.kind === "error" ? (
           <ProblemView
             problemCode={view.problem}
+            offlineIncomplete={offlineState === "incomplete"}
             braveIos={braveIos}
             locked={locked}
             headingRef={viewHeadingRef}

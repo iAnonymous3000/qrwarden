@@ -16,6 +16,8 @@ QRWarden may store one device-local appearance preference, `light` or `dark`, in
 
 Separately, the service worker caches application files for verified offline use, and a short-lived release identifier may be held in session storage while an update activates. Neither storage path contains decoded images, payloads, reports, or destinations.
 
+Opening or reloading an installed copy checks the offline files. If one is missing or no longer matches the installed version, QRWarden can request that version's application files from the same host. Repair requests use fixed paths from the build manifest and omit referrers. They never include the page's query string or your scan. If the decoder disappears during a scan, QRWarden offers a reload instead of downloading a replacement during inspection.
+
 ## Network traffic
 
 Opening or updating QRWarden requires ordinary HTTPS requests to the application host. The browser, network operator, host, and hosting provider may therefore observe normal connection metadata such as IP address, time, user agent, requested application assets, and transport/security information. Static hosting does not prevent that ordinary request metadata from reaching the host. It is distinct from decoded QR content, and application code does not add scan content to asset requests. The intended canonical deployment uses static assets only and does not give application code a server-side write path.

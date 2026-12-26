@@ -102,7 +102,7 @@ export const EN_COPY = Object.freeze({
     "QRWarden is ready to scan without an internet connection.",
   offlineIncompleteHeading: "Offline setup incomplete.",
   offlineIncompleteBody:
-    "Offline setup did not finish. QRWarden works while online and will retry setup on the next online launch.",
+    "Some app files may be missing. Reload while online to check them, then scan again.",
   updateReadyHeading: "Update ready.",
   updateReadyBody:
     "A QRWarden update is ready. Choose Install update when scanning and review are idle.",
