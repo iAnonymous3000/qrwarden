@@ -6,6 +6,8 @@ The existing public development build runs on the Cloudflare Pages project `qrwa
 
 Read back both branch settings and the active deployment before relying on the pause. Check a preview address without signing in and verify that it redirects to Access. Check the public root separately. Changing branch settings alone leaves existing previews reachable. The pause does not prevent a manual release. Keep the Access policy in place when reviewing future branch settings.
 
+For an approved manual update of the **development site**, start with the exact revision that passed both CI jobs on `main`. Follow [Reproducible builds](../REPRODUCIBLE_BUILDS.md) to compare the distribution with CI. Record the active Pages deployment before updating. After the update, check the root and public assets against that manifest, confirm the `X-QRWarden-Release` header, and test an installed copy both online and offline. Recheck branch settings and preview access. Keep the previous deployment available for rollback.
+
 See Cloudflare's [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) and [preview deployment access](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
 
 ## Planned canonical service
@@ -23,7 +25,7 @@ Do not create the canonical deployment until all of these values are real and re
 - the matching well-known public key and DNSSEC TXT value;
 - the responsible operator, privacy effective date, request-metadata handling and retention, privacy-rights process, and contact route.
 
-Never deploy the repository's ordinary `dist/` directory. A development build may contain the all-zero commit marker and placeholder release identity. Upload only the freshly extracted, remanifested bytes from the signed release archive.
+Never deploy the repository's ordinary `dist/` directory to the canonical service. A development build may contain the all-zero commit marker and placeholder release identity. Upload only the freshly extracted, remanifested bytes from the signed release archive.
 
 The initial public deployment must be described as a signed beta or release rehearsal. With no independently verified OLD deployment, it cannot satisfy the stable-v1 rollback gate. After that signed beta has been verified and retained, a later release can use it as OLD and exercise the complete OLD 100% / NEW 0% state machine.
 
