@@ -244,7 +244,7 @@ export const EN_COPY = Object.freeze({
   domainToCheck: "Domain to check",
   hostToCheck: "Host to check",
   actualDestination: "First address · summary",
-  redirectCaution: "This address may redirect you. QRWarden has not visited it or verified who runs the site.",
+  redirectCaution: "This address may redirect you. QRWarden has not visited the site or checked who runs it.",
   signalsHeading: "Details to notice",
   signalExplainerSummary: "What this means",
   revealEmbedded: "Reveal embedded hosts",

@@ -13,11 +13,11 @@ const SOURCE_SHA256: Readonly<Record<string, string>> = {
   "index.ts": "234450ba710c6ac8be379a7a6069da5dc6636c8967927e7b93b4a0da9aa9095c",
   "locale.ts": "25d5b29e629a58c0fe772b5ff97830fd68f0064b2fbeb79b0326ff170539055e",
   "evidence.ts": "1307803b3c27a93131567b6a0b2efca539d034c1438920979935927895ca9ce0",
-  "locales/en.ts": "043811777b28ef6f577396a5f96d01f73f052e7d2826525e4e4d78b21e9fd6ab",
+  "locales/en.ts": "f748e4edc1fba33c030bd0e848a332c28a71f95e1125001ba079b32a2d23a541",
   "locales/es.ts": "60d2c9b4b53de4563e8d2b4b8e3f0f6d91f79f2db0b100771cecf197f29c496d",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "62b611d4a93a5c97606eda5c29d2c1282152a5bd8aea0fb6c159c9f1d1b2a9c7";
+  "0a036d361af7a50430199d7a759f4c9b682a60246b73ac3217c015f46cb6e9db";
 const COPY_KEY_COUNT = 245;
 
 function sha256(value: string | Uint8Array): string {
