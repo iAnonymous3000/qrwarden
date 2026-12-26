@@ -2,7 +2,7 @@ import {
   escapeCodePoint,
   forbiddenCharacters,
   hasAsciiConfusableLabel,
-  hasMixedScripts,
+  writingSystemIssue,
 } from "./characters";
 import { classifyIp, classifyLocalHostname } from "./ip";
 import { toAsciiDomain, toUnicodeDomain } from "./idna";
@@ -495,13 +495,18 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
       ),
     );
   }
-  if (hostFormVerified && hasMixedScripts(unicode)) {
+  const scriptIssue = hostFormVerified ? writingSystemIssue(unicode) : null;
+  if (scriptIssue !== null) {
     signals.push(
       signal(
         "mixed-scripts",
         "review",
-        "Mixed writing systems",
-        "The complete host falls outside the Unicode Highly Restrictive profile.",
+        "Writing systems in the host",
+        scriptIssue === "character"
+          ? "The host contains a character outside the Unicode profile used for this check."
+          : scriptIssue === "within"
+            ? "Writing systems mix within one part of the host. Compare the spelling carefully."
+            : "Writing systems differ across the dots. Each part passes the writing-system check on its own.",
       ),
     );
   }

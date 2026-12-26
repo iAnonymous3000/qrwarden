@@ -12,9 +12,12 @@ export const EN_COPY = Object.freeze({
   primaryMessage: "See what a QR code contains before you act.",
   privacyStatement:
     "Scans stay in this browser. QRWarden does not upload images or QR contents.",
-  noReviewHeading: "No review signals found.",
+  noReviewHeading: "Check the address.",
   noReviewBody:
-    "QRWarden did not find the offline URL patterns that require extra confirmation. It did not visit or verify this website.",
+    "Compare the domain with one you know. QRWarden has not visited this site or followed redirects.",
+  openingDisabledHeading: "Opening is disabled.",
+  userInfoBody: "The host comes after the @ sign. Text before it can look like a different site.",
+  unavailableLinkBody: "QRWarden could not confirm the complete address for opening. Review the details below.",
   reviewHeading: "Review before opening.",
   reviewBody: (count: number): string =>
     `QRWarden found ${count} ${count === 1 ? "detail" : "details"} to review. These signals do not prove the website is harmful.`,
@@ -238,7 +241,9 @@ export const EN_COPY = Object.freeze({
   }),
   selectionOptionLabel: (index: number, position: string, kind: string): string =>
     `Code ${index}, ${position}, ${kind}`,
-  actualDestination: "Address in the QR code",
+  domainToCheck: "Domain to check",
+  hostToCheck: "Host to check",
+  actualDestination: "First address · details hidden",
   signalsHeading: "Details to notice",
   signalExplainerSummary: "What this means",
   contentsHeading: "Decoded contents",
@@ -430,7 +435,7 @@ export const EN_COPY = Object.freeze({
     "Local or special-purpose destination": "Local or special-purpose destination",
     "Non-default port": "Non-default port",
     "Link-shortener destination": "Link-shortener destination",
-    "Mixed writing systems": "Mixed writing systems",
+    "Writing systems in the host": "Writing systems in the host",
     "ASCII-like internationalized label": "ASCII-like internationalized label",
     "Hidden or control character": "Hidden or control character",
     "Material browser rewrite": "Material browser rewrite",
@@ -502,9 +507,9 @@ export const EN_COPY = Object.freeze({
         "The host is a link-shortening service, so the real destination is decided by whoever created the short link and stays hidden until it is opened. QRWarden does not follow redirects, so it cannot show you where this leads.",
     },
     "mixed-scripts": {
-      title: "Mixed writing systems",
+      title: "Writing systems in the host",
       explanation:
-        "The host mixes characters from different writing systems in a combination that Unicode's Highly Restrictive profile rejects. Mixing scripts is a common way to build lookalike names.",
+        "Names in different languages can be legitimate. Compare the spelling on each side of every dot with an address you know. Similar-looking letters can belong to different writing systems.",
     },
     "confusable-label": {
       title: "ASCII-like internationalized label",

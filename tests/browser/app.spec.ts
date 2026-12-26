@@ -977,7 +977,7 @@ test("labels selection positions and drops canvas geometry when hidden", async (
     timeout: 15_000,
   });
   await expect(
-    page.getByRole("button", { name: "Code 1, left, Web link" }),
+    page.getByRole("button", { name: "Code 1, left, Web link, example.com", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Code 2, right, Wi-Fi details" }),
@@ -1052,6 +1052,26 @@ test("uses field-specific controls for sensitive multi-code contents", async ({ 
     "false",
   );
   await expect(passwordRow.getByRole("button", { name: COPY.copyField("password") })).toHaveCount(0);
+});
+
+test("shows the domain above actions and identifies text before @", async ({ page }) => {
+  await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  await picker.setInputFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
+  await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
+  await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
+  await expect(page.locator(".destination-origin")).toHaveText("https://fictional-team.pages.dev");
+  const address = await page.locator(".destination-card").boundingBox();
+  const open = await page.getByRole("button", { name: COPY.openLink }).boundingBox();
+  expect(address!.y + address!.height).toBeLessThanOrEqual(open!.y);
+  await page.getByRole("button", { name: COPY.scanAnother }).click();
+  await picker.setInputFiles(new URL("../corpus/before-at.png", import.meta.url).pathname);
+  await expect(page.getByText(COPY.userInfoBody)).toBeVisible();
+  await expect(page.locator(".site-name")).toHaveText("example.org");
+  await expect(page.locator(".destination-origin")).toHaveText("https://books.example.org");
+  await expect(page.locator(".destination-card")).not.toContainText("catalogue");
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
 });
 
 test("withholds copy on a partial address and shows the missing character count", async ({ page }) => {

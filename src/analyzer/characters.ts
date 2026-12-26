@@ -93,18 +93,15 @@ function isCanonicallyProfileAllowed(point: number): boolean {
   return allowed;
 }
 
-/**
- * Returns true when the whole host fails the UTS 39 Highly Restrictive level.
- * Dot and hyphen are the documented syntax exceptions to the General Security
- * Profile for this IDNA-hostname application.
- */
-export function hasMixedScripts(hostname: string): boolean {
+// Dot and hyphen are the hostname syntax exceptions to the General Security
+// Profile. A restricted character alone does not imply a mix of scripts.
+function profileIssue(hostname: string): "character" | "scripts" | null {
   const normalized = normalizeNfc(hostname.replace(/\.$/, ""));
-  if (isAscii(normalized)) return false;
+  if (isAscii(normalized)) return null;
 
   const points = unicodeCodePoints(normalized);
   if (points.some((point) => !isCanonicallyProfileAllowed(point))) {
-    return true;
+    return "character";
   }
 
   // Common/Inherited characters have augmented set ALL and do not constrain
@@ -113,16 +110,27 @@ export function hasMixedScripts(hostname: string): boolean {
   const soss = points
     .map(augmentedScriptSet)
     .filter((entry): entry is ReadonlySet<string> => entry !== null);
-  if (soss.length === 0) return false;
+  if (soss.length === 0) return null;
 
   const resolved = [...soss[0]!].filter((script) =>
     soss.every((entry) => entry.has(script)),
   );
-  if (resolved.length > 0) return false;
+  if (resolved.length > 0) return null;
 
-  return !HIGHLY_RESTRICTIVE_CJK_SCRIPTS.some((script) =>
+  return HIGHLY_RESTRICTIVE_CJK_SCRIPTS.some((script) =>
     isCoveredBy(soss, script),
-  );
+  ) ? null : "scripts";
+}
+
+/** Retain the whole-host decision for callers that only need a boolean. */
+export function hasMixedScripts(hostname: string): boolean {
+  return profileIssue(hostname) !== null;
+}
+
+export function writingSystemIssue(hostname: string): "character" | "within" | "across" | null {
+  const issue = profileIssue(hostname);
+  if (issue !== "scripts") return issue;
+  return hostname.split(".").some(hasMixedScripts) ? "within" : "across";
 }
 
 export function confusableSkeleton(label: string): string {

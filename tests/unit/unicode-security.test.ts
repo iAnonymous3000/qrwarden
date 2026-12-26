@@ -3,6 +3,7 @@ import {
   confusableSkeleton,
   hasAsciiConfusableLabel,
   hasMixedScripts,
+  writingSystemIssue,
 } from "../../src/analyzer/characters";
 
 describe("UTS 39 Highly Restrictive hostname checks", () => {
@@ -20,6 +21,14 @@ describe("UTS 39 Highly Restrictive hostname checks", () => {
   it("evaluates the complete host rather than each label independently", () => {
     expect(hasMixedScripts("пример.example")).toBe(true);
     expect(hasMixedScripts("bücher.example")).toBe(false);
+  });
+
+  it("distinguishes differences across dots from differences within a label and profile exclusions", () => {
+    expect(writingSystemIssue("пример.com")).toBe("across");
+    expect(writingSystemIssue("www.пример.рф")).toBe("across");
+    expect(writingSystemIssue("аbc.com")).toBe("within");
+    expect(writingSystemIssue("𝘊ircle.example")).toBe("character");
+    expect(writingSystemIssue("bücher.example")).toBeNull();
   });
 
   it.each([

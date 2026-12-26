@@ -13,9 +13,12 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   primaryMessage: "Mira qué contiene un código QR antes de actuar.",
   privacyStatement:
     "Los escaneos se quedan en este navegador. QRWarden no sube imágenes ni el contenido de los códigos.",
-  noReviewHeading: "Sin señales que revisar.",
+  noReviewHeading: "Comprueba la dirección.",
   noReviewBody:
-    "El análisis sin conexión de QRWarden no encontró patrones de URL que requieran confirmación adicional. QRWarden no visitó ni verificó este sitio web.",
+    "Compara el dominio con uno que conozcas. QRWarden no ha visitado el sitio ni ha seguido redirecciones.",
+  openingDisabledHeading: "Apertura desactivada.",
+  userInfoBody: "El host aparece después de la arroba (@). El texto anterior puede parecer otro sitio.",
+  unavailableLinkBody: "QRWarden no pudo confirmar la dirección completa para abrirla. Revisa los detalles.",
   reviewHeading: "Revisa antes de abrir.",
   reviewBody: (count: number): string =>
     `QRWarden encontró ${count} ${count === 1 ? "detalle" : "detalles"} para revisar. Estas señales no demuestran que el sitio sea dañino.`,
@@ -234,7 +237,9 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   }),
   selectionOptionLabel: (index: number, position: string, kind: string): string =>
     `Código ${index}, ${position}, ${kind}`,
-  actualDestination: "Dirección en el código QR",
+  domainToCheck: "Dominio que debes comprobar",
+  hostToCheck: "Host que debes comprobar",
+  actualDestination: "Primera dirección · detalles ocultos",
   signalsHeading: "Detalles a tener en cuenta",
   signalExplainerSummary: "Qué significa esto",
   contentsHeading: "Contenido decodificado",
@@ -415,7 +420,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Local or special-purpose destination": "Destino local o de propósito especial",
     "Non-default port": "Puerto no predeterminado",
     "Link-shortener destination": "Destino en acortador de enlaces",
-    "Mixed writing systems": "Sistemas de escritura mezclados",
+    "Writing systems in the host": "Sistemas de escritura del host",
     "ASCII-like internationalized label": "Etiqueta internacionalizada similar a ASCII",
     "Hidden or control character": "Carácter oculto o de control",
     "Material browser rewrite": "Reescritura significativa del navegador",
@@ -487,9 +492,9 @@ export const ES_COPY: CopyDictionary = Object.freeze({
         "El host es un servicio de acortamiento de enlaces, así que el destino real lo decide quien creó el enlace corto y permanece oculto hasta abrirlo. QRWarden no sigue redirecciones, por lo que no puede mostrarte adónde lleva.",
     },
     "mixed-scripts": {
-      title: "Sistemas de escritura mezclados",
+      title: "Sistemas de escritura del host",
       explanation:
-        "El host mezcla caracteres de distintos sistemas de escritura en una combinación que el perfil Highly Restrictive de Unicode rechaza. Mezclar escrituras es una forma común de construir nombres imitadores.",
+        "Los nombres en distintos idiomas pueden ser legítimos. Compara cada parte entre puntos con una dirección conocida. Letras parecidas pueden pertenecer a sistemas de escritura distintos.",
     },
     "confusable-label": {
       title: "Etiqueta internacionalizada similar a ASCII",

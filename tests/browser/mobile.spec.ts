@@ -117,6 +117,20 @@ test("keeps home and information views usable on mobile touch screens", async ({
   await expectTouchTargets(page, "about");
 });
 
+test("keeps the site domain in the first viewport, before any action", async ({ page }) => {
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/tenant.png", import.meta.url).pathname,
+  );
+  const domain = page.locator(".site-name");
+  await expect(domain).toHaveText("fictional-team.pages.dev");
+  await expect(domain).toBeInViewport({ ratio: 1 });
+  const address = await page.locator(".destination-card").boundingBox();
+  const open = await page.getByRole("button", { name: COPY.openLink }).boundingBox();
+  expect(address!.y + address!.height).toBeLessThanOrEqual(open!.y);
+  await expectNoHorizontalOverflow(page, "domain before actions");
+});
+
 test("keeps a scan action visible when offline setup is incomplete", async ({
   page,
 }) => {

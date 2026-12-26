@@ -18,11 +18,11 @@ describe("link shortener matching", () => {
     expect(matchLinkShortener("")).toBeNull();
   });
 
-  it("raises a review signal that names the service and requires confirmation", () => {
-    const report = analyzeText("https://t.co/AbCdEf");
+  it.each(["t.co", "qrco.de"])("requires confirmation and names the shortening service %s", (host) => {
+    const report = analyzeText(`https://${host}/AbCdEf`);
     const shortener = report.signals.find((item) => item.code === "link-shortener");
     expect(shortener?.level).toBe("review");
-    expect(shortener?.detail).toContain("t.co");
+    expect(shortener?.detail).toContain(host);
     expect(report.actionPolicy).toBe("confirm-web");
   });
 

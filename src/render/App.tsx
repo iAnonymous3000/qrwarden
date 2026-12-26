@@ -204,6 +204,15 @@ function statusForReport(report: AnalysisReport): {
     };
   }
   if (report.actionPolicy === "inspect-only") {
+    if (report.kind === "web-url") {
+      return {
+        heading: COPY.openingDisabledHeading,
+        body: report.signals.some((item) => item.code === "userinfo")
+          ? COPY.userInfoBody
+          : COPY.unavailableLinkBody,
+        tone: "unavailable",
+      };
+    }
     return {
       heading: COPY.inspectOnlyHeading,
       body: COPY.inspectOnlyBody,
@@ -224,6 +233,19 @@ function statusForReport(report: AnalysisReport): {
     body: COPY.noReviewBody,
     tone: "neutral",
   };
+}
+
+// Use the analyzer's bounded ASCII spelling and private-suffix boundary.
+// Never substitute a path, user info, or a guess based on the last two labels.
+function siteForReview(report: AnalysisReport): { label: string; name: string } | null {
+  if (report.kind !== "web-url") return null;
+  const field = (id: string): string | undefined =>
+    report.displayFields.find((item) => item.id === id && !item.sensitive &&
+      !item.truncated && item.reportPolicy === "safe")?.value;
+  const domain = field("registrable-domain");
+  if (domain && domain !== "Not available") return { label: COPY.domainToCheck, name: domain };
+  const host = field("ascii-hostname");
+  return host ? { label: COPY.hostToCheck, name: host } : null;
 }
 
 interface ReviewedDestination {
@@ -1497,6 +1519,7 @@ export function App(props: AppProps) {
                           view.preview.height,
                         )
                       ];
+                const site = entryReport === null ? null : siteForReview(entryReport);
                 const label = COPY.selectionOptionLabel(index + 1, positionLabel, payloadKind);
                 if (entryReport === null) {
                   return (
@@ -1521,13 +1544,16 @@ export function App(props: AppProps) {
                       type="button"
                       class="selection-option"
                       disabled={locked}
-                      aria-label={label}
+                      aria-label={site === null ? label : `${label}, ${site.name}`}
                       onClick={() => {
                         if (!lockedRef.current) showReport(entryReport);
                       }}
                     >
                       <span class="number-badge">{index + 1}</span>
-                      <span class="selection-position">{positionLabel}</span>
+                      <span class="selection-location">
+                        <span class="selection-position">{positionLabel}</span>
+                        {site && <bdi dir="ltr" class="selection-site">{site.name}</bdi>}
+                      </span>
                       <span class="kind-chip">{payloadKind}</span>
                       <span aria-hidden="true">→</span>
                     </button>
@@ -1555,6 +1581,7 @@ export function App(props: AppProps) {
           const report = view.active.report;
           const status = statusForReport(report);
           const destination = reviewedDestination(report);
+          const site = siteForReview(report);
           // Review-level signals first so the reasons the status card is
           // counting lead the list. Sorted here rather than in the analyzer:
           // tests/unit/analyzer.test.ts pins report.signals against the URL
@@ -1564,7 +1591,7 @@ export function App(props: AppProps) {
             ...report.signals.filter((signal) => signal.level !== "review"),
           ];
           return (
-            <section class="result-layout" aria-labelledby="result-title">
+            <section class={site ? "result-layout web-result" : "result-layout"} aria-labelledby="result-title">
               <div class="result-topline">
                 <span class="kind-chip">{kindLabel(report)}</span>
               </div>
@@ -1578,24 +1605,26 @@ export function App(props: AppProps) {
                     <p>{status.body}</p>
                   </div>
                 </div>
-                {destination !== null ? (
+                {site !== null ? (
                   <div class="destination-card">
-                    <span>{COPY.actualDestination}</span>
-                    {/* One span per validated part so the origin can carry the
-                        weight and QRWarden's own redaction placeholders can
-                        recede. The parts join with no separator, so the
-                        element's text is byte-identical to the summary the
-                        copied report and the confirmation dialog use. */}
-                    <bdi dir="auto">
-                      <span class="destination-origin">{destination.parts.origin}</span>
-                      <span class="destination-path">{destination.parts.path}</span>
-                      <span class="destination-elided">{destination.parts.query}</span>
-                      <span class="destination-elided">{destination.parts.fragment}</span>
-                    </bdi>
+                    <span>{site.label}</span>
+                    <strong dir="ltr" class="site-name">{site.name}</strong>
+                    {destination !== null && (
+                      <>
+                        <span>{COPY.actualDestination}</span>
+                        <bdi dir="ltr">
+                          <span class="destination-origin">{destination.parts.origin}</span>
+                          <span class="destination-path">{destination.parts.path}</span>
+                          <span class="destination-elided">{destination.parts.query}</span>
+                          <span class="destination-elided">{destination.parts.fragment}</span>
+                        </bdi>
+                      </>
+                    )}
                   </div>
                 ) : null}
               </div>
               <div class="result-evidence">
+              <div class="result-checks">
               {orderedSignals.length > 0 ? (
                 <section aria-labelledby="signals-title">
                   <h2 id="signals-title">{COPY.signalsHeading}</h2>
@@ -1632,7 +1661,7 @@ export function App(props: AppProps) {
                   came first, which put the primary action about 950px below
                   the last signal on a desktop viewport. */}
               <div class="result-actions">
-              {report.actionPolicy === "open-web" ? (
+              {report.actionPolicy === "open-web" && site !== null && destination !== null ? (
                 <button
                   type="button"
                   class="primary-button action-button"
@@ -1651,7 +1680,7 @@ export function App(props: AppProps) {
                   dialog, and the confirmation it created held the runtime
                   non-idle. There is nothing to confirm without a destination
                   to show, so the button must not appear either. */}
-              {report.actionPolicy === "confirm-web" && destination !== null ? (
+              {report.actionPolicy === "confirm-web" && site !== null && destination !== null ? (
                 <button
                   ref={confirmationTriggerRef}
                   type="button"
@@ -1714,6 +1743,8 @@ export function App(props: AppProps) {
                 {COPY.scanAnother}
               </button>
               </div>
+              </div>
+              <div class="result-details">
               <section aria-labelledby="contents-title">
                 <h2 id="contents-title">{COPY.contentsHeading}</h2>
                 <div class="field-list">
@@ -1808,6 +1839,7 @@ export function App(props: AppProps) {
                   <p>{COPY.launchNotice}</p>
                 </section>
               ) : null}
+              </div>
               </div>
             </section>
           );

@@ -219,6 +219,7 @@ button.source-card { width: 100%; text-align: left; }
 .result-rail { display: grid; gap: 1rem; }
 .result-rail .destination-card { margin: 0; }
 .result-evidence { min-width: 0; }
+.result-rail, .result-details, .result-checks { min-width: 0; }
 /* Desktop puts the decision (what it is, where it points) in a rail that
    stays put while the evidence scrolls beside it. Below this width the two
    groups stack, which keeps the reading order identical in both layouts:
@@ -227,6 +228,18 @@ button.source-card { width: 100%; text-align: left; }
   .result-layout { max-width: 1060px; display: grid; grid-template-columns: minmax(0, 21rem) minmax(0, 1fr); column-gap: 2.75rem; align-items: start; }
   .result-topline { grid-column: 1 / -1; }
   .result-rail { position: sticky; top: 1.25rem; }
+  /* Keep the domain and first address above every web action, even when
+     there are no signals to push the buttons down. */
+  .web-result .result-rail, .web-result .result-evidence {
+    position: static;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 23rem) minmax(0, 1fr);
+    column-gap: 2rem;
+  }
+  .web-result .result-evidence { margin-top: 1.5rem; }
+  .web-result .result-actions:first-child { margin-top: 0; }
+  .web-result .result-details h2:first-child, .web-result .result-checks h2:first-child { margin-top: 0; }
 }
 .result-topline { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .kind-chip, .sensitive-chip { display: inline-flex; align-items: center; min-height: 28px; padding: .2rem .55rem; border-radius: 99px; background: var(--raised); font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
@@ -241,7 +254,8 @@ button.source-card { width: 100%; text-align: left; }
 .status-unavailable .status-symbol { color: var(--on-ink); background: var(--ink); }
 .destination-card { margin: 1rem 0 2rem; padding: 1rem 1.2rem; border-left: 4px solid var(--ink); background: var(--raised); }
 .destination-card > span { display: block; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }
-.destination-card bdi { display: block; max-block-size: 12rem; margin-top: .25rem; overflow: auto; overflow-wrap: anywhere; font-family: var(--mono); font-size: clamp(1rem, 3vw, 1.3rem); line-height: 1.45; }
+.site-name { display: block; margin: .15rem 0 .9rem; font: 750 clamp(1.2rem, 4vw, 1.65rem)/1.25 var(--mono); overflow-wrap: anywhere; }
+.destination-card bdi { display: block; margin-top: .25rem; overflow-wrap: anywhere; font-family: var(--mono); font-size: 1rem; line-height: 1.45; }
 /* The origin is the fact that decides, so it leads and carries the weight;
    the path is checked evidence; the query and fragment spans hold QRWarden's
    own redaction placeholders and must not read as part of the address. Each
@@ -252,7 +266,7 @@ button.source-card { width: 100%; text-align: left; }
 .destination-path { color: var(--ink); }
 .destination-elided { color: var(--muted); }
 .result-layout h2 { margin: 1.6rem 0 .7rem; font-size: .95rem; font-weight: 700; letter-spacing: .01em; }
-.result-evidence > section:first-child > h2 { margin-top: 0; }
+.result-checks > section:first-child > h2 { margin-top: 1rem; }
 .signal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .65rem; }
 .signal-list li { padding: .7rem .9rem; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: .65rem; background: var(--paper); }
 .signal-list li > div { min-width: 0; }
@@ -313,6 +327,8 @@ details[open] > summary .summary-closed-label { display: none; }
 .selection-list { list-style: none; padding: 0; display: grid; gap: .65rem; }
 .selection-option { width: 100%; display: grid; grid-template-columns: auto minmax(5rem, .7fr) minmax(7rem, 1fr) auto; align-items: center; gap: .8rem; padding: .9rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--paper); color: var(--ink); text-align: left; font-weight: 750; }
 .selection-option .kind-chip { justify-self: start; }
+.selection-location { display: grid; gap: .2rem; min-width: 0; }
+.selection-site { font-family: var(--mono); font-size: .875rem; overflow-wrap: anywhere; }
 button.selection-option:hover:not(:disabled) { border-color: var(--accent); }
 .selection-option-unavailable { border-style: dashed; color: var(--muted); }
 .selection-option-unavailable .number-badge { background: var(--raised); color: var(--muted); }
