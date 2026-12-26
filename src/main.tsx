@@ -116,9 +116,9 @@ if (import.meta.env.DEV) {
     loadedRelease: __QRWARDEN_RELEASE_ID__,
     scriptURL: trustedScripts.serviceWorker,
     isIdle: () => bridge.isIdle(),
-    onLockChange: (next) => {
+    onLockChange: (next, keepScan) => {
       locked = next;
-      emit({ locked: next });
+      emit({ locked: next, keepScan });
     },
     onState: (next) => {
       offlineState = next;

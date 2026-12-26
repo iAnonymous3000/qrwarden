@@ -98,7 +98,7 @@ export interface ServiceWorkerClientOptions {
   readonly loadedRelease: string;
   readonly scriptURL: string | URL | QrwardenTrustedScriptURL;
   readonly isIdle: () => boolean;
-  readonly onLockChange: (locked: boolean) => void;
+  readonly onLockChange: (locked: boolean, keepScan: boolean) => void;
   readonly onState: (state: OfflineState) => void;
   readonly dropReport: () => void;
   readonly decoderSmoke: () => Promise<boolean>;
@@ -248,7 +248,11 @@ export class ServiceWorkerClient {
     this.#options = options;
   }
 
-  async gate(): Promise<ReleaseGateResult> {
+  gate(): Promise<ReleaseGateResult> {
+    return this.#gate(false);
+  }
+
+  async #gate(keepScan: boolean): Promise<ReleaseGateResult> {
     if (this.#terminalGateResult !== null) {
       return this.#applyGateResult(
         this.#terminalGateResult.controlsEnabled,
@@ -257,7 +261,7 @@ export class ServiceWorkerClient {
     }
     // Lifecycle callers must synchronously disable every report/action control
     // before the first asynchronous registration query can yield.
-    this.#publishLock(true);
+    this.#publishLock(true, keepScan);
     if (this.#gateInFlight !== null) {
       return this.#gateInFlight;
     }
@@ -403,7 +407,11 @@ export class ServiceWorkerClient {
       return this.#completeReadiness(active);
     }
 
-    if (this.#firstInstall) {
+    if (
+      this.#firstInstall &&
+      controller === null &&
+      (active === null || active.releaseId === this.#options.loadedRelease)
+    ) {
       const result = this.#applyGateResult(true, "preparing");
       this.#startFirstInstall(registration);
       return result;
@@ -498,8 +506,7 @@ export class ServiceWorkerClient {
     });
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       this.#resetRequiredQueryFailures();
-      this.#publishLock(true);
-      void this.#handleControllerChange();
+      this.#handleControllerChange();
     });
     window.addEventListener("pageshow", (event) => {
       if ((event).persisted) {
@@ -586,7 +593,11 @@ export class ServiceWorkerClient {
           throw new DOMException("First install was redundant", "AbortError");
         }
       }
+      // A real controllerchange takes over verification through the ordinary
+      // gate. This waiter must never unlock the page over that newer check.
+      if (!this.#firstInstall || this.#registration !== registration) return;
       const activeQuery = await queryWorker(registration.active);
+      if (!this.#firstInstall || this.#registration !== registration) return;
       if (activeQuery.kind === "unavailable") {
         this.#handleRequiredQueryFailure(
           readUpdateMarker(),
@@ -595,8 +606,13 @@ export class ServiceWorkerClient {
         return;
       }
       const active = queriedState(activeQuery);
-      if (active?.releaseId !== this.#options.loadedRelease) {
-        throw new DOMException("First install release mismatch", "SecurityError");
+      if (active === null) {
+        throw new DOMException("First install has no active worker", "AbortError");
+      }
+      if (active.releaseId !== this.#options.loadedRelease) {
+        this.#firstInstall = false;
+        this.#regateFromLifecycle();
+        return;
       }
       if (navigator.serviceWorker.controller === null) {
         // clients.claim() usually hands this page to the verified worker
@@ -610,25 +626,12 @@ export class ServiceWorkerClient {
         this.#guardedReload(this.#options.loadedRelease);
         return;
       }
-      const controllerQuery = await queryWorker(
-        navigator.serviceWorker.controller,
-      );
-      if (controllerQuery.kind === "unavailable") {
-        this.#handleRequiredQueryFailure(
-          readUpdateMarker(),
-          navigator.serviceWorker.controller,
-        );
-        return;
-      }
-      this.#resetRequiredQueryFailures();
-      const controller = queriedState(controllerQuery);
-      if (controller?.releaseId !== this.#options.loadedRelease) {
-        throw new DOMException("First install controller mismatch", "SecurityError");
-      }
-      this.#firstInstall = false;
-      await this.#completeReadiness(active);
+      this.#handleControllerChange();
     } catch {
-      this.#applyGateResult(true, "incomplete");
+      if (!this.#firstInstall || this.#registration !== registration) return;
+      this.#firstInstall = false;
+      if (navigator.serviceWorker.controller !== null) this.#regateFromLifecycle();
+      else this.#applyGateResult(true, "incomplete");
     }
   }
 
@@ -905,8 +908,16 @@ export class ServiceWorkerClient {
 
   #handleControllerChange(): void {
     const lease = this.#lease;
+    const controller = navigator.serviceWorker.controller;
+    // On first claim only, lock all actions synchronously but let a local
+    // scan finish while the normal release and decoder checks run. A mismatch
+    // or a second transition still cancels the work and drops the report.
+    const firstClaim = this.#firstInstall && controller !== null &&
+      this.#registration?.active === controller &&
+      this.#gateInFlight === null && !this.#reloadStarted;
+    this.#firstInstall = false;
     if (lease === null) {
-      this.#regateFromLifecycle();
+      this.#regateFromLifecycle(firstClaim);
       return;
     }
     this.#guardedReload(lease.release);
@@ -936,12 +947,12 @@ export class ServiceWorkerClient {
   // The gate proposes a lock state, but lease/reload/replay ownership is
   // authoritative. Keeping that derivation here prevents one lifecycle path
   // from publishing an unlock while another still owns the lock.
-  #publishLock(requestedLocked: boolean): void {
+  #publishLock(requestedLocked: boolean, keepScan = false): void {
     const lifecycleRequiresLock =
       this.#lease !== null || this.#reloadStarted || this.#gateReplayRequested;
     const locked = requestedLocked || lifecycleRequiresLock;
     this.#assertLockInvariant(locked);
-    this.#options.onLockChange(locked);
+    this.#options.onLockChange(locked, keepScan && !lifecycleRequiresLock);
   }
 
   #assertLockInvariant(locked: boolean): void {
@@ -1031,7 +1042,7 @@ export class ServiceWorkerClient {
     return { controlsEnabled: effectiveControlsEnabled, offlineState };
   }
 
-  #regateFromLifecycle(): void {
+  #regateFromLifecycle(keepScan = false): void {
     if (this.#terminalGateResult !== null) {
       this.#applyGateResult(
         this.#terminalGateResult.controlsEnabled,
@@ -1039,12 +1050,12 @@ export class ServiceWorkerClient {
       );
       return;
     }
-    this.#publishLock(true);
     if (this.#gateInFlight !== null) {
+      this.#publishLock(true);
       this.#gateReplayRequested = true;
       return;
     }
-    void this.gate().catch(() => {
+    void this.#gate(keepScan).catch(() => {
       this.#options.dropReport();
       this.#applyGateResult(false, "update-failed");
     });

@@ -154,7 +154,7 @@ function installHarness(worker: FakeWorker | null): Harness {
 function createClient(overrides: Partial<{
   readonly loadedRelease: string;
   readonly isIdle: () => boolean;
-  readonly onLockChange: (locked: boolean) => void;
+  readonly onLockChange: (locked: boolean, keepScan: boolean) => void;
   readonly onState: (state: OfflineState) => void;
   readonly dropReport: () => void;
   readonly decoderSmoke: () => Promise<boolean>;
@@ -838,6 +838,44 @@ describe("service-worker release gate races", () => {
     expect(harness.serviceWorkers.register).not.toHaveBeenCalled();
     expect(active.stateListenerAdds).toBe(0);
     expect(waiting.stateListenerAdds).toBe(0);
+  });
+
+  it.each([false, true])("locks actions but retains first-claim work until the release is known (mismatch=%s)", async (mismatch) => {
+    const worker = new FakeWorker(null);
+    worker.state = "installing";
+    const harness = installHarness(null);
+    harness.registration.installing = worker;
+    const locks: [boolean, boolean][] = [];
+    const dropReport = vi.fn();
+    const reload = vi.fn();
+    const decoderSmoke = vi.fn(async () => true);
+    const client = createClient({
+      onLockChange: (locked, keepScan) => locks.push([locked, keepScan]),
+      isIdle: () => false, dropReport, reload, decoderSmoke,
+    });
+    await client.gate();
+    locks.length = 0;
+    harness.registration.installing = null;
+    harness.registration.active = worker;
+    harness.serviceWorkers.controller = worker;
+    worker.response = mismatch ? waitingState() : readyState();
+    worker.transition("activated");
+    harness.workerHandlers.get("controllerchange")?.({});
+    expect(locks).toEqual([[true, true]]);
+    if (mismatch) {
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+      expect(harness.storage.get("qrwarden-update-check")).toBe(waitingState().releaseId);
+      expect(dropReport).toHaveBeenCalledOnce();
+      expect(locks.every(([locked]) => locked)).toBe(true);
+      expect(decoderSmoke).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
+      expect(decoderSmoke).toHaveBeenCalledOnce();
+      expect(dropReport).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      harness.workerHandlers.get("controllerchange")?.({});
+      expect(locks.at(-1)).toEqual([true, false]);
+    }
   });
 
   it("publishes first-install readiness after the non-blocking preparing result", async () => {

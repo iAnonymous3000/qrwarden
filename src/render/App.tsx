@@ -77,6 +77,7 @@ export interface RuntimeBridge {
 export interface AppStatusDetail {
   readonly offlineState?: OfflineState;
   readonly locked?: boolean;
+  readonly keepScan?: boolean;
   readonly sharedImage?: File;
   readonly shareRejected?: ShareRejectionReason;
 }
@@ -501,6 +502,9 @@ export function App(props: AppProps) {
   const [offlineState, setOfflineState] = useState(props.initialOfflineState);
   const [locked, setLocked] = useState(props.initialLocked);
   const lockedRef = useRef(props.initialLocked);
+  // First control by the offline worker freezes actions, while the current
+  // local decoder can finish. All other locks cancel that work as well.
+  const scanSuspended = useRef(props.initialLocked);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
   const copyTargetRef = useRef<string>(COPY_REPORT_TARGET);
@@ -632,18 +636,22 @@ export function App(props: AppProps) {
     [reports, work],
   );
 
-  const showReport = (report: AnalysisReport): void => {
-    if (lockedRef.current) return;
+  const clearReviewActions = (): void => {
     navigation.clearConfirmation();
     clipboard.invalidate();
     setConfirmation(null);
     setRevealed(new Set());
     setCopyFeedback(null);
+  };
+
+  const showReport = (report: AnalysisReport): void => {
+    if (scanSuspended.current) return;
+    clearReviewActions();
     transitionView({ kind: "result", active: reports.activate(report) });
   };
 
   const processOutcome = (outcome: DecoderOutcome): void => {
-    if (lockedRef.current) {
+    if (scanSuspended.current) {
       if (outcome.kind === "multiple") outcome.preview.bitmap.close();
       return;
     }
@@ -682,14 +690,14 @@ export function App(props: AppProps) {
       new ImageController({
         workerFactory: props.workerFactory,
         onResult: ({ outcome }) => {
-          if (lockedRef.current) {
+          if (scanSuspended.current) {
             if (outcome.kind === "multiple") outcome.preview.bitmap.close();
             return;
           }
           processOutcome(outcome);
         },
         onProblem: (problem) => {
-          if (lockedRef.current) return;
+          if (scanSuspended.current) return;
           const mapped = problemFromImage(problem);
           if (mapped !== null) transitionView({ kind: "error", problem: mapped });
         },
@@ -704,6 +712,27 @@ export function App(props: AppProps) {
     imageController.choose(files);
   };
 
+  const queueIntake = (entry: ShareIntakeEntry): void => {
+    pendingShareRef.current = bufferShareIntake(pendingShareRef.current, entry);
+    setShareRevision((current) => current + 1);
+  };
+
+  const receivePickerFiles = (files: readonly File[]): void => {
+    if (files.length === 0) return;
+    if (viewRef.current.kind !== "home" && viewRef.current.kind !== "error") return;
+    if (!lockedRef.current && document.visibilityState === "visible") {
+      chooseImages(files);
+      return;
+    }
+    // Returning from the system picker can start a foreground release check
+    // before change fires. Park the File handle, never its contents. The
+    // bounded queue is drained only after unlock or cleared on a failed gate.
+    if (viewRef.current.kind === "error") transitionView({ kind: "home" });
+    const [file] = files;
+    if (files.length === 1 && file !== undefined) queueIntake({ kind: "image", file });
+    else queueIntake({ kind: "rejected", reason: "multiple-files" });
+  };
+
   /** Cancels asynchronous capabilities without deciding whether a reviewed
    * report or buffered share must be discarded. Some browser APIs can still
    * resolve after cancellation, so their callbacks are lock-guarded below.
@@ -715,11 +744,7 @@ export function App(props: AppProps) {
     cameraRef.current = null;
     camera?.cancel();
     resetCameraTasks();
-    navigation.clearConfirmation();
-    clipboard.invalidate();
-    setConfirmation(null);
-    setRevealed(new Set());
-    setCopyFeedback(null);
+    clearReviewActions();
     setCameraUi(EMPTY_CAMERA_UI);
   };
 
@@ -774,8 +799,11 @@ export function App(props: AppProps) {
       }
       if (detail.locked !== undefined) {
         lockedRef.current = detail.locked;
+        scanSuspended.current = detail.locked && detail.keepScan !== true;
         setLocked(detail.locked);
-        if (detail.locked) {
+        if (detail.locked && detail.keepScan) {
+          clearReviewActions();
+        } else if (detail.locked) {
           // A lifecycle re-gate briefly locks controls even when the active
           // release has not changed. Cancel capabilities and any confirmation,
           // but preserve an already-reviewed report and parked share delivery.
@@ -794,18 +822,10 @@ export function App(props: AppProps) {
         }
       }
       if (detail.sharedImage !== undefined) {
-        pendingShareRef.current = bufferShareIntake(pendingShareRef.current, {
-          kind: "image",
-          file: detail.sharedImage,
-        });
-        setShareRevision((current) => current + 1);
+        queueIntake({ kind: "image", file: detail.sharedImage });
       }
       if (detail.shareRejected !== undefined) {
-        pendingShareRef.current = bufferShareIntake(pendingShareRef.current, {
-          kind: "rejected",
-          reason: detail.shareRejected,
-        });
-        setShareRevision((current) => current + 1);
+        queueIntake({ kind: "rejected", reason: detail.shareRejected });
       }
     };
     props.statusEvents.addEventListener("status", handler);
@@ -915,7 +935,7 @@ export function App(props: AppProps) {
       video: videoRef.current,
       decoder: adapter,
       onAccepted: (accepted) => {
-        if (lockedRef.current) {
+        if (scanSuspended.current) {
           accepted.preview?.close();
           return;
         }
@@ -956,10 +976,10 @@ export function App(props: AppProps) {
         });
       },
       onOverflow: () => {
-        if (!lockedRef.current) transitionView({ kind: "error", problem: "overflow" });
+        if (!scanSuspended.current) transitionView({ kind: "error", problem: "overflow" });
       },
       onProblem: (problem) => {
-        if (lockedRef.current) return;
+        if (scanSuspended.current) return;
         const mapped = problemFromCamera(problem);
         if (mapped !== null) {
           transitionView({ kind: "error", problem: mapped });
@@ -972,7 +992,7 @@ export function App(props: AppProps) {
         }
       },
       onDevices: (devices, activeDeviceId) => {
-        if (lockedRef.current) return;
+        if (scanSuspended.current) return;
         setCameraUi((current) => {
           // The controller blanks the device list while a new stream starts so
           // choices from the previous stream cannot be acted on. The picker
@@ -992,7 +1012,7 @@ export function App(props: AppProps) {
         });
       },
       onCapabilities: (capabilities) => {
-        if (lockedRef.current) return;
+        if (scanSuspended.current) return;
         setCameraUi((current) => ({
           ...current,
           zoom: capabilities.zoom,
@@ -1275,7 +1295,7 @@ export function App(props: AppProps) {
                   onChange={(event) => {
                     const files = Array.from(event.currentTarget.files ?? []);
                     event.currentTarget.value = "";
-                    chooseImages(files);
+                    receivePickerFiles(files);
                   }}
                 />
               </label>
@@ -1501,7 +1521,9 @@ export function App(props: AppProps) {
                       class="selection-option"
                       disabled={locked}
                       aria-label={label}
-                      onClick={() => showReport(entryReport)}
+                      onClick={() => {
+                        if (!lockedRef.current) showReport(entryReport);
+                      }}
                     >
                       <span class="number-badge">{index + 1}</span>
                       <span class="selection-position">{positionLabel}</span>
@@ -1522,7 +1544,7 @@ export function App(props: AppProps) {
             locked={locked}
             headingRef={viewHeadingRef}
             onResumeCamera={resumeCamera}
-            onChooseImages={chooseImages}
+            onChooseImages={receivePickerFiles}
             onDismiss={goHome}
           />
         ) : null}

@@ -424,19 +424,64 @@ test("preserves a reviewed result across an unchanged-release re-gate", async ({
   await expect(continueButton).toBeEnabled({ timeout: 20_000 });
 });
 
+test("accepts a photo returned during the foreground release check exactly once", async ({ page }) => {
+  await gotoControlled(page);
+  const photo = await readFile(fixture);
+  await page.evaluate((bytes) => {
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (picker === null) throw new Error("Missing photo picker");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(bytes)], "photo.png", { type: "image/png" }));
+    document.dispatchEvent(new Event("visibilitychange"));
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    if (picker.files.length !== 0) throw new Error("Photo picker was not cleared");
+  }, Array.from(photo));
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toBeEnabled();
+  await page.getByRole("button", { name: COPY.scanAnother }).first().click();
+  await expect(page.locator('input[type="file"]')).toBeEnabled();
+});
+
 test("drops an in-flight image decode when the update gate locks", async ({ page }) => {
   await gotoControlled(page);
+  // A fast decoder can finish between the two reading-state assertions.
+  // Hold its real reply until cancellation, then deliver it late.
+  const reply = await page.evaluateHandle(() => {
+    let hold!: (deliver: () => void) => void;
+    const pending = new Promise<() => void>((resolve) => { hold = resolve; });
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends OriginalWorker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        const intercept = (event: MessageEvent): void => {
+          if (event.data?.type !== "result") return;
+          event.stopImmediatePropagation();
+          this.removeEventListener("message", intercept);
+          window.Worker = OriginalWorker;
+          hold(() => { this.dispatchEvent(new MessageEvent("message", { data: event.data })); });
+        };
+        this.addEventListener("message", intercept);
+      }
+    };
+    return { pending };
+  });
   await page.locator('input[type="file"]').setInputFiles(multiFixture);
   const reading = page.getByRole("heading", { name: COPY.readingHeading });
   await expect(reading).toBeVisible();
   await expect(reading.locator("..")).toHaveAttribute("aria-busy", "true");
 
-  await page.evaluate(() => {
+  await reply.evaluate(async ({ pending }) => {
+    await pending;
     navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
   });
 
   await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeVisible();
-  await page.waitForTimeout(1_000);
+  await reply.evaluate(async ({ pending }) => {
+    (await pending)();
+    await new Promise(requestAnimationFrame);
+  });
+  await reply.dispose();
+  await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeVisible();
   await expect(page.getByRole("heading", { name: COPY.chooseQrHeading })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: COPY.reviewHeading })).toHaveCount(0);
 });
