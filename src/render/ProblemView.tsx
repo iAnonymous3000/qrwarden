@@ -10,6 +10,7 @@ interface ProblemViewProps {
   readonly offlineIncomplete: boolean;
   readonly braveIos: boolean;
   readonly locked: boolean;
+  readonly dragging: boolean;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onResumeCamera: () => void;
   readonly picker: PickerHandlers;
@@ -21,6 +22,7 @@ export function ProblemView({
   offlineIncomplete,
   braveIos,
   locked,
+  dragging,
   headingRef,
   onResumeCamera,
   picker,
@@ -40,7 +42,7 @@ export function ProblemView({
     <>
       <button
         type="button"
-        class={hasCameraAction ? "secondary-button" : "primary-button"}
+        class={`${hasCameraAction ? "secondary-button" : "primary-button"}${dragging ? " drag-target" : ""}`}
         disabled={locked}
         onClick={() => imageInputRef.current?.click()}
       >
@@ -101,6 +103,7 @@ export function ProblemView({
       ) : (
         dismissButton
       )}
+      {canChooseImage && !offerReload && <p class="microcopy intake-hint">{COPY.pasteHint}</p>}
       {hasCameraAction && canChooseImage && !offerReload && (
         <button type="button" class="text-button" onClick={onDismiss}>{COPY.backToScanner}</button>
       )}

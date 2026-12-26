@@ -27,7 +27,7 @@ import {
 import { orderDetections, retainSelectionPreview } from "../app/selectionPreview";
 import { SelectionView, type Selection } from "./SelectionView";
 import { kindLabel, reviewFor } from "./review";
-import type { ProblemCode } from "../app/problems";
+import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
 import { WorkState } from "../app/workState";
 import { CameraController, type CameraProblem } from "../camera/controller";
 import { CameraDecoderAdapter, acceptedCameraOutcome } from "../camera/decoderAdapter";
@@ -94,6 +94,11 @@ type View =
   | { readonly kind: "privacy" }
   | { readonly kind: "about" }
   | { readonly kind: "glossary" };
+
+function offersImage(view: View): boolean {
+  return view.kind === "home" ||
+    (view.kind === "error" && PROBLEM_COPY[view.problem].imageFallback === true);
+}
 
 interface CameraUi {
   readonly devices: readonly MediaDeviceInfo[];
@@ -426,7 +431,7 @@ export function App(props: AppProps) {
   );
 
   const chooseImages = (files: readonly File[]): void => {
-    if (lockedRef.current || !["home", "error"].includes(viewRef.current.kind)) return;
+    if (lockedRef.current || !offersImage(viewRef.current)) return;
     work.begin();
     transitionView({ kind: "reading" });
     imageController.choose(files);
@@ -439,7 +444,7 @@ export function App(props: AppProps) {
 
   const receivePickerFiles = (files: readonly File[]): void => {
     if (files.length === 0) return;
-    if (viewRef.current.kind !== "home" && viewRef.current.kind !== "error") return;
+    if (!offersImage(viewRef.current)) return;
     if (!lockedRef.current && document.visibilityState === "visible") {
       chooseImages(files);
       return;
@@ -584,8 +589,7 @@ export function App(props: AppProps) {
     // can lag a render, so paste and drop consult the same live view as the
     // share queue and picker. Never let a drop navigate away from a review.
     const canReceive = (): boolean =>
-      !lockedRef.current && viewRef.current.kind === "home" &&
-      pickerRef.current === null && document.visibilityState === "visible";
+      canInteract() && pickerRef.current === null && offersImage(view);
     const removeDropGuard = installDropNavigationGuard((files) => {
       if (canReceive()) chooseImages(files);
     }, (active) => setDragging(active && canReceive()));
@@ -601,7 +605,7 @@ export function App(props: AppProps) {
       removeDropGuard();
       window.removeEventListener("paste", onPaste);
     };
-  }, [imageController, work]);
+  }, [imageController, view, work]);
 
   useEffect(() => {
     // Lifecycle listeners can synchronously begin a release re-gate before
@@ -1191,6 +1195,7 @@ export function App(props: AppProps) {
         {view.kind === "error" ? (
           <ProblemView
             problemCode={view.problem}
+            dragging={dragging && !locked}
             offlineIncomplete={offlineState === "incomplete"}
             braveIos={braveIos}
             locked={locked}

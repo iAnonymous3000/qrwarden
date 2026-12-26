@@ -191,3 +191,29 @@ test("a rejected retry returns keyboard focus to the new problem", async ({ page
   await next.setFiles(multi);
   await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeFocused();
 });
+
+for (const gesture of ["paste", "drop"] as const) {
+  test(`retry by ${gesture} wherever another image can be chosen`, async ({ page }) => {
+    await gotoControlled(page);
+    const send = (bytes: number[]) => page.evaluate(({ bytes, gesture }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], "retry.png", { type: "image/png" }));
+      const event = new Event(gesture, { cancelable: true });
+      Object.defineProperty(event, gesture === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, { bytes, gesture });
+
+    const empty = await readFile(new URL("../corpus/no-code.png", import.meta.url));
+    const next = await readFile(new URL("../corpus/before-at.png", import.meta.url));
+    expect(await send([...empty])).toBe(true);
+    await expect(page.getByRole("heading", { name: COPY.noQrHeading })).toBeFocused();
+    await expect(page.getByRole("button", { name: COPY.chooseImage })).toBeEnabled();
+    expect(await send([...next])).toBe(true);
+    await expect(page.locator(".site-name")).toHaveText("books.example.org");
+
+    // A new file does not displace a review. Still prevent drop navigation.
+    expect(await send([...empty])).toBe(gesture === "drop");
+    await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  });
+}
