@@ -68,8 +68,8 @@ function urlPathReportValue(field: DisplayField): string {
  * The reviewed address, split into the four spans the result view renders
  * separately. `origin` and `path` are analyzer-checked evidence; `query` and
  * `fragment` may carry QRWarden's own redaction placeholders. Joining them
- * with no separator reproduces the exact string the copied report and the
- * confirmation dialog use, so the split is presentation only.
+ * with no separator reproduces the copied report. Confirmation separately
+ * shows the full canonical address behind an explicit review action.
  */
 export interface UrlSummaryParts {
   readonly origin: string;

@@ -1,0 +1,421 @@
+import type { RefObject } from "preact";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+
+import { canCopyField, type ClipboardStatus } from "../action/clipboard";
+import type { AnalysisReport, DisplayField } from "../analyzer";
+import { COPY } from "../copy";
+import {
+  ENGLISH_EVIDENCE_LANG,
+  translateFieldLabel,
+  translateFieldValue,
+  translateSignalTitle,
+} from "../copy/evidence";
+import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
+import { kindLabel, reviewFor } from "./review";
+import { SIGNAL_GLOSSARY } from "./signalGlossary";
+
+// Copy feedback names its target so the confirmation renders beside the
+// button that was clicked; the field namespace keeps ids from colliding
+// with the whole-report target.
+export const COPY_REPORT_TARGET = "report";
+
+export interface CopyFeedback {
+  readonly target: string;
+  readonly status: ClipboardStatus;
+  readonly nonce: number;
+}
+
+export function copyFeedbackText(feedback: CopyFeedback): string {
+  if (feedback.status !== "copied") return COPY.copyFailed;
+  return feedback.target === COPY_REPORT_TARGET ? COPY.summaryCopied : COPY.copied;
+}
+
+// Prefer label boundaries when space is tight. A break opportunity adds
+// no punctuation or whitespace to the address a person selects or copies.
+function SiteName({ host }: { host: string }) {
+  return <>{host.split(".").map((label, index) => (
+    <>{index > 0 && <>.<wbr /></>}{label}</>
+  ))}</>;
+}
+
+function ConfirmationDialog({
+  destination,
+  canonicalHref,
+  locked,
+  returnFocus,
+  fallbackFocus,
+  onOpen,
+  onCancel,
+}: {
+  destination: string;
+  canonicalHref: string;
+  locked: boolean;
+  returnFocus: HTMLElement | null;
+  fallbackFocus: HTMLElement | null;
+  onOpen: (event: MouseEvent) => void;
+  onCancel: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useLayoutEffect(() => {
+    const previous =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    if (dialog === null) return;
+    dialog.showModal();
+    // Focusing an action below a long URL scrolls the recipient offscreen.
+    // Land at the title, with Cancel first in the interactive tab order.
+    titleRef.current?.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+
+    return () => {
+      if (dialog.open) dialog.close();
+      // Locking disables the confirmation trigger in the same commit that
+      // removes the dialog. Restore focus after that commit, falling back to
+      // the current view heading when the trigger can no longer receive it.
+      queueMicrotask(() => {
+        const preferred = returnFocus ?? previous;
+        const focusTarget =
+          preferred?.isConnected === true && !preferred.matches(":disabled")
+            ? preferred
+            : fallbackFocus?.isConnected === true
+              ? fallbackFocus
+              : null;
+        focusTarget?.focus({ preventScroll: true });
+      });
+    };
+  }, [fallbackFocus, returnFocus]);
+
+  return (
+    <dialog
+      class="confirm-dialog"
+      ref={dialogRef}
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-description"
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
+      <h2 id="confirm-title" ref={titleRef} tabIndex={-1}>{COPY.confirmHeading}</h2>
+      <div class="dialog-body">
+        <p id="confirm-description">
+          {COPY.hostToCheck}
+          <strong dir="ltr"><SiteName host={destination} /></strong>
+          {COPY.confirmBody}
+        </p>
+        <div class="confirm-full-url">
+          <span>{COPY.confirmFullUrlLabel}</span>
+          <div tabIndex={0} role="region" aria-label={COPY.confirmFullUrlLabel}>
+            <bdi dir="ltr">{canonicalHref}</bdi>
+          </div>
+        </div>
+        <p>{COPY.launchNotice}</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="primary-button" onClick={onCancel}>
+          {COPY.cancel}
+        </button>
+        <button type="button" class="secondary-button" disabled={locked} onClick={onOpen}>
+          {COPY.openLink}
+          <ExternalIcon />
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function ExternalIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M14 4h6v6M20 4 10 14M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4" />
+  </svg>;
+}
+
+function CopyIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+  </svg>;
+}
+
+interface ReviewControls {
+  readonly locked: boolean;
+  readonly revealed: ReadonlySet<string>;
+  readonly onToggle: (id: string) => void;
+  readonly feedback: CopyFeedback | null;
+  readonly onCopy: (event: MouseEvent, field: DisplayField | null) => void;
+}
+
+function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
+  ReviewControls & { field: DisplayField }) {
+  const label = translateFieldLabel(field.label);
+  const sentence = fieldLabelForSentence(label.text);
+  const { masked } = presentFieldValue(field, revealed.has(field.id), locked);
+  const expanded = !masked && !locked;
+  const value = masked ? null : translateFieldValue(field);
+  const valueId = `field-value-${field.id}`;
+  const empty = value?.text === "";
+  const disclosure = field.collapsed && !field.sensitive;
+  const complete = canCopyField(field);
+  const literal = (field.id === "original" || field.id === "text") && !field.escapedForDisplay;
+  const copyName = literal ? COPY.copyOriginal : COPY.copyField(sentence);
+  const copy = !masked && complete && !empty ? (
+    <button type="button" class={disclosure || literal ? "text-button copy-value" : "icon-button"}
+      disabled={locked} aria-label={copyName} title={copyName}
+      onClick={(event) => onCopy(event, field)}>
+      <CopyIcon />
+      {literal ? COPY.copyOriginal : disclosure ? COPY.copyDisplayed : null}
+    </button>
+  ) : null;
+  const displayed = (
+    <bdi id={valueId} dir="auto" class="field-value" lang={value?.lang}>
+      {masked ? "••••••••" : empty ? COPY.emptyField : value?.text}
+    </bdi>
+  );
+  const notices = !masked && (
+    <>
+      {field.omittedCount !== undefined && field.omittedCount > 0 && (
+        <p class="microcopy">{COPY.omittedFromDisplay(field.omittedCount, field.count)}</p>
+      )}
+      {!complete && <p class="microcopy">{COPY.partialField(field.omittedDisplayScalars)}</p>}
+      {field.escapedForDisplay && complete && <p class="microcopy">{COPY.escapedField}</p>}
+    </>
+  );
+  const receipt = feedback?.target === `field:${field.id}` && !masked && (
+    <span class="copy-feedback" aria-hidden="true">{copyFeedbackText(feedback)}</span>
+  );
+  return (
+    <div class="field-row">
+      <div class={disclosure && !locked ? "field-heading visually-hidden" : "field-heading"}>
+        <span lang={label.lang}>{label.text}</span>
+        {field.sensitive && <span class="sensitive-chip">{COPY.sensitiveChip}</span>}
+      </div>
+      {disclosure ? (
+        locked ? <span class="field-value" aria-disabled="true">{COPY.lockedFieldDetails}</span> :
+          <details class="field-disclosure" open={revealed.has(field.id)}>
+            <summary onClick={(event) => {
+              event.preventDefault();
+              onToggle(field.id);
+            }}>
+              <span class="summary-closed-label">{COPY.showField(sentence)}</span>
+              <span class="summary-open-label">{COPY.hideField(sentence)}</span>
+            </summary>
+            {revealed.has(field.id) && <>{displayed}{copy}{receipt}</>}
+          </details>
+      ) : (
+        <>
+          {displayed}
+          <div class="field-actions">
+            {field.sensitive && (
+              <button type="button" class="text-button" disabled={locked}
+                aria-controls={valueId} aria-expanded={expanded}
+                aria-label={`${expanded ? COPY.mask : COPY.reveal} ${sentence}`}
+                onClick={() => onToggle(field.id)}>
+                {expanded ? COPY.mask : COPY.reveal}
+              </button>
+            )}
+            {!literal && copy}
+          </div>
+          {literal && copy}
+          {receipt}
+        </>
+      )}
+      {notices}
+      {field.sensitive && <p class="microcopy">{COPY.revealWarning}</p>}
+    </div>
+  );
+}
+
+interface ResultProps extends ReviewControls {
+  readonly report: AnalysisReport;
+  readonly headingRef: RefObject<HTMLHeadingElement>;
+  readonly confirming: boolean;
+  readonly onDismiss: () => void;
+  readonly onReview: (event: MouseEvent) => void;
+  readonly onOpen: (event: MouseEvent) => void;
+  readonly onCancel: () => void;
+}
+
+export function ResultView(props: ResultProps) {
+  const { report, headingRef, locked, revealed, feedback, onToggle } = props;
+  const { site, parts, address, policy, status } = useMemo(() => reviewFor(report), [report]);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const web = report.kind === "web-url";
+  const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
+  // Make the exact source discoverable adjacent to the redacted address.
+  // For structured codes, show useful values before the parser’s inventory.
+  const fields = [...report.displayFields];
+  if (web) fields.sort((a, b) => Number(b.id === "original") - Number(a.id === "original"));
+  else fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
+  const orderedSignals = [
+    ...report.signals.filter((item) => item.level === "review"),
+    ...report.signals.filter((item) => item.level !== "review"),
+  ];
+  const signals = orderedSignals.length > 0 ? (
+    <section aria-labelledby="signals-title">
+      <h2 id="signals-title">
+        {policy === "confirm-web"
+          ? COPY.reviewBody(orderedSignals.filter((signal) => signal.level === "review").length)
+          : COPY.signalsHeading}
+      </h2>
+      <ul class="signal-list">
+        {orderedSignals.map((signal) => {
+          const title = translateSignalTitle(signal.title);
+          const showHosts = !locked && revealed.has("embedded-hosts");
+          return (
+            <li class={`signal-${signal.level}`} key={signal.code}>
+              <div>
+                <details class="signal-explainer">
+                  <summary>
+                    <span class="signal-caption">
+                      <small class="signal-level">
+                        {signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext}
+                      </small>
+                      <strong lang={title.lang}>{title.text}</strong>
+                    </span>
+                  </summary>
+                  <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
+                  <p lang={ENGLISH_EVIDENCE_LANG}>{signal.detail}</p>
+                </details>
+                {signal.privateHosts && (
+                  <>
+                    <button
+                      type="button"
+                      class="text-button"
+                      disabled={locked}
+                      aria-controls="embedded-hosts"
+                      aria-expanded={showHosts}
+                      onClick={() => onToggle("embedded-hosts")}
+                    >
+                      {showHosts ? COPY.maskEmbedded : COPY.revealEmbedded}
+                    </button>
+                    <div id="embedded-hosts" hidden={!showHosts}>
+                      {showHosts && signal.privateHosts.map((host) => (
+                        <bdi dir="ltr" class="field-value">{host}</bdi>
+                      ))}
+                      <p class="microcopy">{COPY.embeddedPrivacy}</p>
+                    </div>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ) : null;
+  const summaryTools = (
+    <div class="summary-tools">
+      <button type="button" class="secondary-button" disabled={locked}
+        onClick={(event) => props.onCopy(event, null)} aria-describedby="copy-note">
+        <CopyIcon />{COPY.copyReportButton}
+      </button>
+      {feedback?.target === COPY_REPORT_TARGET && (
+        <p class="copy-status" aria-hidden="true">{copyFeedbackText(feedback)}</p>
+      )}
+      <p class="microcopy" id="copy-note">{web ? COPY.webSummaryNote : COPY.summaryNote}</p>
+    </div>
+  );
+  return (
+    <section class={web ? "result-layout web-result" : "result-layout"} aria-labelledby="result-title">
+      <div class="decision">
+        <div class="result-card">
+          <div class="destination-card">
+            <div class="result-kind" id="result-kind">
+              {typeHeading ? status.heading : kindLabel(report)}
+            </div>
+            {site && (
+              <div id="recipient">
+                <span class="site-label">{COPY.hostToCheck}</span>
+                <strong dir="ltr" class="site-name"><SiteName host={site.host} /></strong>
+                <div class="site-facts">
+                  {site.unicode && <span>{COPY.unicodeSpelling} <bdi>{site.unicode}</bdi></span>}
+                  {site.parent && <span>{COPY.domainToCheck} <bdi dir="ltr">{site.parent}</bdi></span>}
+                  {address && <span dir="ltr">{address.protocol.slice(0, -1).toUpperCase()}
+                    {address.port && ` · ${COPY.fieldLabels.Port} ${address.port}`}</span>}
+                </div>
+              </div>
+            )}
+            <div class={`result-status status-${status.tone}`}>
+              {web && <span class="status-symbol" aria-hidden="true">{status.tone === "review" ? "!" : "i"}</span>}
+              <div>
+                <h1 id="result-title" ref={headingRef} tabIndex={-1}
+                  aria-describedby={site ? "result-kind recipient result-reason caution" : "result-kind result-reason"}>
+                  {typeHeading ? kindLabel(report) : status.heading}
+                </h1>
+                <p id="result-reason">{status.body}</p>
+              </div>
+            </div>
+            {site && <p class="caution" id="caution">{COPY.redirectCaution}</p>}
+          </div>
+          <div class="result-actions">
+            <button type="button" class="secondary-button" onClick={props.onDismiss}>
+              {COPY.scanAnother}
+            </button>
+            {policy === "open-web" && (
+              <button type="button" class="secondary-button" aria-describedby="action-notice" disabled={locked} onClick={props.onOpen}>
+                {COPY.openLink}<ExternalIcon />
+              </button>
+            )}
+            {policy === "confirm-web" && (
+              <button type="button" class="review-button" aria-describedby="action-notice" ref={trigger} disabled={locked} onClick={props.onReview}>
+                {COPY.continueToLink}
+              </button>
+            )}
+          </div>
+          {policy !== "inspect-only" && (
+            <p class="open-notice" id="action-notice">
+              {policy === "open-web" ? COPY.openNotice : COPY.reviewNotice}
+            </p>
+          )}
+          {policy === "confirm-web" && props.confirming && address && (
+            <ConfirmationDialog
+              destination={address.host}
+              canonicalHref={address.href}
+              locked={locked}
+              returnFocus={trigger.current}
+              fallbackFocus={headingRef.current}
+              onOpen={props.onOpen}
+              onCancel={props.onCancel}
+            />
+          )}
+        </div>
+        {web && signals}
+      </div>
+      <div class="result-details">
+        <section aria-labelledby="contents-title">
+          <h2 id="contents-title">{COPY.contentsHeading}</h2>
+          {parts && (
+            <div class="address-summary">
+              <span>{COPY.actualDestination}</span>
+              <bdi dir="ltr">
+                <span class="destination-origin">{parts.origin}</span>
+                <span class="destination-path">{parts.path}</span>
+                <span class="destination-elided">{parts.query}</span>
+                <span class="destination-elided">{parts.fragment}</span>
+              </bdi>
+            </div>
+          )}
+          {web && summaryTools}
+          <div class="field-list">
+            {fields.map((field) => (
+              <EvidenceRow key={field.id} field={field} locked={locked} revealed={revealed}
+                feedback={feedback} onToggle={onToggle} onCopy={props.onCopy} />
+            ))}
+          </div>
+        </section>
+        {!web && signals}
+        {!web && summaryTools}
+        <p class="clipboard-warning">{COPY.clipboardWarning}</p>
+        {web && (
+          <details class="limitations">
+            <summary>{COPY.limitsHeading}</summary>
+            <p>{COPY.offlineLimitations}</p>
+            <p>{COPY.launchNotice}</p>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}

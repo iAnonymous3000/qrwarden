@@ -97,6 +97,7 @@ test("keeps home and information views usable on mobile touch screens", async ({
     ).toBeLessThanOrEqual(viewport.height - 44);
   }
 
+  await expect(page.locator(".source-image")).toBeInViewport({ ratio: 1 });
   const theme = page.getByRole("button", { name: "Dark mode" });
   await theme.click();
   await expectNoHorizontalOverflow(page, "home after theme change");
@@ -110,7 +111,7 @@ test("keeps home and information views usable on mobile touch screens", async ({
 
   await page.getByRole("button", { name: "About" }).click();
   await expect(
-    page.getByRole("heading", { name: "Built to show evidence, not a verdict." }),
+    page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeVisible();
   await page.getByText("Technical and release details", { exact: true }).click();
   await expectNoHorizontalOverflow(page, "about");
@@ -186,8 +187,10 @@ test("reflows review, confirmation, and multi-code selection at mobile widths", 
       width: rect.width,
     };
   });
-  expect(statusGeometry.width).toBeCloseTo(42, 1);
-  expect(statusGeometry.height).toBeCloseTo(42, 1);
+  expect(statusGeometry.width).toBeGreaterThanOrEqual(24);
+  expect(statusGeometry.height).toBeGreaterThanOrEqual(24);
+  await expect(page.locator("#result-reason")).toContainText("this device");
+  await expect(page.locator("#result-reason")).toBeInViewport({ ratio: 1 });
   expect(Math.abs(statusGeometry.width - statusGeometry.height)).toBeLessThanOrEqual(.1);
   expect(statusGeometry.borderRadius).toBe("50%");
 

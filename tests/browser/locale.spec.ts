@@ -31,6 +31,7 @@ test("renders the Spanish locale end to end at narrow mobile width", async ({ pa
   await expect(
     page.locator(".signal-list").getByText("HTTP sin cifrar", { exact: true }),
   ).toBeVisible();
+  await page.locator(".signal-list summary").filter({ hasText: "HTTP sin cifrar" }).click();
   const englishDetails = page.locator('.signal-list p[lang="en"]');
   await expect(englishDetails.first()).toBeVisible();
   await expect(

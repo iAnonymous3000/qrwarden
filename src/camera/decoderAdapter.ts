@@ -7,6 +7,7 @@ import {
 } from "../decoder";
 import type {
   CameraDecodeResponse,
+  CameraAccepted,
   CameraDecodedDetection,
   CameraFrameDecoder,
 } from "./controller";
@@ -140,4 +141,32 @@ export class CameraDecoderAdapter
   terminate(): void {
     this.#client.dispose("cancelled");
   }
+}
+
+/** Return the matched frame in the same shape a file scan hands to the app.
+ * Numbering follows the accepted order, including unsupported symbols. */
+export function acceptedCameraOutcome(
+  accepted: CameraAccepted<DetectionResult>,
+): DecoderOutcome | null {
+  const { epoch, preview } = accepted;
+  if (accepted.kind === "single") {
+    preview?.close();
+    const detection = accepted.detections[0]?.result;
+    if (detection === undefined) return null;
+    return detection.kind === "supported"
+      ? { kind: "single", result: detection.result, epoch }
+      : { kind: "unsupported", detection, epoch };
+  }
+  if (preview === null) return null;
+  return {
+    kind: "multiple",
+    epoch,
+    detections: accepted.detections.map((entry) => entry.result),
+    preview: {
+      bitmap: preview,
+      width: preview.width,
+      height: preview.height,
+      positions: accepted.detections.map((entry) => entry.position),
+    },
+  };
 }

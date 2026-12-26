@@ -6,7 +6,7 @@ import { gotoControlled } from "./support";
 
 const fixture = new URL("../corpus/url-review.png", import.meta.url).pathname;
 
-const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
+const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 // Rules that axe can only ever report as "incomplete", yet which flag a
 // definite authoring error rather than a genuinely indeterminate result such
@@ -101,5 +101,23 @@ test("privacy view carries no WCAG violations", async ({ page }) => {
   await page.getByRole("button", { name: COPY.navPrivacy }).click();
   await expect(page.getByRole("heading", { name: COPY.privacyTitle })).toBeVisible();
 
+  await expectNoWcagViolations(page);
+});
+
+test("checks the numbered picker, sensitive fields and expanded help in dark mode", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/multi-selection.png", import.meta.url).pathname,
+  );
+  const choice = page.getByRole("button", { name: /Code 2.*Wi-Fi/ });
+  await expect(choice).toBeVisible();
+  await expectNoWcagViolations(page);
+  await choice.click();
+  await page.getByRole("button", { name: "Reveal password" }).click();
+  await expectNoWcagViolations(page);
+  await page.getByRole("button", { name: COPY.navAbout }).click();
+  await page.getByText(COPY.technicalDetails).click();
   await expectNoWcagViolations(page);
 });

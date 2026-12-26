@@ -290,7 +290,7 @@ test("scans an image locally and requires two-step review", async ({ page }) => 
   await expect(
     page.getByRole("heading", { name: "Review before opening." }),
   ).toBeFocused();
-  await expect(page.locator(".destination-card bdi")).toHaveText(
+  await expect(page.locator(".address-summary bdi")).toHaveText(
     `http://127.0.0.1:8080/${COPY.reportPathSegmentsHidden(1)}?${COPY.reportQueryHidden}#${COPY.reportFragmentHidden}`,
   );
   await expect(page.getByText("Needs review", { exact: true }).first()).toBeVisible();
@@ -311,7 +311,7 @@ test("scans an image locally and requires two-step review", async ({ page }) => 
   const scanAnotherIndex = resultButtons.indexOf(COPY.scanAnother);
   expect(continueIndex).toBeGreaterThanOrEqual(0);
   expect(scanAnotherIndex).toBeGreaterThanOrEqual(0);
-  expect(continueIndex).toBeLessThan(scanAnotherIndex);
+  expect(scanAnotherIndex).toBeLessThan(continueIndex);
   await continueButton.click();
   const dialog = page.getByRole("dialog", { name: "Open this link?" });
   await expect(dialog).toBeVisible();
@@ -362,7 +362,7 @@ test("returns from information pages to the active review", async ({ page }) => 
   await expect(
     page.getByRole("heading", { name: COPY.privacyTitle }),
   ).toBeVisible();
-  await page.getByRole("button", { name: COPY.backToReview }).click();
+  await page.getByRole("button", { name: COPY.backToReview }).first().click();
   await expect(reviewHeading).toBeVisible();
   await expect(
     page.getByRole("button", { name: COPY.continueToLink }),
@@ -372,7 +372,7 @@ test("returns from information pages to the active review", async ({ page }) => 
   await expect(
     page.getByRole("heading", { name: COPY.aboutTitle }),
   ).toBeVisible();
-  await page.getByRole("button", { name: COPY.backToReview }).click();
+  await page.getByRole("button", { name: COPY.backToReview }).first().click();
   await expect(reviewHeading).toBeVisible();
 });
 
@@ -559,10 +559,10 @@ test("keeps information views in-memory and exposes privacy limits", async ({
     "page",
   );
   await expect(
-    page.getByRole("heading", { name: "Built to show evidence, not a verdict." }),
+    page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Built to show evidence, not a verdict." }),
+    page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeFocused();
   await expect(page).toHaveTitle(`About · ${COPY.brand}`);
   await page.getByText("Technical and release details", { exact: true }).click();
@@ -598,9 +598,9 @@ test("keeps information views in-memory and exposes privacy limits", async ({
     page.getByRole("heading", { name: COPY.glossaryTitle }),
   ).toBeVisible();
   await expect(page).toHaveTitle(`${COPY.titleGlossary} · ${COPY.brand}`);
-  await page.getByRole("button", { name: COPY.backToAbout }).click();
+  await page.getByRole("button", { name: COPY.backToAbout }).first().click();
   await expect(
-    page.getByRole("heading", { name: "Built to show evidence, not a verdict." }),
+    page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeVisible();
 });
 
@@ -994,10 +994,10 @@ test("labels selection positions and drops canvas geometry when hidden", async (
     timeout: 15_000,
   });
   await expect(
-    page.getByRole("button", { name: "Code 1, left, Web link, example.com", exact: true }),
+    page.getByRole("button", { name: /^Code 1 Web link left example\.com$/i }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Code 2, right, Wi-Fi details" }),
+    page.getByRole("button", { name: /^Code 2 Wi-Fi details right$/i }),
   ).toBeVisible();
 
   const canvas = page.locator(".selection-canvas");
@@ -1038,13 +1038,13 @@ test("uses field-specific controls for sensitive multi-code contents", async ({ 
   await gotoControlled(page);
   await page.locator('input[type="file"]').setInputFiles(multiFixture);
   const wifiChoice = page.getByRole("button", {
-    name: "Code 2, right, Wi-Fi details",
+    name: /^Code 2 Wi-Fi details right$/i,
   });
   await expect(wifiChoice).toBeVisible({ timeout: 15_000 });
   await wifiChoice.click();
 
   await expect(
-    page.getByRole("heading", { name: COPY.inspectOnlyHeading }),
+    page.getByRole("heading", { name: COPY.kindLabels.wifi }),
   ).toBeFocused();
   await expect(page.locator(".result-status")).toHaveClass(/status-unavailable/u);
   const passwordRow = page.locator(".field-row").filter({ hasText: "Password" });
@@ -1086,7 +1086,8 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   await page.getByRole("button", { name: COPY.scanAnother }).click();
   await picker.setInputFiles(new URL("../corpus/before-at.png", import.meta.url).pathname);
   await expect(page.getByText(COPY.userInfoBody)).toBeVisible();
-  await expect(page.locator(".site-name")).toHaveText("example.org");
+  await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  await expect(page.locator(".site-facts bdi")).toHaveText("example.org");
   await expect(page.locator(".destination-origin")).toHaveText("https://books.example.org");
   await expect(page.locator(".destination-card")).not.toContainText("catalogue");
   await expect(page.locator(".destination-card")).toContainText(COPY.redirectCaution);

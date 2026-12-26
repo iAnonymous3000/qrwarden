@@ -73,9 +73,13 @@ export function AboutView({
 
   return (
     <article class="prose-card">
-      <p class="eyebrow">{COPY.aboutEyebrow}</p>
+      <div class="article-header">
+        <p class="eyebrow">{COPY.aboutEyebrow}</p>
+        <button type="button" class="text-button" onClick={onBack}>{backLabel}</button>
+      </div>
       <h1 ref={headingRef} tabIndex={-1}>{COPY.aboutTitle}</h1>
       <p class="lead">{COPY.aboutLead}</p>
+      <p>{COPY.aboutFormats}</p>
       <p>
         <button type="button" class="text-button" onClick={onOpenGlossary}>
           {COPY.glossaryLink}

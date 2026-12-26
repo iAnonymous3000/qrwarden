@@ -66,7 +66,7 @@ export function retainSelectionPreview(
   });
 }
 
-function centroid(position: Quadrilateral): { readonly x: number; readonly y: number } {
+export function centroid(position: Quadrilateral): { readonly x: number; readonly y: number } {
   const points = [
     position.topLeft,
     position.topRight,

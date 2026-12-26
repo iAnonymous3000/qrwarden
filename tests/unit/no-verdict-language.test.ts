@@ -8,7 +8,7 @@ const EN_VERDICT_LABEL = /\b(?:safe|malicious|trusted)\b/iu;
 const ES_VERDICT_LABEL = /\b(?:segur[oa]s?|malicios[oa]s?|confiables?)\b/iu;
 
 /**
- * aboutLead promises four words, but "verified" cannot go in the denylists
+ * The About page disclaims a safety verdict. The word "verified" cannot go in the denylists
  * above: it is used legitimately about the app's own artifacts ("a verified
  * update activates"), and negated about the parse. What the promise forbids is
  * applying it to the destination, so match that pairing in either order.
@@ -70,10 +70,10 @@ function emittedSignals() {
 describe("signals-only product language", () => {
   it("keeps authored copy free of destination verdict labels", () => {
     expect(EN_COPY.aboutLead).toBe(
-      "QRWarden explains observable properties of a QR code. It never calls a destination safe, trusted, malicious, or verified.",
+      "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
     );
     expect(ES_COPY.aboutLead).toBe(
-      "QRWarden explica propiedades observables de un c\u00f3digo QR. Nunca califica un destino como seguro, confiable, malicioso o verificado.",
+      "QRWarden lee códigos en este dispositivo y explica qué ocurriría al abrir un enlace. No puede decirte si un sitio es seguro.",
     );
 
     for (const [path, value] of authoredStrings(EN_COPY)) {

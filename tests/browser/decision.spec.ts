@@ -1,0 +1,165 @@
+import { expect, test, type Page } from "@playwright/test";
+import { COPY } from "../../src/copy";
+import { gotoControlled } from "./support";
+
+const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
+const parking = new URL("./fixtures/parking.png", import.meta.url).pathname;
+const pair = new URL("./fixtures/same-domain.png", import.meta.url).pathname;
+const exact = "https://pay.north-lot.pages.dev/LOT-17?ticket=CANARY-17#receipt";
+
+async function scan(page: Page, path: string): Promise<void> {
+  const input = page.locator('input[type="file"]');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles(path);
+  await expect(page.locator(".view-result, .view-selection")).toBeVisible({ timeout: 15_000 });
+}
+
+test("the first phone screen identifies the site, explains @ and gives an exit", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await gotoControlled(page);
+  await scan(page, corpus("before-at"));
+  const title = page.locator("#result-title");
+  const exit = page.getByRole("button", { name: "Scan again" });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveAccessibleDescription(/first site.*books\.example\.org.*main domain.*example\.org.*@/i);
+  await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  await expect(page.locator(".site-facts bdi")).toHaveText("example.org");
+  await expect(page.locator("#result-reason")).toContainText("after @");
+  for (const element of [page.locator("#recipient"), title, page.locator("#result-reason"), exit]) {
+    await expect(element).toBeInViewport({ ratio: 1 });
+  }
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.locator(".result-actions button")).toHaveCount(1);
+  await expect(page.locator("main")).not.toContainText("catalogue");
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(exit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#hero-title")).toBeFocused();
+});
+
+test("reading a long link starts at the top and does not commit a navigation", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await gotoControlled(page);
+  await scan(page, corpus("long-address"));
+  const trigger = page.getByRole("button", { name: COPY.continueToLink });
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByRole("heading");
+  const address = dialog.getByRole("region", { name: COPY.confirmFullUrlLabel });
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: COPY.cancel })).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await address.evaluate((element) => element.scrollHeight)).toBeGreaterThan(1000);
+  expect(await address.textContent()).toMatch(/^https:\/\/books\.example\.org\/bookpage/u);
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(address).toBeFocused();
+  await page.keyboard.press("End");
+  await expect.poll(() => address.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(dialog.getByRole("button", { name: COPY.cancel })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test("copying the exact code is distinct from copying a redacted summary", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (value: string) => { document.body.dataset.write = value; } },
+    });
+    HTMLAnchorElement.prototype.click = function (): void {
+      document.body.dataset.intent = this.href;
+    };
+  });
+  await gotoControlled(page);
+  await scan(page, parking);
+  const summary = page.getByRole("button", { name: COPY.copyReportButton });
+  const copy = page.getByRole("button", { name: "Copy original text", exact: true });
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+  await expect(page.locator(".site-facts bdi")).toHaveText("north-lot.pages.dev");
+  await expect(copy).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("CANARY-17");
+  await summary.click();
+  const value = await page.locator("body").getAttribute("data-write");
+  expect(value).toContain("pay.north-lot.pages.dev");
+  expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
+  await page.getByText("Show original QR content", { exact: true }).click();
+  await expect(page.locator("#field-value-original")).toHaveText(exact);
+  await copy.click();
+  await expect(page.locator("body")).toHaveAttribute("data-write", exact);
+  await summary.click();
+  expect(await page.locator("body").getAttribute("data-write")).toBe(value);
+  await expect(page.locator("body")).not.toHaveAttribute("data-intent");
+  // Stop before the browser navigation layer. No destination request.
+  await page.getByRole("button", { name: "Open link" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-intent", exact);
+});
+
+test("a failed copy and a late response belong to the original review only", async ({ page }) => {
+  await page.addInitScript(() => {
+    let first = true;
+    Object.defineProperty(navigator, "clipboard", {
+      get() {
+        if (first) {
+          first = false;
+          throw new DOMException("Blocked", "NotAllowedError");
+        }
+        return { writeText: () => new Promise<void>((resolve) => {
+          window.addEventListener("finish-copy", () => resolve(), { once: true });
+        }) };
+      },
+    });
+  });
+  await gotoControlled(page);
+  await scan(page, parking);
+  const summary = page.getByRole("button", { name: COPY.copyReportButton });
+  await summary.click();
+  await expect(page.locator(".copy-status")).toHaveText(COPY.copyFailed);
+  await expect(page.locator('main [role="status"].visually-hidden')).toHaveText(COPY.copyFailed);
+  await summary.click();
+  await page.getByRole("button", { name: COPY.scanAnother }).click();
+  await scan(page, corpus("tenant"));
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-copy")));
+  await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
+  await expect(page.locator(".copy-status")).toHaveCount(0);
+  await expect(page.locator('main [role="status"].visually-hidden')).toBeEmpty();
+});
+
+test("numbered choices stay aligned across 1024px and retain the selected code", async ({ page }) => {
+  await gotoControlled(page);
+  for (const [width, index] of [[1023, 0], [1025, 1]] as const) {
+    await page.setViewportSize({ width, height: 768 });
+    await scan(page, corpus("multi-selection"));
+    const preview = page.locator(".selection-canvas");
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    const choices = page.locator("button.selection-option");
+    await expect(choices.nth(0)).toHaveAccessibleName(/^Code 1 Web link left example\.com$/i);
+    await expect(choices.nth(1)).toHaveAccessibleName(/^Code 2 Wi-Fi details right$/i);
+    const canvas = (await preview.boundingBox())!;
+    for (const number of [0, 1]) {
+      await expect(choices.nth(number)).toBeInViewport({ ratio: 1 });
+      const badge = page.locator(".selection-preview circle").nth(number);
+      const text = page.locator(".selection-preview text").nth(number);
+      await expect(text).toHaveText(String(number + 1));
+      const shape = (await badge.boundingBox())!;
+      const label = (await text.boundingBox())!;
+      const centerX = shape.x + shape.width / 2;
+      expect(Math.abs(centerX - label.x - label.width / 2)).toBeLessThan(2);
+      expect(shape.width).toBeGreaterThanOrEqual(28);
+      expect((centerX - canvas.x) / canvas.width).toBeCloseTo(number === 0 ? .21 : .75, 1);
+    }
+    await choices.nth(index).click();
+    if (index === 0) await expect(page.locator(".site-name")).toHaveText("example.com");
+    else await expect(page.locator("#field-value-password")).toHaveText("••••••••");
+    await page.getByRole("button", { name: COPY.scanAnother }).click();
+  }
+});
+
+test("codes with the same main domain can be distinguished by their full first sites", async ({ page }) => {
+  await gotoControlled(page);
+  await scan(page, pair);
+  await expect(page.getByRole("button", { name: /Code 1.*east\.example\.org/ })).toBeVisible();
+  await page.getByRole("button", { name: /Code 2.*west\.example\.org/ }).click();
+  await expect(page.locator(".site-name")).toHaveText("west.example.org");
+});

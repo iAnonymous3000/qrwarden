@@ -13,12 +13,12 @@ const SOURCE_SHA256: Readonly<Record<string, string>> = {
   "index.ts": "234450ba710c6ac8be379a7a6069da5dc6636c8967927e7b93b4a0da9aa9095c",
   "locale.ts": "25d5b29e629a58c0fe772b5ff97830fd68f0064b2fbeb79b0326ff170539055e",
   "evidence.ts": "1307803b3c27a93131567b6a0b2efca539d034c1438920979935927895ca9ce0",
-  "locales/en.ts": "6f9568367a7cb596c3b726f07d206674e825690a3ddc1a5f4fdabd900528140b",
-  "locales/es.ts": "459b196b39686aaca16cd9a43b9c74df308023b7f7ab8ea6e75730525847f161",
+  "locales/en.ts": "b31a62cd24bcbba8db2e15dbbc09cc8ce6c7edae047e6e76fb67554e41300a81",
+  "locales/es.ts": "efc289d1dbb6632643f6c377083efbc7f4be612da55327ee84b6163f21db1aec",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "6ca43285a764b2452c66b25da4d9852f3a25379da296e1fa8775c37b5042b766";
-const COPY_KEY_COUNT = 246;
+  "7be7f6bf6b5f5b183a8098c13c5e3fe7a4a303804ed5460fc96477af6c642b75";
+const COPY_KEY_COUNT = 252;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -35,15 +35,6 @@ function materialize(key: string, value: unknown): string {
   switch (key) {
     case "reviewBody":
       return (value as (count: number) => string)(7);
-    case "confirmBody":
-    case "credentialsExplanation":
-      return (value as (host: string) => string)("scan.example");
-    case "selectionOptionLabel":
-      return (value as (index: number, position: string, kind: string) => string)(
-        2,
-        "top left",
-        "Web link",
-      );
     case "copyField":
     case "showField":
     case "hideField":
@@ -118,6 +109,8 @@ describe("reviewed copy contract", () => {
     expect(Object.keys(ES_COPY.fieldLabels)).toEqual(
       Object.keys(EN_COPY.fieldLabels),
     );
+    expect(Object.keys(ES_COPY.reviewReasons)).toEqual(Object.keys(EN_COPY.reviewReasons));
+    expect(Object.keys(ES_COPY.inspectionNotes)).toEqual(Object.keys(EN_COPY.inspectionNotes));
     expect(Object.keys(ES_COPY.signalTitles)).toEqual(
       Object.keys(EN_COPY.signalTitles),
     );

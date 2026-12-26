@@ -47,7 +47,7 @@ test("leaving a review remasks secrets without losing the review", async ({ page
   await page.getByRole("button", { name: "Reveal password" }).click();
   await expect(password).not.toHaveText("••••••••");
   await page.getByRole("button", { name: COPY.navPrivacy }).click();
-  await page.getByRole("button", { name: COPY.backToReview }).click();
+  await page.getByRole("button", { name: COPY.backToReview }).first().click();
   await expect(password).toHaveText("••••••••");
   await expect(page.getByRole("button", { name: COPY.copyField("password") })).toHaveCount(0);
 });
