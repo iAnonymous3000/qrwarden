@@ -350,7 +350,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     kind: "path",
     collapsed: true,
     count: pathSegments,
-    // The renderer rebuilds the localized structural summary from the count.
+    // The renderer rebuilds the structural summary from the count.
     // This analyzer-owned fallback is deliberately incapable of carrying a
     // path segment if another report consumer is introduced later.
     reportPolicy: "safe",
@@ -390,7 +390,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
       // The fragment delimiter is present by construction here, so the
       // zero-name state is "Present (empty)" exactly as for the query twin.
       // The displayed value and the report replacement must agree: the report
-      // renderer only translates a count-0 name field when they match, and a
+      // renderer only accepts a count-0 name field when they match, and a
       // mismatch degrades the whole reviewed-URL summary to "(hidden)".
       const fragmentEmptyValue = "Present (empty)";
       addField(
@@ -417,7 +417,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
   addField("original", "Original QR content", original, {
     collapsed: true,
     // Only the origin is safe as an analyzer-owned fallback. The report
-    // renderer reconstructs the localized path/query/fragment structure from
+    // renderer reconstructs the path/query/fragment structure from
     // canonicalHref without copying any of their contents.
     reportPolicy: "safe",
     reportValue: parsed.origin,

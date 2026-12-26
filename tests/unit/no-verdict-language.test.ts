@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { analyzeDecodeResult, analyzeText } from "../../src/analyzer";
-import { EN_COPY } from "../../src/copy/locales/en";
-import { ES_COPY } from "../../src/copy/locales/es";
+import { COPY } from "../../src/copy";
 
-const EN_VERDICT_LABEL = /\b(?:safe|malicious|trusted)\b/iu;
-const ES_VERDICT_LABEL = /\b(?:segur[oa]s?|malicios[oa]s?|confiables?)\b/iu;
+const VERDICT_LABEL = /\b(?:safe|malicious|trusted)\b/iu;
 
 /**
  * The About page disclaims a safety verdict. The word "verified" cannot go in the denylists
@@ -13,10 +11,8 @@ const ES_VERDICT_LABEL = /\b(?:segur[oa]s?|malicios[oa]s?|confiables?)\b/iu;
  * update activates"), and negated about the parse. What the promise forbids is
  * applying it to the destination, so match that pairing in either order.
  */
-const EN_VERIFIED_DESTINATION =
+const VERIFIED_DESTINATION =
   /\b(?:destination|site|address|link|host)\b[^.]{0,40}\bverified\b|\bverified\b[^.]{0,20}\b(?:destination|site|address|link|host)\b/iu;
-const ES_VERIFIED_DESTINATION =
-  /\b(?:destino|sitio|dirección|enlace|host)\b[^.]{0,40}\bverificad[oa]s?\b|\bverificad[oa]s?\b[^.]{0,20}\b(?:destino|sitio|dirección|enlace|host)\b/iu;
 
 function authoredStrings(
   value: unknown,
@@ -69,38 +65,30 @@ function emittedSignals() {
 
 describe("signals-only product language", () => {
   it("keeps authored copy free of destination verdict labels", () => {
-    expect(EN_COPY.aboutLead).toBe(
+    expect(COPY.aboutLead).toBe(
       "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
     );
-    expect(ES_COPY.aboutLead).toBe(
-      "QRWarden lee códigos en este dispositivo y explica qué ocurriría al abrir un enlace. No puede decirte si un sitio es seguro.",
-    );
 
-    for (const [path, value] of authoredStrings(EN_COPY)) {
+    for (const [path, value] of authoredStrings(COPY)) {
       if (path === "aboutLead") continue;
-      expect(value, `English copy at ${path}`).not.toMatch(EN_VERDICT_LABEL);
-      expect(value, `English copy at ${path}`).not.toMatch(EN_VERIFIED_DESTINATION);
-    }
-    for (const [path, value] of authoredStrings(ES_COPY)) {
-      if (path === "aboutLead") continue;
-      expect(value, `Spanish copy at ${path}`).not.toMatch(ES_VERDICT_LABEL);
-      expect(value, `Spanish copy at ${path}`).not.toMatch(ES_VERIFIED_DESTINATION);
+      expect(value, `English copy at ${path}`).not.toMatch(VERDICT_LABEL);
+      expect(value, `English copy at ${path}`).not.toMatch(VERIFIED_DESTINATION);
     }
   });
 
   it("keeps every emitted analyzer signal observational rather than verdicting", () => {
     const signals = emittedSignals();
     expect(new Set(signals.map((signal) => signal.code))).toEqual(
-      new Set(Object.keys(EN_COPY.signalGlossary)),
+      new Set(Object.keys(COPY.signalGlossary)),
     );
     for (const signal of signals) {
-      expect(signal.title, `${signal.code} title`).not.toMatch(EN_VERDICT_LABEL);
-      expect(signal.detail, `${signal.code} detail`).not.toMatch(EN_VERDICT_LABEL);
+      expect(signal.title, `${signal.code} title`).not.toMatch(VERDICT_LABEL);
+      expect(signal.detail, `${signal.code} detail`).not.toMatch(VERDICT_LABEL);
       expect(signal.title, `${signal.code} title`).not.toMatch(
-        EN_VERIFIED_DESTINATION,
+        VERIFIED_DESTINATION,
       );
       expect(signal.detail, `${signal.code} detail`).not.toMatch(
-        EN_VERIFIED_DESTINATION,
+        VERIFIED_DESTINATION,
       );
     }
   });

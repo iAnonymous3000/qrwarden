@@ -1,26 +1,11 @@
 import { urlDelimiterPresence, type AnalysisReport, type DisplayField } from "../analyzer";
 import { COPY } from "../copy";
-import {
-  translateFieldLabel,
-  translateFieldValue,
-  translateSignalTitle,
-} from "../copy/evidence";
 
 export interface ReportTextInput {
   readonly report: AnalysisReport;
   readonly kindLabel: string;
   readonly statusHeading: string;
 }
-
-// The analyzer states its permanent limitations as these exact English
-// sentences. Known sentences render in the localized form; anything new
-// passes through in English until a translation exists.
-const LIMITATION_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "Analysis uses only the content contained in the QR code.":
-    COPY.limitationContentOnly,
-  "QRWarden does not visit the destination or check reputation, DNS, TLS, redirects, domain age, or page content.":
-    COPY.limitationNoVisit,
-});
 
 function fieldCount(field: DisplayField): number | null {
   return field.count !== undefined &&
@@ -47,7 +32,7 @@ function urlNamesReportValue(field: DisplayField): string {
     return COPY.reportHiddenValue;
   }
   return field.reportValue === field.value
-    ? translateFieldValue(field).text
+    ? field.value
     : COPY.reportHiddenValue;
 }
 
@@ -221,13 +206,7 @@ function reportFieldValue(report: AnalysisReport, field: DisplayField): string {
     const parts = safeOriginalUrlSummary(report, field);
     return parts === null ? COPY.reportHiddenValue : joinUrlSummary(parts);
   }
-  return translateFieldValue({
-    id: field.id,
-    label: field.label,
-    kind: field.kind,
-    value: field.reportValue ?? field.value,
-    ...(field.count === undefined ? {} : { count: field.count }),
-  }).text;
+  return field.reportValue ?? field.value;
 }
 
 /**
@@ -250,17 +229,16 @@ export function reportAsText(input: ReportTextInput): string {
     for (const signal of report.signals) {
       const level =
         signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext;
-      const title = translateSignalTitle(signal.title).text;
-      lines.push(`- [${level}] ${title}: ${signal.detail}`);
+      lines.push(`- [${level}] ${signal.title}: ${signal.detail}`);
     }
   }
 
   lines.push(`${COPY.contentsHeading}:`);
   for (const field of report.displayFields) {
     const value = reportFieldValue(report, field);
-    const displayedValue = translateFieldValue(field).text;
+    const displayedValue = field.value;
     const addressSummary = report.kind === "web-url" && field.id === "original";
-    const label = addressSummary ? COPY.reportAddressSummary : translateFieldLabel(field.label).text;
+    const label = addressSummary ? COPY.reportAddressSummary : field.label;
     lines.push(`- ${label}: ${value}`);
     if (addressSummary && report.signals.some((signal) => signal.code === "userinfo")) {
       lines.push(`  ${COPY.reportBeforeAtHidden}`);
@@ -287,9 +265,7 @@ export function reportAsText(input: ReportTextInput): string {
     }
   }
 
-  for (const limitation of report.limitations) {
-    lines.push(LIMITATION_COPY[limitation] ?? limitation);
-  }
+  lines.push(...report.limitations);
   lines.push(`${COPY.analyzerLabel}: ${report.analyzerVersion}`);
   return lines.join("\n");
 }

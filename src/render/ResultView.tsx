@@ -4,12 +4,6 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { canCopyField, type ClipboardStatus } from "../action/clipboard";
 import type { AnalysisReport, DisplayField } from "../analyzer";
 import { COPY } from "../copy";
-import {
-  ENGLISH_EVIDENCE_LANG,
-  translateFieldLabel,
-  translateFieldValue,
-  translateSignalTitle,
-} from "../copy/evidence";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
 import { kindLabel, reviewFor } from "./review";
 import { SIGNAL_GLOSSARY } from "./signalGlossary";
@@ -149,13 +143,11 @@ interface ReviewControls {
 
 function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
   ReviewControls & { field: DisplayField }) {
-  const label = translateFieldLabel(field.label);
-  const sentence = fieldLabelForSentence(label.text);
-  const { masked } = presentFieldValue(field, revealed.has(field.id), locked);
+  const sentence = fieldLabelForSentence(field.label);
+  const { masked, value } = presentFieldValue(field, revealed.has(field.id), locked);
   const expanded = !masked && !locked;
-  const value = masked ? null : translateFieldValue(field);
   const valueId = `field-value-${field.id}`;
-  const empty = value?.text === "";
+  const empty = value === "";
   const disclosure = field.collapsed && !field.sensitive;
   const complete = canCopyField(field);
   const literal = (field.id === "original" || field.id === "text") && !field.escapedForDisplay;
@@ -169,8 +161,8 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
     </button>
   ) : null;
   const displayed = (
-    <bdi id={valueId} dir="auto" class="field-value" lang={value?.lang}>
-      {masked ? "••••••••" : empty ? COPY.emptyField : value?.text}
+    <bdi id={valueId} dir="auto" class="field-value">
+      {empty ? COPY.emptyField : value}
     </bdi>
   );
   const notices = !masked && (
@@ -188,7 +180,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
   return (
     <div class="field-row">
       <div class={disclosure && !locked ? "field-heading visually-hidden" : "field-heading"}>
-        <span lang={label.lang}>{label.text}</span>
+        <span>{field.label}</span>
         {field.sensitive && <span class="sensitive-chip">{COPY.sensitiveChip}</span>}
       </div>
       {disclosure ? (
@@ -261,7 +253,6 @@ export function ResultView(props: ResultProps) {
       </h2>
       <ul class="signal-list">
         {orderedSignals.map((signal) => {
-          const title = translateSignalTitle(signal.title);
           const showHosts = !locked && revealed.has("embedded-hosts");
           return (
             <li class={`signal-${signal.level}`} key={signal.code}>
@@ -272,11 +263,11 @@ export function ResultView(props: ResultProps) {
                       <small class="signal-level">
                         {signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext}
                       </small>
-                      <strong lang={title.lang}>{title.text}</strong>
+                      <strong>{signal.title}</strong>
                     </span>
                   </summary>
                   <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
-                  <p lang={ENGLISH_EVIDENCE_LANG}>{signal.detail}</p>
+                  <p>{signal.detail}</p>
                 </details>
                 {signal.privateHosts && (
                   <>
@@ -333,7 +324,7 @@ export function ResultView(props: ResultProps) {
                   {site.unicode && <span>{COPY.unicodeSpelling} <bdi>{site.unicode}</bdi></span>}
                   {site.parent && <span>{COPY.domainToCheck} <bdi dir="ltr">{site.parent}</bdi></span>}
                   {address && <span dir="ltr">{address.protocol.slice(0, -1).toUpperCase()}
-                    {address.port && ` · ${COPY.fieldLabels.Port} ${address.port}`}</span>}
+                    {address.port && ` · ${COPY.portLabel} ${address.port}`}</span>}
                 </div>
               </div>
             )}

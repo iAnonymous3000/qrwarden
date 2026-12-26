@@ -2,7 +2,6 @@ import type { RefObject } from "preact";
 
 import { ANALYZER_DATA_STATUS, ANALYZER_VERSION } from "../analyzer";
 import { COPY } from "../copy";
-import { APP_LOCALE } from "../copy/locale";
 import { detectInstallGuidance } from "./installGuidance";
 import type { Theme } from "./theme";
 
@@ -85,9 +84,6 @@ export function AboutView({
           {COPY.glossaryLink}
         </button>
       </p>
-      {APP_LOCALE === "en" ? null : (
-        <p class="microcopy">{COPY.aboutEnglishEvidenceNote}</p>
-      )}
       <section class="install-card">
         <h2>{guidance.heading}</h2>
         <p>{guidance.body}</p>

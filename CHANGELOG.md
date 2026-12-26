@@ -29,7 +29,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Web Share Target intake for installed instances: a shared image is handed to the redirected document as an in-memory message, is never written to storage, and re-enters the standard bounded image pipeline.
 - Paste-from-clipboard image intake on the home view, haptic acknowledgment on camera detections, and a user-initiated plain-text report copy that always excludes sensitive values.
 - An offline signal glossary view plus per-signal "What this means" explainers, exhaustively typed against the analyzer signal codes.
-- Locale-negotiated Spanish interface copy behind a typed dictionary contract, with hash-pinned copy sources for both languages and a Spanish end-to-end browser flow.
+- English interface copy and parameterized messages are covered by a source and rendered text contract.
 - Brave-on-iOS camera guidance driven by the injected `navigator.brave` marker, and a browser regression suite for Brave-style instrumentation, missing service workers, and denied registrations.
 - A static no-JavaScript explanation on the application page, a documented browser-support statement, an RFC 9116 `security.txt` served from the closed artifact set, and contributor onboarding docs (contributing guide, code of conduct, support routes, issue contact links).
 - Type-aware TypeScript linting across application, worker, and test sources through the pinned typescript-eslint toolchain, alongside the existing compiler and source-ban gates.

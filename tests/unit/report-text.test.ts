@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { analyzeDecodeResult, analyzeText } from "../../src/analyzer";
 import { ANALYZER_LIMITS, ReportFields } from "../../src/analyzer/limits";
@@ -493,83 +493,5 @@ describe("report text rendering", () => {
     });
     expect(text).toContain(`- Text: ${COPY.reportHiddenValue}`);
     expect(text).not.toContain(COPY.reportTruncatedNote);
-  });
-
-  it("localizes scaffolding, labels, titles, and limitations in Spanish", async () => {
-    vi.resetModules();
-    vi.stubGlobal("navigator", { languages: ["es-ES"], language: "es-ES" });
-    const { analyzeText: analyzeEs } = await import("../../src/analyzer");
-    const { ES_COPY } = await import("../../src/copy/locales/es");
-    const { reportAsText: reportAsTextEs } = await import(
-      "../../src/render/reportText"
-    );
-
-    const report = analyzeEs("http://127.0.0.1/login");
-    const text = reportAsTextEs({
-      report,
-      kindLabel: ES_COPY.kindLabels["web-url"],
-      statusHeading: ES_COPY.reviewHeading,
-    });
-
-    expect(text.startsWith(ES_COPY.reportTitle)).toBe(true);
-    expect(text).toContain("Tipo: Enlace web");
-    expect(text).toContain(`Estado: ${ES_COPY.reviewHeading}`);
-    expect(text).toContain("Señales:");
-    // Titles translate; parametric detail sentences stay English for now.
-    expect(text).toContain(
-      `[${ES_COPY.signalNeedsReview}] HTTP sin cifrar: The address uses HTTP rather than HTTPS.`,
-    );
-    expect(text).toContain("Contenido decodificado:");
-    expect(text).toContain("- Host de destino: 127.0.0.1");
-    expect(text).toContain(ES_COPY.limitationContentOnly);
-    expect(text).toContain(ES_COPY.limitationNoVisit);
-    expect(text).not.toContain("Analysis uses only the content");
-    expect(text).toContain(`Analizador: ${report.analyzerVersion}`);
-  });
-
-  it("localizes synthesized field values in the Spanish copied report", async () => {
-    vi.resetModules();
-    vi.stubGlobal("navigator", { languages: ["es-ES"], language: "es-ES" });
-    const { analyzeText: analyzeEs } = await import("../../src/analyzer");
-    const { ES_COPY } = await import("../../src/copy/locales/es");
-    const { reportAsText: reportAsTextEs } = await import(
-      "../../src/render/reportText"
-    );
-
-    const report = analyzeEs("http://127.0.0.1:8080/panel?token=abc#frag");
-    const text = reportAsTextEs({
-      report,
-      kindLabel: ES_COPY.kindLabels["web-url"],
-      statusHeading: ES_COPY.reviewHeading,
-    });
-
-    // Synthesized values localize exactly as on screen.
-    expect(text).toContain("- Puerto: 8080 (explícito)");
-    expect(text).toContain(`- Ruta: /${ES_COPY.reportPathSegmentsHidden(1)}`);
-    expect(text).toContain(
-      `- Nombres de la consulta: ${ES_COPY.reportUrlEntriesHidden(1)}`,
-    );
-    expect(text).toContain("- Fragmento: Presente");
-    expect(text).toContain(
-      `- ${ES_COPY.reportAddressSummary}: http://127.0.0.1:8080/${ES_COPY.reportPathSegmentsHidden(1)}?${ES_COPY.reportQueryHidden}#${ES_COPY.reportFragmentHidden}`,
-    );
-    expect(text).not.toContain("segment hidden");
-    expect(text).not.toContain("query hidden");
-    expect(text).not.toContain("fragment hidden");
-    expect(text).not.toContain("token");
-    // IANA registry names stay English per the language-of-parts policy.
-    expect(text).toContain("- Categoría del destino: Loopback");
-    // Verbatim evidence passes through unchanged.
-    expect(text).toContain("- Host de destino: 127.0.0.1");
-
-    const emptyQueryReport = analyzeEs("https://example.com/");
-    const emptyQueryText = reportAsTextEs({
-      report: emptyQueryReport,
-      kindLabel: ES_COPY.kindLabels["web-url"],
-      statusHeading: ES_COPY.noReviewHeading,
-    });
-    expect(emptyQueryText).toContain(
-      `- Nombres de la consulta: ${ES_COPY.fieldValues.None}`,
-    );
   });
 });

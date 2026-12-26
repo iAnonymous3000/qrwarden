@@ -45,7 +45,7 @@ export type ReportFieldPolicy = "hidden" | "safe";
  * `value`; falling back to the display value can re-export attacker-controlled
  * detail the analyzer deliberately replaced. Neither property changes the
  * on-screen display. Field copies use only complete, displayed text (including
- * visible escapes and localized descriptors), never the raw `actionValue`.
+ * visible escapes and descriptors), never the raw `actionValue`.
  */
 export interface DisplayField {
   readonly id: string;

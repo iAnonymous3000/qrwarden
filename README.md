@@ -27,7 +27,6 @@ Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an
 - **Inspect the address.** Check the domain, full host and signals such as shortened links, unusual Unicode or control characters. Embedded hosts stay masked until you ask to see them. QRWarden explains what it sees and cannot establish whether a site is safe.
 - **Choose what to copy.** Copy a complete field as displayed, including visible escapes. The redacted summary can include the domain, origin and structural counts. It omits embedded hosts, secrets, paths, and query or fragment names and values.
 - **Work offline.** Wait for **Ready offline** before disconnecting. If the browser removes a required file, reload while online and scan again. QRWarden never fetches a missing decoder during a scan.
-- **Use English or Spanish.** The interface follows your browser language. Some technical evidence remains in English.
 
 <details>
 <summary>Image limits and text encoding</summary>

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -18,9 +18,9 @@ import { gotoControlled } from "./support";
  * every navigation on net::ERR_FAILED until the last tab closed.
  *
  * Build A is whatever the Playwright web server built; build B is produced
- * here from a one-character change to Spanish copy, which moves the hashed
- * bundle without moving any string this suite asserts. Deploys are staged by
- * swapping the bytes under dist/, which scripts/serve-dist.mjs reads per
+ * in an isolated source copy with a harmless document marker. Its entry
+ * bundle changes while all user-facing text stays the same. Deploys swap
+ * the bytes under dist/, which scripts/serve-dist.mjs reads per
  * request. It parses _headers only at startup, and both builds emit identical
  * header rules, so a swap changes served bodies and nothing else.
  */
@@ -29,11 +29,6 @@ const runCommand = promisify(execFile);
 
 const repositoryRoot = new URL("../../", import.meta.url).pathname;
 const distDirectory = path.join(repositoryRoot, "dist");
-const spanishCopySource = path.join(
-  repositoryRoot,
-  "src/copy/locales/es.ts",
-);
-
 let workspace = "";
 let buildA = "";
 let buildB = "";
@@ -172,18 +167,20 @@ test.beforeAll(async () => {
   buildB = path.join(workspace, "b");
   await cp(distDirectory, buildA, { recursive: true });
 
-  const original = await readFile(spanishCopySource, "utf8");
-  const modified = original.replace(/\n {2}tagline: "/u, '\n  tagline: " ');
-  if (modified === original) {
-    throw new TypeError("Sibling build needs a content change to Spanish copy");
+  // Never rewrite a developer's working sources, even on interruption.
+  const fixture = path.join(workspace, "source");
+  await mkdir(fixture);
+  for (const name of await readdir(repositoryRoot)) {
+    if (["src", "public", "decoder-worker", "release", "scripts", "index.html", "package.json",
+      "vite.config.ts", "vitest.config.ts", "playwright.config.ts"].includes(name) ||
+      /^tsconfig.*\.json$/u.test(name)) {
+      await cp(path.join(repositoryRoot, name), path.join(fixture, name), { recursive: true });
+    }
   }
-  try {
-    await writeFile(spanishCopySource, modified, "utf8");
-    await runCommand("npm", ["run", "build"], { cwd: repositoryRoot });
-    await cp(distDirectory, buildB, { recursive: true });
-  } finally {
-    await writeFile(spanishCopySource, original, "utf8");
-  }
+  await symlink(path.join(repositoryRoot, "node_modules"), path.join(fixture, "node_modules"), "junction");
+  await appendFile(path.join(fixture, "src/main.tsx"), '\ndocument.documentElement.dataset.fixture = "b";\n');
+  await runCommand("npm", ["run", "build"], { cwd: fixture });
+  await cp(path.join(fixture, "dist"), buildB, { recursive: true });
 
   scriptA = await moduleScript(buildA);
   scriptB = await moduleScript(buildB);

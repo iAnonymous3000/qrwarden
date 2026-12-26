@@ -271,9 +271,6 @@ footer p { margin: 0; }
   .source-icon { height: 42px; width: 42px; }
   .source-card > strong + span { font-size: .84rem; }
 }
-@media (max-width: 19.9rem), (max-width: 22rem) and (orientation: portrait) {
-  html[lang="es"] .brand-button strong { display: none; }
-}
 @media (max-width: 19.9rem) { .brand-button strong { display: none; } }
 @media (max-height: 43rem) {
   .view-home .main-content { padding-block: 1rem; }

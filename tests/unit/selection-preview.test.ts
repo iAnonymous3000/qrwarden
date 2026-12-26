@@ -7,8 +7,7 @@ import {
   type SelectionPosition,
 } from "../../src/app/selectionPreview";
 import { WorkState } from "../../src/app/workState";
-import { EN_COPY } from "../../src/copy/locales/en";
-import { ES_COPY } from "../../src/copy/locales/es";
+import { COPY } from "../../src/copy";
 import type { Quadrilateral } from "../../src/decoder/types";
 
 function square(x: number, y: number): Quadrilateral {
@@ -148,7 +147,7 @@ describe("selection position labels", () => {
     expect(selectionPositionLabel(square(85, 85), 100, 100)).toBe("bottom right");
   });
 
-  it("localizes every reachable position token in both copy tables", () => {
+  it("includes a readable name for every reachable position token", () => {
     const tokens = new Set<SelectionPosition>();
     for (const x of [5, 45, 85]) {
       for (const y of [5, 45, 85]) {
@@ -157,14 +156,9 @@ describe("selection position labels", () => {
     }
     // Nine cells, nine distinct tokens: the union is fully reachable.
     expect(tokens.size).toBe(9);
-    expect([...tokens].sort()).toEqual(Object.keys(EN_COPY.positionLabels).sort());
-    expect(Object.keys(ES_COPY.positionLabels)).toEqual(
-      Object.keys(EN_COPY.positionLabels),
-    );
+    expect([...tokens].sort()).toEqual(Object.keys(COPY.positionLabels).sort());
     for (const token of tokens) {
-      // The Spanish table must actually translate; identity entries would
-      // reintroduce English announcements under Spanish pronunciation.
-      expect(ES_COPY.positionLabels[token]).not.toBe(EN_COPY.positionLabels[token]);
+      expect(COPY.positionLabels[token]).toBe(token);
     }
   });
 });

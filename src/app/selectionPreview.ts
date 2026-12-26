@@ -102,10 +102,7 @@ export function orderDetections<T extends Positioned>(entries: readonly T[]): re
   ));
 }
 
-/**
- * The closed set of relative positions; the copy dictionaries localize each
- * token, so widening this union without a table entry fails the build.
- */
+/** Every token requires a readable label in the picker. */
 export type SelectionPosition =
   | "center"
   | "left"

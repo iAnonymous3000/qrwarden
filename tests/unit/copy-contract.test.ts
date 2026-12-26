@@ -5,20 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import * as copyModule from "../../src/copy";
 import { COPY } from "../../src/copy";
-import { resolveAppLocale } from "../../src/copy/locale";
-import { EN_COPY } from "../../src/copy/locales/en";
-import { ES_COPY } from "../../src/copy/locales/es";
 
 const SOURCE_SHA256: Readonly<Record<string, string>> = {
-  "index.ts": "234450ba710c6ac8be379a7a6069da5dc6636c8967927e7b93b4a0da9aa9095c",
-  "locale.ts": "25d5b29e629a58c0fe772b5ff97830fd68f0064b2fbeb79b0326ff170539055e",
-  "evidence.ts": "1307803b3c27a93131567b6a0b2efca539d034c1438920979935927895ca9ce0",
-  "locales/en.ts": "b31a62cd24bcbba8db2e15dbbc09cc8ce6c7edae047e6e76fb67554e41300a81",
-  "locales/es.ts": "efc289d1dbb6632643f6c377083efbc7f4be612da55327ee84b6163f21db1aec",
+  "index.ts": "896819085b181ae9ab4ed78e253e9eab88bf755d79c61ebcb1337a98c5dc64aa",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "7be7f6bf6b5f5b183a8098c13c5e3fe7a4a303804ed5460fc96477af6c642b75";
-const COPY_KEY_COUNT = 252;
+  "cae9d818e0e96b9f62d21f795bc44f61bd81e5cd8ccbd96b5860fe95edcf9196";
+const COPY_KEY_COUNT = 244;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -39,9 +32,6 @@ function materialize(key: string, value: unknown): string {
     case "showField":
     case "hideField":
       return (value as (label: string) => string)("path");
-    case "portValueEffective":
-    case "portValueExplicit":
-      return (value as (port: string) => string)("8080");
     case "reportPathSegmentsHidden":
     case "reportUrlEntriesHidden":
       return [
@@ -79,47 +69,10 @@ function renderedSnapshot(
 
 describe("reviewed copy contract", () => {
   it("pluralizes review details for plain-language results", () => {
-    expect(EN_COPY.partialField(1)).toContain("1 character omitted");
-    expect(EN_COPY.partialField(132)).toContain("132 characters omitted");
-    expect(ES_COPY.partialField(1)).toContain("Se omitió 1 carácter");
-    expect(ES_COPY.partialField(132)).toContain("Se omitieron 132 caracteres");
-    expect(EN_COPY.reviewBody(1)).toContain("1 detail to review");
-    expect(EN_COPY.reviewBody(2)).toContain("2 details to review");
-    expect(ES_COPY.reviewBody(1)).toContain("1 detalle");
-    expect(ES_COPY.reviewBody(2)).toContain("2 detalles");
-    expect(ES_COPY.omittedFromDisplay(1)).toContain("1 omitido de la vista");
-    expect(ES_COPY.omittedFromDisplay(2)).toContain("2 omitidos de la vista");
-    expect(ES_COPY.omittedFromDisplay(1, 12)).toContain("1 omitido de la vista");
-  });
-
-  it("resolves supported locales and defaults to English", () => {
-    expect(resolveAppLocale(["es-MX", "en-US"])).toBe("es");
-    expect(resolveAppLocale(["fr-FR", "es"])).toBe("es");
-    expect(resolveAppLocale(["fr-FR", "de"])).toBe("en");
-    expect(resolveAppLocale([])).toBe("en");
-    expect(resolveAppLocale([undefined])).toBe("en");
-  });
-
-  it("keeps every locale key-identical to English", () => {
-    expect(Object.keys(ES_COPY)).toEqual(Object.keys(EN_COPY));
-    expect(Object.keys(ES_COPY.signalGlossary)).toEqual(
-      Object.keys(EN_COPY.signalGlossary),
-    );
-    expect(Object.keys(ES_COPY.kindLabels)).toEqual(Object.keys(EN_COPY.kindLabels));
-    expect(Object.keys(ES_COPY.fieldLabels)).toEqual(
-      Object.keys(EN_COPY.fieldLabels),
-    );
-    expect(Object.keys(ES_COPY.reviewReasons)).toEqual(Object.keys(EN_COPY.reviewReasons));
-    expect(Object.keys(ES_COPY.inspectionNotes)).toEqual(Object.keys(EN_COPY.inspectionNotes));
-    expect(Object.keys(ES_COPY.signalTitles)).toEqual(
-      Object.keys(EN_COPY.signalTitles),
-    );
-    expect(Object.keys(ES_COPY.fieldValues)).toEqual(
-      Object.keys(EN_COPY.fieldValues),
-    );
-    expect(Object.keys(ES_COPY.positionLabels)).toEqual(
-      Object.keys(EN_COPY.positionLabels),
-    );
+    expect(COPY.partialField(1)).toContain("1 character omitted");
+    expect(COPY.partialField(132)).toContain("132 characters omitted");
+    expect(COPY.reviewBody(1)).toContain("1 detail to review");
+    expect(COPY.reviewBody(2)).toContain("2 details to review");
   });
 
   it("snapshots every source byte, runtime export, key, and rendered string", async () => {
@@ -132,13 +85,8 @@ describe("reviewed copy contract", () => {
 
     expect(Object.keys(copyModule)).toEqual(["COPY"]);
     expect(Object.isFrozen(COPY)).toBe(true);
-    expect(COPY).toBe(EN_COPY);
-
-    const snapshot = [
-      ...renderedSnapshot(EN_COPY),
-      ...renderedSnapshot(ES_COPY),
-    ];
-    expect(snapshot).toHaveLength(COPY_KEY_COUNT * 2);
+    const snapshot = renderedSnapshot(COPY);
+    expect(snapshot).toHaveLength(COPY_KEY_COUNT);
     expect(
       snapshot.every(([key, value]) => key.length > 0 && value.length > 0),
     ).toBe(true);

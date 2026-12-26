@@ -67,7 +67,7 @@ npm run test:browser
 | Path | Purpose |
 |---|---|
 | `src/analyzer/` | Offline URL/payload analysis: IDNA, Unicode security, public-suffix, IP, and link-shortener evidence |
-| `src/copy/` | All user-facing strings — English and Spanish dictionaries plus locale resolution (hash-pinned, see below) |
+| `src/copy/` | English interface text and signal explanations (hash-pinned, see below) |
 | `src/render/` | Preact UI: inert result rendering, glossary, report text, theme |
 | `src/sw/` | Service worker, activation commit, and page client for verified offline use |
 | `src/action/`, `src/camera/`, `src/decoder/`, `src/image/` | Confirmed actions, camera control, decoder-worker client, and bounded image intake |
@@ -79,24 +79,15 @@ npm run test:browser
 
 App copy is deliberately hash-pinned by `tests/unit/copy-contract.test.ts` so that no string reaches users without review. A copy change is never a one-file edit:
 
-1. Update `src/copy/locales/en.ts` **and** `src/copy/locales/es.ts` together. Every locale must stay key-identical to English; the type `CopyDictionary` (exported from `en.ts`) makes a missing or re-typed key fail `typecheck`.
+1. Update `src/copy/index.ts` and review the wording in the app. All interface text is in US English. Preserve the original language and spelling of decoded values.
 2. If you add a function-valued key (parameterized copy), add an explicit `case` for it in the `materialize()` switch in `tests/unit/copy-contract.test.ts` with representative snapshot inputs. Unknown function keys throw on purpose.
 3. Run `npm run test -- copy-contract`. It will fail with the actual values for the pinned constants. Review the failure output to confirm the rendered-string diff is exactly the change you intended, then update:
-   - `SOURCE_SHA256` — per-file SHA-256 of `index.ts`, `locale.ts`, `locales/en.ts`, `locales/es.ts`
-   - `COPY_KEY_COUNT` — the number of top-level keys per locale
+   - `SOURCE_SHA256` — SHA-256 of `src/copy/index.ts`
+   - `COPY_KEY_COUNT` — the number of top-level keys
    - `RUNTIME_CONTRACT_SHA256` — the hash of the fully rendered snapshot
 4. Re-run `npm run test -- copy-contract` and confirm it passes.
 
 Re-pinning hashes without reviewing the rendered diff defeats the contract and will be rejected in review.
-
-## Adding a translation
-
-1. Create `src/copy/locales/<locale>.ts` exporting a frozen dictionary typed as `CopyDictionary` (imported from `./en`). The type checker enforces identical keys, function arities, and nested shapes.
-2. Add the locale to the `AppLocale` union and `SUPPORTED_LOCALES` in `src/copy/locale.ts`, and wire selection in `src/copy/index.ts`.
-3. Extend `tests/unit/copy-contract.test.ts`: add the new file to `SOURCE_SHA256`, include the locale in the key-parity and rendered-snapshot assertions, and re-pin per the procedure above. Add locale cases to the `resolveAppLocale` test.
-4. Update the language statements in `README.md` and `PRIVACY.md`, which currently name English and Spanish.
-
-Analyzer evidence strings inside reports intentionally remain English for now; a translation PR should follow that boundary unless it also proposes (and justifies) changing it.
 
 ## Security-sensitive expectations
 

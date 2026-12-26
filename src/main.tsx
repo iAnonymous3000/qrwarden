@@ -4,7 +4,6 @@ import {
   createQrwardenModuleWorker,
   initializeTrustedWorkerScripts,
 } from "./app/trustedScripts";
-import { APP_LOCALE } from "./copy/locale";
 import { DecoderWorkerClient } from "./decoder";
 import { App, type AppStatusDetail, type RuntimeBridge } from "./render/App";
 import "./render/styles.css";
@@ -32,7 +31,6 @@ if (root === null) {
   throw new TypeError("Missing application root");
 }
 const themeController = createBrowserThemeController();
-document.documentElement.lang = APP_LOCALE;
 
 const trustedScripts = initializeTrustedWorkerScripts();
 const workerFactory = (): Worker =>

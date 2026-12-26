@@ -5,7 +5,6 @@ import {
 } from "../app/reportState";
 import { hasTrustedUserActivation } from "./userActivation";
 import type { DisplayField } from "../analyzer/types";
-import { translateFieldValue } from "../copy/evidence";
 
 export type ClipboardStatus = "copied" | "failed";
 
@@ -61,7 +60,7 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
     this.#copyValue(event, candidate, (live) =>
       live.displayFields.includes(reviewedField) &&
       canCopyField(reviewedField) && typeof reviewedField.value === "string"
-        ? translateFieldValue(reviewedField).text
+        ? reviewedField.value
         : null,
     );
   }
