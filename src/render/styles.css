@@ -218,6 +218,11 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
   .intake-hint { display: none; }
   .image-types { margin-top: .8rem; }
 }
+.sources.drag-active { border-color: var(--accent-text); }
+.drag-active .source-image {
+  outline: 3px solid var(--accent-text); outline-offset: 3px;
+  background: var(--accent-surface);
+}
 footer { gap: .4rem; padding-block: 1.1rem calc(1.1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--edge); color: var(--muted); font-size: .78rem; }
 footer p { margin: 0; }
 

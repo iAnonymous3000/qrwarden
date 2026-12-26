@@ -51,3 +51,88 @@ test("leaving a review remasks secrets without losing the review", async ({ page
   await expect(password).toHaveText("••••••••");
   await expect(page.getByRole("button", { name: COPY.copyField("password") })).toHaveCount(0);
 });
+
+test("an outstanding file picker wins over paste, then cancel releases home", async ({ page }) => {
+  await gotoControlled(page);
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").click(),
+  ]);
+  const paste = () => page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(["x"], "file.txt", { type: "text/plain" }));
+    const event = new Event("paste", { cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: clipboardData });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(await paste()).toBe(false);
+  // Playwright does not send the native HTML cancel event when a captured
+  // chooser is abandoned. Deliver it explicitly on the same input.
+  await chooser.element().dispatchEvent("cancel");
+  expect(await paste()).toBe(true);
+  await expect(page.getByRole("heading", { name: "Unsupported image type." })).toBeVisible();
+  const [retry] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Choose an image" }).click(),
+  ]);
+  await retry.setFiles(multi);
+  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const [again] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").click(),
+  ]);
+  await again.setFiles(multi);
+  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+});
+
+test("a tardy file change cannot claim a later visit to the scanner", async ({ page }) => {
+  await gotoControlled(page);
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").click(),
+  ]);
+  await page.getByRole("button", { name: "Privacy" }).click();
+  await page.getByRole("button", { name: "Back to scanner" }).first().click();
+  await expect(page.locator(".view-home")).toBeVisible();
+  const connected = await chooser.element().evaluate((input) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["stale"], "ignored.txt", { type: "text/plain" }));
+    if (!(input instanceof HTMLInputElement)) throw new Error("Expected file input");
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return input.isConnected;
+  });
+  expect(connected).toBe(false);
+  await expect(page.locator(".view-home")).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles(multi);
+  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+});
+
+test("only files highlight the scanner and dropping never navigates", async ({ page }) => {
+  await gotoControlled(page);
+  const drag = (kind: "text" | "file" | "drop" | "leave") => page.evaluate((operation) => {
+    const transfer = new DataTransfer();
+    if (operation === "text") transfer.setData("text/plain", "plain text");
+    else transfer.items.add(new File(["data"], "photo.txt", { type: "text/plain" }));
+    const type = operation === "drop" ? "drop" : operation === "leave" ? "dragleave" : "dragover";
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperties(event, { dataTransfer: { value: transfer }, relatedTarget: { value: null } });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, kind);
+  const target = page.locator(".sources.drag-active");
+  expect(await drag("text")).toBe(true);
+  await expect(target).toHaveCount(0);
+  expect(await drag("file")).toBe(true);
+  await expect(target).toBeVisible();
+  await drag("leave");
+  await expect(target).toHaveCount(0);
+  await drag("file");
+  expect(await drag("drop")).toBe(true);
+  await expect(page.getByRole("heading", { name: "Unsupported image type." })).toBeVisible();
+  await page.getByRole("button", { name: "Try another code" }).click();
+  await expect(page.locator(".sources")).toBeVisible();
+  await expect(target).toHaveCount(0);
+});

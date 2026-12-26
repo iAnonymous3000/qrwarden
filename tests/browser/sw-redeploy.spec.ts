@@ -360,12 +360,12 @@ test("a second tab can defer a real update without losing the code picker", asyn
   });
   const scriptNext = await moduleScript(distDirectory);
   expect(scriptNext).not.toBe(scriptA);
-  await page.locator('input[type="file"]').setInputFiles(
-    new URL("../corpus/multi-selection.png", import.meta.url).pathname,
-  );
-  const choice = page.getByRole("button", { name: /code 2.*wi-fi/i });
-  await expect(choice).toBeEnabled();
-
+  // A system picker has claimed the next scan even though no file has
+  // arrived yet. A sibling must not reload it out from under the user.
+  const [picker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").click(),
+  ]);
   await installSibling(page);
   const tab = await context.newPage();
   await tab.goto("/");
@@ -378,6 +378,15 @@ test("a second tab can defer a real update without losing the code picker", asyn
       }
     });
   });
+  await install.click();
+  await expect(page.locator("html")).toHaveAttribute("data-deferred", "yes", { timeout: 20_000 });
+  await expect(install).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('script[type="module"]')).toHaveAttribute("src", scriptA);
+  await picker.setFiles(new URL("../corpus/multi-selection.png", import.meta.url).pathname);
+  const choice = page.getByRole("button", { name: /code 2.*wi-fi/i });
+  await expect(choice).toBeEnabled();
+
+  await page.evaluate(() => delete document.documentElement.dataset.deferred);
   await install.click();
   await expect(page.locator("html")).toHaveAttribute("data-deferred", "yes", { timeout: 20_000 });
   await expect(choice).toBeEnabled();

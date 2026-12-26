@@ -46,6 +46,7 @@ import type { OfflineState, ServiceWorkerClient } from "../sw/client";
 import { AboutView } from "./AboutView";
 import { detectBraveIos } from "./braveGuidance";
 import { ResultView, COPY_REPORT_TARGET, copyFeedbackText, type CopyFeedback } from "./ResultView";
+import { ImagePicker, type PickerHandlers } from "./ImagePicker";
 import { ProblemView } from "./ProblemView";
 import { reportAsText } from "./reportText";
 import { SIGNAL_GLOSSARY, SIGNAL_GLOSSARY_CODES } from "./signalGlossary";
@@ -213,6 +214,10 @@ export function App(props: AppProps) {
     props.themeController.followsSystem,
   );
   const [braveIos, setBraveIos] = useState(false);
+  // The native picker can outlive a foreground check or its originating
+  // view. A synchronous lease also keeps sibling updates and paste out.
+  const pickerRef = useRef<HTMLInputElement | null>(null);
+  const [dragging, setDragging] = useState(false);
   const pendingShareRef = useRef<readonly ShareIntakeEntry[]>([]);
   const [shareRevision, setShareRevision] = useState(0);
   useEffect(
@@ -279,6 +284,10 @@ export function App(props: AppProps) {
 
   const transitionView = (next: View): void => {
     const previous = viewRef.current;
+    if (previous !== next) {
+      pickerRef.current = null;
+      setDragging(false);
+    }
     if (previous.kind === "selection" && previous !== next) {
       previous.preview.dispose();
     }
@@ -425,6 +434,27 @@ export function App(props: AppProps) {
     else queueIntake({ kind: "rejected", reason: "multiple-files" });
   };
 
+  const picker: PickerHandlers = {
+    begin(input) {
+      if (lockedRef.current || viewRef.current !== view || !input.isConnected) return false;
+      pickerRef.current = input;
+      setDragging(false);
+      return true;
+    },
+    finish(input, files) {
+      // A native change can arrive without a preceding click (e.g. a
+      // browser-supplied selection). An old or detached input never wins.
+      if (!input.isConnected || viewRef.current !== view ||
+          (pickerRef.current !== null && pickerRef.current !== input)) return;
+      pickerRef.current = null;
+      if (files.length === 0) {
+        setShareRevision((current) => current + 1);
+        return;
+      }
+      receivePickerFiles(files);
+    },
+  };
+
   /** Cancels asynchronous capabilities without deciding whether a reviewed
    * report or buffered share must be discarded. Some browser APIs can still
    * resolve after cancellation, so their callbacks are lock-guarded below.
@@ -461,7 +491,7 @@ export function App(props: AppProps) {
         viewKind: viewRef.current.kind,
         hasActiveReport: reports.active !== null,
         hasOpenConfirmation: navigation.confirmation !== null,
-        imageBusy: imageController.busy,
+        imageBusy: pickerRef.current !== null || imageController.busy,
         cameraAttached: cameraRef.current !== null,
         cameraTaskBusy: cameraTaskCount.current > 0,
         clipboardBusy: clipboard.busy,
@@ -530,10 +560,10 @@ export function App(props: AppProps) {
     // share queue and picker. Never let a drop navigate away from a review.
     const canReceive = (): boolean =>
       !lockedRef.current && viewRef.current.kind === "home" &&
-      document.visibilityState === "visible";
+      pickerRef.current === null && document.visibilityState === "visible";
     const removeDropGuard = installDropNavigationGuard((files) => {
       if (canReceive()) chooseImages(files);
-    });
+    }, (active) => setDragging(active && canReceive()));
     const onPaste = (event: ClipboardEvent): void => {
       if (!canReceive() || event.clipboardData === null) return;
       const files = filesFromDrop(event.clipboardData);
@@ -556,6 +586,7 @@ export function App(props: AppProps) {
     // when that same re-gate cancels active work. The state dependency below
     // still re-runs this effect once verification unlocks the document.
     if (
+      pickerRef.current !== null ||
       !canConsumeShare(
         lockedRef.current,
         viewRef.current.kind,
@@ -610,7 +641,7 @@ export function App(props: AppProps) {
       window.clearTimeout(timer);
       window.removeEventListener("online", check);
     };
-  }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, view.kind]);
+  }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, shareRevision, view.kind]);
 
   useEffect(() => {
     if (view.kind !== "camera" || viewRef.current !== view || work.suspended ||
@@ -900,7 +931,7 @@ export function App(props: AppProps) {
               </h1>
               <p class="hero-copy">{COPY.heroCopy}</p>
             </div>
-            <div class="sources">
+            <div class={dragging && !locked ? "sources drag-active" : "sources"}>
               <div class="source-grid">
                 <button
                   type="button"
@@ -929,17 +960,7 @@ export function App(props: AppProps) {
                   </span>
                   <strong>{COPY.sourceImageTitle}</strong>
                   <span>{COPY.sourceImageBody}</span>
-                  <input
-                    class="visually-hidden"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={controlsDisabled}
-                    onChange={(event) => {
-                      const files = Array.from(event.currentTarget.files ?? []);
-                      event.currentTarget.value = "";
-                      receivePickerFiles(files);
-                    }}
-                  />
+                  <ImagePicker disabled={controlsDisabled} handlers={picker} />
                 </label>
               </div>
               <p class="microcopy intake-hint">{COPY.pasteHint}</p>
@@ -1155,7 +1176,7 @@ export function App(props: AppProps) {
             locked={locked}
             headingRef={viewHeadingRef}
             onResumeCamera={resumeCamera}
-            onChooseImages={receivePickerFiles}
+            picker={picker}
             onDismiss={goHome}
           />
         ) : null}

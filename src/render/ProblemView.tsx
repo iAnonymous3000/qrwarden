@@ -3,6 +3,7 @@ import type { RefObject } from "preact";
 
 import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
 import { COPY } from "../copy";
+import { ImagePicker, type PickerHandlers } from "./ImagePicker";
 
 interface ProblemViewProps {
   readonly problemCode: ProblemCode;
@@ -11,7 +12,7 @@ interface ProblemViewProps {
   readonly locked: boolean;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onResumeCamera: () => void;
-  readonly onChooseImages: (files: readonly File[]) => void;
+  readonly picker: PickerHandlers;
   readonly onDismiss: () => void;
 }
 
@@ -22,7 +23,7 @@ export function ProblemView({
   locked,
   headingRef,
   onResumeCamera,
-  onChooseImages,
+  picker,
   onDismiss,
 }: ProblemViewProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -35,13 +36,6 @@ export function ProblemView({
   const isRecovery = problem.tone === "recovery";
   const dismissLabel = problem.dismissLabel ?? COPY.tryAnotherCode;
 
-  // Every image-sourced failure tells the reader to try another image
-  // ("Choose the image again to continue", "Try a sharper image"). Before,
-  // `imageFallback` was only honoured beside a camera restart, so those views
-  // offered one button that returned home and the instruction named an action
-  // the screen did not have. The picker is now reachable without a camera
-  // action, and the dismiss control stays so the recovery contract in
-  // tests/browser/failure-views.spec.ts still holds.
   const imagePicker = canChooseImage ? (
     <>
       <button
@@ -52,20 +46,7 @@ export function ProblemView({
       >
         {COPY.chooseImage}
       </button>
-      <input
-        ref={imageInputRef}
-        class="visually-hidden"
-        type="file"
-        tabIndex={-1}
-        aria-hidden="true"
-        accept="image/jpeg,image/png,image/webp"
-        disabled={locked}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = "";
-          onChooseImages(files);
-        }}
-      />
+      <ImagePicker trigger={imageInputRef} disabled={locked} handlers={picker} />
     </>
   ) : null;
 
@@ -119,6 +100,9 @@ export function ProblemView({
         </div>
       ) : (
         dismissButton
+      )}
+      {hasCameraAction && canChooseImage && !offerReload && (
+        <button type="button" class="text-button" onClick={onDismiss}>{COPY.backToScanner}</button>
       )}
     </section>
   );

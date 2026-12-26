@@ -54,9 +54,16 @@ export function filesFromDrop(dataTransfer: DataTransfer): readonly File[] {
 
 export function installDropNavigationGuard(
   onFiles: ((files: readonly File[]) => void) | null,
+  onHover?: (overFiles: boolean) => void,
 ): () => void {
+  const clear = (): void => onHover?.(false);
   const onDragOver = (event: DragEvent): void => {
     event.preventDefault();
+    // During dragover, the payload is still protected. Inspect types only.
+    onHover?.(event.dataTransfer?.types.includes("Files") === true);
+  };
+  const onLeave = (event: DragEvent): void => {
+    if (event.relatedTarget === null) clear();
   };
   const onDrop = (event: DragEvent): void => {
     // Navigation is always cancelled: dropping a link or a file on the
@@ -66,6 +73,7 @@ export function installDropNavigationGuard(
     // and push the user off whatever view they were on. Mirrors the paste
     // handler, which ignores a clipboard payload with no files.
     event.preventDefault();
+    clear();
     if (event.dataTransfer === null || onFiles === null) return;
     const files = filesFromDrop(event.dataTransfer);
     if (files.length === 0) return;
@@ -73,9 +81,15 @@ export function installDropNavigationGuard(
   };
   window.addEventListener("dragover", onDragOver);
   window.addEventListener("drop", onDrop);
+  window.addEventListener("dragleave", onLeave);
+  window.addEventListener("dragend", clear);
+  window.addEventListener("blur", clear);
   return () => {
     window.removeEventListener("dragover", onDragOver);
     window.removeEventListener("drop", onDrop);
+    window.removeEventListener("dragleave", onLeave);
+    window.removeEventListener("dragend", clear);
+    window.removeEventListener("blur", clear);
   };
 }
 
