@@ -1,6 +1,5 @@
 import {
   matchConsecutiveFrames,
-  orderDetections,
   type CameraDetection,
   type DetectionFrame,
 } from "./matcher";
@@ -911,8 +910,7 @@ export class CameraController<Result> {
 
     this.#pendingFrame = null;
     const acceptedEpoch = response.epoch;
-    const ordered = orderDetections(response.detections) as readonly CameraDecodedDetection<Result>[];
-    const isSelection = ordered.length > 1;
+    const isSelection = response.detections.length > 1;
     if (!isSelection) {
       response.preview?.close();
     }
@@ -922,7 +920,7 @@ export class CameraController<Result> {
       kind: "accepted",
       value: {
         kind: isSelection ? "selection" : "single",
-        detections: ordered,
+        detections: response.detections,
         preview: isSelection ? response.preview : null,
         epoch: acceptedEpoch,
       },

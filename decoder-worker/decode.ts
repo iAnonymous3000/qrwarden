@@ -67,23 +67,6 @@ function scaledPosition(
   };
 }
 
-function centroid(position: Quadrilateral): { x: number; y: number } {
-  return {
-    x:
-      (position.topLeft.x +
-        position.topRight.x +
-        position.bottomRight.x +
-        position.bottomLeft.x) /
-      4,
-    y:
-      (position.topLeft.y +
-        position.topRight.y +
-        position.bottomRight.y +
-        position.bottomLeft.y) /
-      4,
-  };
-}
-
 function scaleDetection(
   detection: WorkerDetection,
   scaleX: number,
@@ -93,16 +76,6 @@ function scaleDetection(
     ...detection,
     position: scaledPosition(detection.position, scaleX, scaleY),
   };
-}
-
-function selectionOrder(left: WorkerDetection, right: WorkerDetection): number {
-  const leftCenter = centroid(left.position);
-  const rightCenter = centroid(right.position);
-  return (
-    leftCenter.y - rightCenter.y ||
-    leftCenter.x - rightCenter.x ||
-    left.originalIndex - right.originalIndex
-  );
 }
 
 export function buildWorkerOutcome(
@@ -123,18 +96,14 @@ export function buildWorkerOutcome(
 
   const preview = createSelectionPreview(canvas);
   try {
-    const ordered = detections
-      .map((detection) =>
-        scaleDetection(detection, preview.scaleX, preview.scaleY),
-      )
-      .sort(selectionOrder);
     return {
       kind: "selection",
-      detections: ordered,
+      detections: detections.map((detection) =>
+        scaleDetection(detection, preview.scaleX, preview.scaleY),
+      ),
       preview: preview.bitmap,
       width: preview.width,
       height: preview.height,
-      positions: ordered.map((detection) => detection.position),
     };
   } catch (error) {
     preview.bitmap.close();

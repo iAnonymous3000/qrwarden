@@ -24,7 +24,7 @@ import {
   type ShareIntakeEntry,
   type ShareRejectionReason,
 } from "../app/shareIntake";
-import { retainSelectionPreview } from "../app/selectionPreview";
+import { orderDetections, retainSelectionPreview } from "../app/selectionPreview";
 import { SelectionView, type Selection } from "./SelectionView";
 import { kindLabel, reviewFor } from "./review";
 import type { ProblemCode } from "../app/problems";
@@ -366,9 +366,10 @@ export function App(props: AppProps) {
       case "multiple":
         transitionView({
           kind: "selection",
-          entries: Object.freeze(
+          entries: orderDetections(
             outcome.detections.map((detection) => ({
               originalIndex: detection.originalIndex,
+              position: detection.kind === "supported" ? detection.result.position : detection.position,
               report:
                 detection.kind === "supported"
                   ? analyzeDecodeResult(detection.result)

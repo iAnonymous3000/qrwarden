@@ -1,4 +1,5 @@
 import type { SelectionPreview } from "../decoder";
+import { centroid } from "../decoder/geometry";
 import type { Quadrilateral } from "../decoder/types";
 import { WorkState } from "./workState";
 
@@ -59,24 +60,46 @@ export function retainSelectionPreview(
     bitmap: preview.bitmap,
     width: preview.width,
     height: preview.height,
-    positions: preview.positions,
     attachCanvas,
     consumeBitmap,
     dispose,
   });
 }
 
-export function centroid(position: Quadrilateral): { readonly x: number; readonly y: number } {
-  const points = [
-    position.topLeft,
-    position.topRight,
-    position.bottomRight,
-    position.bottomLeft,
-  ];
-  return {
-    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
-    y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
-  };
+interface Positioned {
+  readonly originalIndex: number;
+  readonly position: Quadrilateral;
+}
+
+/**
+ * Number the reports and their outlines together, once, after a file or the
+ * final matched camera frame is accepted. Even subpixel jitter can otherwise
+ * reverse neighbours when sorting strictly by y. A row starts at its highest
+ * centre. Use a quarter of the smaller symbol height as the tolerance and a
+ * fixed anchor so a series of sloping centres cannot chain rows together.
+ * This is presentation only. It never participates in camera matching.
+ */
+export function orderDetections<T extends Positioned>(entries: readonly T[]): readonly T[] {
+  const points = entries.map((entry) => {
+    const { topLeft, topRight, bottomRight, bottomLeft } = entry.position;
+    const ys = [topLeft.y, topRight.y, bottomRight.y, bottomLeft.y];
+    return { entry, ...centroid(entry.position), height: Math.max(...ys) - Math.min(...ys) };
+  });
+  points.sort((a, b) => a.y - b.y || a.x - b.x || a.entry.originalIndex - b.entry.originalIndex);
+  const rows: (typeof points)[] = [];
+  for (const point of points) {
+    const row = rows.at(-1);
+    const anchor = row?.[0];
+    if (row && anchor && point.y - anchor.y <= Math.min(point.height, anchor.height) / 4) {
+      row.push(point);
+    } else {
+      rows.push([point]);
+    }
+  }
+  return Object.freeze(rows.flatMap((row) =>
+    row.sort((a, b) => a.x - b.x || a.y - b.y || a.entry.originalIndex - b.entry.originalIndex)
+      .map(({ entry }) => entry),
+  ));
 }
 
 /**

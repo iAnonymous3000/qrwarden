@@ -75,7 +75,6 @@ function adaptPreview(outcome: Extract<WorkerDecoderOutcome, { kind: "selection"
     bitmap: outcome.preview,
     width: outcome.width,
     height: outcome.height,
-    positions: Object.freeze(outcome.positions.map(freezeQuadrilateral)),
   };
 }
 

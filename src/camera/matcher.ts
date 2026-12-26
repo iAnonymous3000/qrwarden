@@ -1,31 +1,5 @@
-export interface FrozenBytes {
-  readonly byteLength: number;
-  readonly hex: string;
-}
-
-export interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-export interface Quadrilateral {
-  readonly topLeft: Point;
-  readonly topRight: Point;
-  readonly bottomRight: Point;
-  readonly bottomLeft: Point;
-}
-
-export interface DetectionFingerprint {
-  readonly format: string;
-  readonly symbologyIdentifier: string;
-  readonly parsedVersion: number | null;
-  readonly hasECI: boolean;
-  readonly bytesECI: FrozenBytes;
-  readonly sequenceSize: number;
-  readonly sequenceIndex: number;
-  readonly sequenceId: string;
-  readonly rawBytes: FrozenBytes;
-}
+import { centroid } from "../decoder/geometry";
+import type { DetectionFingerprint, FrozenBytes, Quadrilateral } from "../decoder/types";
 
 export interface CameraDetection {
   readonly fingerprint: DetectionFingerprint;
@@ -55,7 +29,7 @@ export function sameFingerprint(
   return (
     left.format === right.format &&
     left.symbologyIdentifier === right.symbologyIdentifier &&
-    left.parsedVersion === right.parsedVersion &&
+    left.symbolVersion === right.symbolVersion &&
     left.hasECI === right.hasECI &&
     sameBytes(left.bytesECI, right.bytesECI) &&
     left.sequenceSize === right.sequenceSize &&
@@ -63,19 +37,6 @@ export function sameFingerprint(
     left.sequenceId === right.sequenceId &&
     sameBytes(left.rawBytes, right.rawBytes)
   );
-}
-
-export function centroid(position: Quadrilateral): Point {
-  const points = [
-    position.topLeft,
-    position.topRight,
-    position.bottomRight,
-    position.bottomLeft,
-  ];
-  return Object.freeze({
-    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
-    y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
-  });
 }
 
 function normalizedDistance(
@@ -86,8 +47,8 @@ function normalizedDistance(
 ): number {
   const left = centroid(previous.position);
   const right = centroid(current.position);
-  const dx = ((right.x / width) - (left.x / width)) * width;
-  const dy = ((right.y / height) - (left.y / height)) * height;
+  const dx = right.x - left.x;
+  const dy = right.y - left.y;
   return Math.hypot(dx, dy) / Math.min(width, height);
 }
 
@@ -189,16 +150,4 @@ export function matchConsecutiveFrames(
   }
 
   return Object.freeze({ kind: "accepted", currentByPrevious: matching });
-}
-
-export function orderDetections(
-  detections: readonly CameraDetection[],
-): readonly CameraDetection[] {
-  return Object.freeze(
-    [...detections].sort((left, right) => {
-      const a = centroid(left.position);
-      const b = centroid(right.position);
-      return a.y - b.y || a.x - b.x || left.originalIndex - right.originalIndex;
-    }),
-  );
 }

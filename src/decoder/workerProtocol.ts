@@ -79,7 +79,6 @@ export type WorkerDecoderOutcome =
       readonly preview: ImageBitmap;
       readonly width: number;
       readonly height: number;
-      readonly positions: readonly Quadrilateral[];
     };
 
 export type DecoderResponse =
@@ -126,7 +125,6 @@ export interface SelectionPreview {
   readonly bitmap: ImageBitmap;
   readonly width: number;
   readonly height: number;
-  readonly positions: readonly Quadrilateral[];
 }
 
 export type DecoderOutcome =

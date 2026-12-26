@@ -11,23 +11,6 @@ import type {
   CameraDecodedDetection,
   CameraFrameDecoder,
 } from "./controller";
-import type { DetectionFingerprint } from "./matcher";
-
-function matcherFingerprint(
-  fingerprint: DecoderFingerprint,
-): DetectionFingerprint {
-  return Object.freeze({
-    format: fingerprint.format,
-    symbologyIdentifier: fingerprint.symbologyIdentifier,
-    parsedVersion: fingerprint.symbolVersion,
-    hasECI: fingerprint.hasECI,
-    bytesECI: fingerprint.bytesECI,
-    sequenceSize: fingerprint.sequenceSize,
-    sequenceIndex: fingerprint.sequenceIndex,
-    sequenceId: fingerprint.sequenceId,
-    rawBytes: fingerprint.rawBytes,
-  });
-}
 
 function supportedDetection(result: DecodeResult): DetectionResult {
   const fingerprint: DecoderFingerprint = Object.freeze({
@@ -53,7 +36,7 @@ function adaptDetection(
   detection: DetectionResult,
 ): CameraDecodedDetection<DetectionResult> {
   return Object.freeze({
-    fingerprint: matcherFingerprint(detection.fingerprint),
+    fingerprint: detection.fingerprint,
     position:
       detection.kind === "supported"
         ? detection.result.position
@@ -144,7 +127,7 @@ export class CameraDecoderAdapter
 }
 
 /** Return the matched frame in the same shape a file scan hands to the app.
- * Numbering follows the accepted order, including unsupported symbols. */
+ * Leave numbering to the picker for both input paths. */
 export function acceptedCameraOutcome(
   accepted: CameraAccepted<DetectionResult>,
 ): DecoderOutcome | null {
@@ -166,7 +149,6 @@ export function acceptedCameraOutcome(
       bitmap: preview,
       width: preview.width,
       height: preview.height,
-      positions: accepted.detections.map((entry) => entry.position),
     },
   };
 }

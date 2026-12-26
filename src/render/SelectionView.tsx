@@ -1,16 +1,20 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AnalysisReport } from "../analyzer";
-import { centroid, selectionPositionLabel, type OwnedSelectionPreview } from "../app/selectionPreview";
+import { centroid } from "../decoder/geometry";
+import type { Quadrilateral } from "../decoder/types";
+import { selectionPositionLabel, type OwnedSelectionPreview } from "../app/selectionPreview";
 import { COPY } from "../copy";
 import { firstSite, kindLabel } from "./review";
 
 function SelectionCanvas({
   preview,
+  entries,
   highlighted,
   onUnavailable,
 }: {
   readonly preview: OwnedSelectionPreview;
+  readonly entries: Selection["entries"];
   readonly highlighted: number | null;
   readonly onUnavailable: () => void;
 }) {
@@ -52,14 +56,14 @@ function SelectionCanvas({
     <div class="selection-preview" aria-hidden="true">
       <canvas class="selection-canvas" ref={canvasRef} />
       <svg viewBox={`0 0 ${preview.width} ${preview.height}`} focusable="false">
-        {preview.positions.map((position, index) => (
+        {entries.map(({ position }, index) => (
           <polygon key={index} class={highlighted === index ? "highlighted" : ""}
             points={[position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
               .map(({ x, y }) => `${x},${y}`).join(" ")} />
         ))}
       </svg>
       <svg focusable="false">
-        {preview.positions.map((position, index) => {
+        {entries.map(({ position }, index) => {
           const center = centroid(position);
           const x = `${100 * center.x / preview.width}%`;
           const y = `${100 * center.y / preview.height}%`;
@@ -78,6 +82,7 @@ function SelectionCanvas({
 export interface Selection {
   readonly entries: readonly {
     readonly originalIndex: number;
+    readonly position: Quadrilateral;
     readonly report: AnalysisReport | null;
   }[];
   readonly preview: OwnedSelectionPreview;
@@ -106,6 +111,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
       </div>
       <SelectionCanvas
         preview={view.preview}
+        entries={view.entries}
         highlighted={highlighted}
         onUnavailable={onUnavailable}
       />
@@ -114,17 +120,9 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
           const entryReport = entry.report;
           const payloadKind =
             entryReport === null ? COPY.unsupportedCodeChip : kindLabel(entryReport);
-          const position = view.preview.positions[index];
-          const positionLabel =
-            position === undefined
-              ? COPY.positionUnavailable
-              : COPY.positionLabels[
-                  selectionPositionLabel(
-                    position,
-                    view.preview.width,
-                    view.preview.height,
-                  )
-                ];
+          const positionLabel = COPY.positionLabels[
+            selectionPositionLabel(entry.position, view.preview.width, view.preview.height)
+          ];
           const site = entryReport === null ? null : firstSite(entryReport);
           const caption = (
             <>

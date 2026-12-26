@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   matchConsecutiveFrames,
-  orderDetections,
   type CameraDetection,
   type DetectionFrame,
 } from "../../src/camera/matcher";
@@ -18,7 +17,7 @@ function detection(
     fingerprint: {
       format: "QRCode",
       symbologyIdentifier: "]Q1",
-      parsedVersion: 1,
+      symbolVersion: 1,
       hasECI: false,
       bytesECI: { byteLength: 4, hex: `5d5131${byte}` },
       sequenceSize: -1,
@@ -72,14 +71,5 @@ describe("consecutive camera matching", () => {
       detection("aa", 115, 100, 1),
     ]);
     expect(matchConsecutiveFrames(previous, current)).toEqual({ kind: "reset" });
-  });
-
-  it("uses y, x, then reader index for stable selection order", () => {
-    const ordered = orderDetections([
-      detection("aa", 200, 200, 2),
-      detection("bb", 200, 100, 1),
-      detection("cc", 100, 100, 0),
-    ]);
-    expect(ordered.map((entry) => entry.originalIndex)).toEqual([0, 1, 2]);
   });
 });
