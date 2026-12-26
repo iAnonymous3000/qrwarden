@@ -1,32 +1,38 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AnalysisReport } from "../analyzer";
-import { centroid } from "../decoder/geometry";
+import { layoutMarkers, selectionFrame, type Frame } from "./selectionLayout";
 import type { Quadrilateral } from "../decoder/types";
-import { selectionPositionLabel, type OwnedSelectionPreview } from "../app/selectionPreview";
+import { selectionPositionLabel, type OwnedSelectionPreview, type RowPosition } from "../app/selectionPreview";
 import { COPY } from "../copy";
 import { firstSite, kindLabel } from "./review";
 
 function SelectionCanvas({
   preview,
+  frame,
   entries,
   highlighted,
+  onPick,
   onUnavailable,
 }: {
   readonly preview: OwnedSelectionPreview;
+  readonly frame: Frame;
   readonly entries: Selection["entries"];
   readonly highlighted: number | null;
+  readonly onPick: ((index: number) => void) | null;
   readonly onUnavailable: () => void;
 }) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [markers, setMarkers] = useState<ReturnType<typeof layoutMarkers>>([]);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) {
       preview.dispose();
       return;
     }
-    canvas.width = preview.width;
-    canvas.height = preview.height;
+    canvas.width = frame.width;
+    canvas.height = frame.height;
     const context = canvas.getContext("2d", { alpha: false });
     if (context === null) {
       canvas.width = 0;
@@ -41,7 +47,7 @@ function SelectionCanvas({
     }
     try {
       if (preview.disposed) return;
-      context.drawImage(preview.bitmap, 0, 0, preview.width, preview.height);
+      context.drawImage(preview.bitmap, -frame.x, -frame.y);
     } catch {
       preview.dispose();
       onUnavailable();
@@ -49,28 +55,54 @@ function SelectionCanvas({
       preview.consumeBitmap();
     }
     return () => preview.dispose();
-  }, [preview]);
-  // Bound the bitmap once. Draw outlines in image coordinates, but draw
-  // badges in screen pixels so a thumbnail still has readable numbers.
+  }, [preview, frame]);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const stage = stageRef.current;
+    if (!canvas || !stage) return;
+    const update = () => {
+      const area = stage.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
+      if (!area.width || !area.height || preview.disposed) return;
+      const image = { x: rect.x - area.x, y: rect.y - area.y, width: rect.width, height: rect.height };
+      setMarkers(layoutMarkers(entries, frame, image, area));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(canvas);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [preview, entries, frame]);
+
   return (
-    <div class="selection-preview" aria-hidden="true">
-      <canvas class="selection-canvas" ref={canvasRef} />
-      <svg viewBox={`0 0 ${preview.width} ${preview.height}`} focusable="false">
-        {entries.map(({ position }, index) => (
-          <polygon key={index} class={highlighted === index ? "highlighted" : ""}
-            points={[position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
-              .map(({ x, y }) => `${x},${y}`).join(" ")} />
-        ))}
-      </svg>
+    <div class="selection-preview" ref={stageRef} aria-hidden="true">
+      <div class="selection-image">
+        <canvas class="selection-canvas" ref={canvasRef} />
+        <svg viewBox={`${frame.x} ${frame.y} ${frame.width} ${frame.height}`} focusable="false">
+          {entries.map(({ position }, index) => (
+            <polygon key={index} class={highlighted === index ? "highlighted" : ""}
+              points={[position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
+                .map(({ x, y }) => `${x},${y}`).join(" ")} />
+          ))}
+        </svg>
+      </div>
       <svg focusable="false">
-        {entries.map(({ position }, index) => {
-          const center = centroid(position);
-          const x = `${100 * center.x / preview.width}%`;
-          const y = `${100 * center.y / preview.height}%`;
+        {markers.map(({ center, badge }, index) => center === badge ? null : (
+          <g key={index} class="marker-leader">
+            <line x1={center.x} y1={center.y} x2={badge.x} y2={badge.y} />
+            <line x1={center.x} y1={center.y} x2={badge.x} y2={badge.y} />
+          </g>
+        ))}
+        {/* Pointer shortcut for the same inspection as the named buttons.
+            Keep one keyboard and assistive-technology stop per choice. */}
+        {markers.map(({ badge }, index) => {
+          const available = onPick !== null && Boolean(entries[index]?.report);
           return (
             <g key={index} class={highlighted === index ? "highlighted" : ""}>
-              <circle cx={x} cy={y} r={15} />
-              <text x={x} y={y} dy=".35em">{index + 1}</text>
+              <circle cx={badge.x} cy={badge.y} r={15}
+                class={available ? "marker-target" : ""}
+                onClick={available ? () => onPick(index) : undefined} />
+              <text x={badge.x} y={badge.y} dy=".35em">{index + 1}</text>
             </g>
           );
         })}
@@ -80,11 +112,11 @@ function SelectionCanvas({
 }
 
 export interface Selection {
-  readonly entries: readonly {
+  readonly entries: readonly (RowPosition & {
     readonly originalIndex: number;
     readonly position: Quadrilateral;
     readonly report: AnalysisReport | null;
-  }[];
+  })[];
   readonly preview: OwnedSelectionPreview;
 }
 
@@ -96,23 +128,39 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
   onChoose: (report: AnalysisReport) => void;
   onUnavailable: () => void;
 }) {
+  const frame = useMemo(() =>
+    selectionFrame(view.entries, view.preview.width, view.preview.height), [view]);
+  const regions = view.entries.map(({ position }) =>
+    selectionPositionLabel(position, view.preview.width, view.preview.height),
+  );
+  const sharedRegion = regions.every((region) => region === regions[0]) ? regions[0] : undefined;
+  const caption = frame.cropped ? COPY.selectionCloseup : COPY.selectionEyebrow;
+  const pick = (index: number) => {
+    const report = view.entries[index]?.report;
+    if (!locked && report) onChoose(report);
+  };
   const [highlighted, setHighlighted] = useState<number | null>(null);
   return (
     <section class="selection-layout" aria-labelledby="selection-title">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">{COPY.selectionEyebrow}</p>
-          <h1 id="selection-title" ref={headingRef} tabIndex={-1}>
+          <p class="eyebrow" id="selection-region">
+            {caption}{sharedRegion && ` · ${COPY.positionLabels[sharedRegion]}`}
+          </p>
+          <h1 id="selection-title" ref={headingRef} tabIndex={-1}
+            aria-describedby="selection-region selection-help">
             {COPY.chooseQrHeading}
           </h1>
-          <p>{COPY.chooseQrBody}</p>
+          <p id="selection-help">{COPY.chooseQrBody}</p>
         </div>
         <button type="button" class="secondary-button" onClick={onCancel}>{COPY.cancel}</button>
       </div>
       <SelectionCanvas
         preview={view.preview}
+        frame={frame}
         entries={view.entries}
         highlighted={highlighted}
+        onPick={locked ? null : pick}
         onUnavailable={onUnavailable}
       />
       <ol class="selection-list">
@@ -120,9 +168,11 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
           const entryReport = entry.report;
           const payloadKind =
             entryReport === null ? COPY.unsupportedCodeChip : kindLabel(entryReport);
-          const positionLabel = COPY.positionLabels[
-            selectionPositionLabel(entry.position, view.preview.width, view.preview.height)
-          ];
+          const region = regions[index]!;
+          const repeated = regions.indexOf(region) !== regions.lastIndexOf(region);
+          const cell = `${COPY.rowLabel} ${entry.row}, ${COPY.columnLabel} ${entry.column}`;
+          const positionLabel = sharedRegion ? cell
+            : COPY.positionLabels[region] + (repeated ? ` · ${cell}` : "");
           const site = entryReport === null ? null : firstSite(entryReport);
           const caption = (
             <>
@@ -160,7 +210,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
                 onBlur={() => setHighlighted(null)}
                 onMouseEnter={() => setHighlighted(index)}
                 onMouseLeave={() => setHighlighted(null)}
-                onClick={() => onChoose(entryReport)}
+                onClick={() => pick(index)}
               >
                 {caption}
                 <span class="choice-arrow" aria-hidden="true" />

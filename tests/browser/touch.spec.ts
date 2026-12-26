@@ -120,3 +120,32 @@ test("phone data stays inert even when revealed", async ({ page }) => {
   await expect(page.locator(".result-actions button")).toHaveCount(1);
   await fits(page);
 });
+
+test("a crowded screenshot keeps four distinct touch targets after rotation", async ({ page }) => {
+  await gotoControlled(page);
+  const portrait = page.viewportSize()!;
+  const corner = new URL("./fixtures/corner.png", import.meta.url).pathname;
+  const sites = ["east", "west", "lower", "top"];
+  for (const index of [0, 1, 2, 3]) {
+    await page.locator('input[type=file]').setInputFiles(corner);
+    const stage = page.locator(".selection-preview");
+    const targets = stage.locator("circle");
+    await expect(targets).toHaveCount(4);
+    await expect(page.locator("#selection-region")).toHaveText(/Close-up.*top left/i);
+    const choice = page.getByRole("button", { name: /code 4.*row 2, column 2.*top\.example\.org/i });
+    await expect(choice).toBeVisible();
+    await page.setViewportSize(index % 2
+      ? { width: portrait.height, height: portrait.width }
+      : portrait);
+    await expect.poll(() => stage.evaluate((surface) => {
+      const bounds = surface.getBoundingClientRect();
+      const labels = [...surface.querySelectorAll("circle")].map((c) => c.getBoundingClientRect());
+      return labels.every((rect, i) => rect.width >= 28 && rect.left >= bounds.left &&
+        rect.top >= bounds.top && rect.right <= bounds.right && rect.bottom <= bounds.bottom &&
+        labels.slice(i + 1).every((other) => Math.hypot(rect.x - other.x, rect.y - other.y) >= 32));
+    })).toBe(true);
+    await targets.nth(index).tap();
+    await expect(page.locator(".site-name")).toHaveText(sites[index] + ".example.org");
+    await page.getByRole("button", { name: "Scan again" }).tap();
+  }
+});

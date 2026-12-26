@@ -10,4 +10,10 @@ The encoder and compositor are not app or test dependencies.
   (470, 100), respectively, the two complete images encode
   `https://east.example.org/parking` and `https://west.example.org/parking`.
 
+* `corner.png` uses a 1620 × 1920 white background with four scale-4
+  symbols. Each encodes `https://<name>.example.org/parking`. Reading by
+  row, the names and upper-left image origins are east (18, 14), west
+  (177, 14), lower (18, 196) and top (177, 196). All four occupy the
+  same broad area of the photo.
+
 The link target tests stop at the navigation boundary. Never follow the links.

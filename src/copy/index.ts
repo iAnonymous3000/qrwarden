@@ -87,7 +87,7 @@ export const COPY = Object.freeze({
   tooManyBody:
     "QRWarden found at least nine QR codes. Crop the image, move closer, or scan fewer codes at once.",
   chooseQrHeading: "Choose a QR code.",
-  chooseQrBody: "Choose the matching number to inspect a code. No links will open.",
+  chooseQrBody: "Choose a number in the image or list. No links will open.",
   timeoutHeading: "Took too long.",
   timeoutBody: "Reading this image timed out. Try a smaller or clearer image.",
   imageTooLargeHeading: "Image too large.",
@@ -236,6 +236,9 @@ export const COPY = Object.freeze({
   torchOn: "Turn torch on",
   torchOff: "Turn torch off",
   selectionEyebrow: "Multiple codes",
+  selectionCloseup: "Close-up",
+  rowLabel: "Row",
+  columnLabel: "column",
   selectionUnavailable: "Unavailable",
   unsupportedCodeChip: "Unsupported code",
   positionLabels: Object.freeze<Record<SelectionPosition, string>>({

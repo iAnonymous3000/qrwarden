@@ -131,7 +131,11 @@ describe("selection order across camera and image input", () => {
     const left = symbol(0, 20.25, 1);
     const right = symbol(30, 20, 0);
     const otherRow = symbol(5, 42, 2);
-    expect(orderDetections([right, otherRow, left])).toEqual([left, right, otherRow]);
+    expect(orderDetections([right, otherRow, left])).toEqual([
+      { ...left, row: 1, column: 1 },
+      { ...right, row: 1, column: 2 },
+      { ...otherRow, row: 2, column: 1 },
+    ]);
   });
 
   it("does not chain a sequence of near neighbours into one row", () => {

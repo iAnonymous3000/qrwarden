@@ -71,15 +71,22 @@ interface Positioned {
   readonly position: Quadrilateral;
 }
 
+export interface RowPosition {
+  readonly row: number;
+  readonly column: number;
+}
+
 /**
  * Number the reports and their outlines together, once, after a file or the
  * final matched camera frame is accepted. Even subpixel jitter can otherwise
- * reverse neighbours when sorting strictly by y. A row starts at its highest
- * centre. Use a quarter of the smaller symbol height as the tolerance and a
- * fixed anchor so a series of sloping centres cannot chain rows together.
+ * reverse neighbors when sorting strictly by y. A row starts at its highest
+ * center. Use a quarter of the smaller symbol height as the tolerance and a
+ * fixed anchor so a series of sloping centers cannot chain rows together.
  * This is presentation only. It never participates in camera matching.
  */
-export function orderDetections<T extends Positioned>(entries: readonly T[]): readonly T[] {
+export function orderDetections<T extends Positioned>(
+  entries: readonly T[],
+): readonly (T & RowPosition)[] {
   const points = entries.map((entry) => {
     const { topLeft, topRight, bottomRight, bottomLeft } = entry.position;
     const ys = [topLeft.y, topRight.y, bottomRight.y, bottomLeft.y];
@@ -96,9 +103,9 @@ export function orderDetections<T extends Positioned>(entries: readonly T[]): re
       rows.push([point]);
     }
   }
-  return Object.freeze(rows.flatMap((row) =>
+  return Object.freeze(rows.flatMap((row, rowIndex) =>
     row.sort((a, b) => a.x - b.x || a.y - b.y || a.entry.originalIndex - b.entry.originalIndex)
-      .map(({ entry }) => entry),
+      .map(({ entry }, column) => ({ ...entry, row: rowIndex + 1, column: column + 1 })),
   ));
 }
 
