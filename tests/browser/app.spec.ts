@@ -1074,6 +1074,33 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
 });
 
+test("reveals only the embedded host, omits it from the summary and masks it again", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+    });
+  });
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/contact-link.png", import.meta.url).pathname,
+  );
+  const reveal = page.getByRole("button", { name: COPY.revealEmbedded });
+  await expect(reveal).toBeVisible();
+  const hosts = page.locator("#embedded-hosts bdi");
+  await expect(hosts).toHaveCount(0);
+  await reveal.click();
+  await expect(hosts).toHaveText("www.example.org");
+  await expect(page.locator("main a, #embedded-hosts button")).toHaveCount(0);
+  await page.getByRole("button", { name: COPY.copyReportButton }).click();
+  const copied = await page.locator("body").getAttribute("data-copied");
+  expect(copied).toContain("Web address inside the code");
+  expect(copied).not.toMatch(/example.org|DEMO|books/);
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
+  await expect(reveal).toBeEnabled();
+  await expect(hosts).toHaveCount(0);
+});
+
 test("withholds copy on a partial address and shows the missing character count", async ({ page }) => {
   await gotoControlled(page);
   const longAddress = new URL("../corpus/long-address.png", import.meta.url).pathname;

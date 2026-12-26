@@ -73,6 +73,9 @@ export type AnalysisSignalCode =
   | "local-or-special-destination"
   | "non-default-port"
   | "link-shortener"
+  | "embedded-address"
+  | "possible-sign-in"
+  | "possible-device-link"
   | "mixed-scripts"
   | "confusable-label"
   | "hidden-character"
@@ -89,6 +92,8 @@ export interface AnalysisSignal {
   readonly level: SignalLevel;
   readonly title: string;
   readonly detail: string;
+  /** Inert ASCII hosts. Reveal only on request. Always omit from report text. */
+  readonly privateHosts?: readonly string[];
 }
 
 export interface AnalysisReport {

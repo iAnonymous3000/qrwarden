@@ -31,6 +31,9 @@ const TEXT_FIXTURES: readonly string[] = [
   "http://user@127.0.0.1:8443/path?token=1#state=2",
   "https://bücher.example/path#frag",
   "https://bit.ly/abc",
+  "Read https://example.org/",
+  "tg://login",
+  "sgnl://linkdevice",
   "https://example.com./",
   "http://ex ample.com/a",
   // Latin and Cyrillic in one label: mixed writing systems.

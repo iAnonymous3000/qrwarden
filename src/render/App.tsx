@@ -673,6 +673,16 @@ export function App(props: AppProps) {
     transitionView({ kind: "result", active: reports.activate(report) });
   };
 
+  const toggleReveal = (id: string): void => {
+    if (lockedRef.current) return;
+    setRevealed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const processOutcome = (outcome: DecoderOutcome): void => {
     if (scanSuspended.current) {
       if (outcome.kind === "multiple") outcome.preview.bitmap.close();
@@ -1631,6 +1641,7 @@ export function App(props: AppProps) {
                   <ul class="signal-list">
                     {orderedSignals.map((signal) => {
                       const title = translateSignalTitle(signal.title);
+                      const showHosts = !locked && revealed.has("embedded-hosts");
                       return (
                         <li class={`signal-${signal.level}`} key={signal.code}>
                           <div>
@@ -1645,6 +1656,26 @@ export function App(props: AppProps) {
                             </small>
                             <strong lang={title.lang}>{title.text}</strong>
                             <p lang={ENGLISH_EVIDENCE_LANG}>{signal.detail}</p>
+                            {signal.privateHosts && (
+                              <>
+                                <button
+                                  type="button"
+                                  class="text-button"
+                                  disabled={locked}
+                                  aria-controls="embedded-hosts"
+                                  aria-expanded={showHosts}
+                                  onClick={() => toggleReveal("embedded-hosts")}
+                                >
+                                  {showHosts ? COPY.maskEmbedded : COPY.revealEmbedded}
+                                </button>
+                                <div id="embedded-hosts" hidden={!showHosts}>
+                                  {showHosts && signal.privateHosts.map((host) => (
+                                    <bdi dir="ltr" class="field-value">{host}</bdi>
+                                  ))}
+                                  <p class="microcopy">{COPY.embeddedPrivacy}</p>
+                                </div>
+                              </>
+                            )}
                             <details class="signal-explainer">
                               <summary>{COPY.signalExplainerSummary}</summary>
                               <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
@@ -1778,14 +1809,7 @@ export function App(props: AppProps) {
                               aria-controls={valueId}
                               aria-expanded={isRevealed}
                               aria-label={`${isRevealed ? COPY.mask : COPY.reveal} ${sentenceLabel}`}
-                              onClick={() => {
-                                setRevealed((current) => {
-                                  const next = new Set(current);
-                                  if (next.has(field.id)) next.delete(field.id);
-                                  else next.add(field.id);
-                                  return next;
-                                });
-                              }}
+                              onClick={() => toggleReveal(field.id)}
                             >
                               {isRevealed ? COPY.mask : COPY.reveal}
                             </button>

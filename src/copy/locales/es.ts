@@ -242,6 +242,9 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   actualDestination: "Primera dirección · detalles ocultos",
   signalsHeading: "Detalles a tener en cuenta",
   signalExplainerSummary: "Qué significa esto",
+  revealEmbedded: "Mostrar hosts incluidos",
+  maskEmbedded: "Ocultar hosts incluidos",
+  embeddedPrivacy: "Estos nombres se omiten al copiar el resumen.",
   contentsHeading: "Contenido decodificado",
   limitsHeading: "Qué no puede comprobar el análisis sin conexión",
   sensitiveChip: "Sensible",
@@ -420,6 +423,9 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Local or special-purpose destination": "Destino local o de propósito especial",
     "Non-default port": "Puerto no predeterminado",
     "Link-shortener destination": "Destino en acortador de enlaces",
+    "Web address inside the code": "Dirección web dentro del código",
+    "Possible sign-in request": "Posible solicitud de inicio de sesión",
+    "Possible device link": "Posible vinculación de dispositivo",
     "Writing systems in the host": "Sistemas de escritura del host",
     "ASCII-like internationalized label": "Etiqueta internacionalizada similar a ASCII",
     "Hidden or control character": "Carácter oculto o de control",
@@ -485,6 +491,18 @@ export const ES_COPY: CopyDictionary = Object.freeze({
       title: "Puerto no predeterminado",
       explanation:
         "La dirección indica un puerto explícito en lugar del puerto web estándar. Puede ser legítimo, pero es inusual en enlaces destinados al público.",
+    },
+    "embedded-address": {
+      title: "Dirección web dentro del código",
+      explanation: "Una dirección en un mensaje, contacto, evento o enlace puede apuntar a otro sitio. QRWarden muestra hasta tres hosts posibles sin visitarlos.",
+    },
+    "possible-sign-in": {
+      title: "Posible solicitud de inicio de sesión",
+      explanation: "El inicio se parece a un enlace para entrar en Telegram. QRWarden no puede saber si es válido ni quién lo inició. Compruébalo en tu aplicación.",
+    },
+    "possible-device-link": {
+      title: "Posible vinculación de dispositivo",
+      explanation: "El inicio se parece a una solicitud de vinculación de Signal. Vincula solo dispositivos que controles desde tu aplicación.",
     },
     "link-shortener": {
       title: "Destino en acortador de enlaces",

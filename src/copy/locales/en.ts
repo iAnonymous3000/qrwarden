@@ -246,6 +246,9 @@ export const EN_COPY = Object.freeze({
   actualDestination: "First address · details hidden",
   signalsHeading: "Details to notice",
   signalExplainerSummary: "What this means",
+  revealEmbedded: "Reveal embedded hosts",
+  maskEmbedded: "Hide embedded hosts",
+  embeddedPrivacy: "These names stay out of the copied summary.",
   contentsHeading: "Decoded contents",
   limitsHeading: "What offline analysis cannot check",
   sensitiveChip: "Sensitive",
@@ -435,6 +438,9 @@ export const EN_COPY = Object.freeze({
     "Local or special-purpose destination": "Local or special-purpose destination",
     "Non-default port": "Non-default port",
     "Link-shortener destination": "Link-shortener destination",
+    "Web address inside the code": "Web address inside the code",
+    "Possible sign-in request": "Possible sign-in request",
+    "Possible device link": "Possible device link",
     "Writing systems in the host": "Writing systems in the host",
     "ASCII-like internationalized label": "ASCII-like internationalized label",
     "Hidden or control character": "Hidden or control character",
@@ -500,6 +506,18 @@ export const EN_COPY = Object.freeze({
       title: "Non-default port",
       explanation:
         "The address names an explicit port instead of the standard web port. That can be legitimate, but it is unusual in links meant for the public.",
+    },
+    "embedded-address": {
+      title: "Web address inside the code",
+      explanation: "An address in a message, contact, event or link can point to a different site. QRWarden shows up to three possible hosts without visiting them.",
+    },
+    "possible-sign-in": {
+      title: "Possible sign-in request",
+      explanation: "The beginning resembles a Telegram sign-in link. QRWarden cannot tell whether it is valid or who started it. Use the app you already have to check.",
+    },
+    "possible-device-link": {
+      title: "Possible device link",
+      explanation: "The beginning resembles a Signal device-link request. Only link a device you control, using the app you already have.",
     },
     "link-shortener": {
       title: "Link-shortener destination",

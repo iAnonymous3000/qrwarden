@@ -1,5 +1,6 @@
 import dataStatus from "../../release/data-status.json";
 import { hasValidFrozenBytes, ReportFields } from "./limits";
+import { addLinkContext } from "./linkContext";
 import { createReport, signal } from "./report";
 import { analyzeStructuredText, maskedUnparsedSensitiveReport } from "./structured";
 import type {
@@ -239,7 +240,7 @@ export function analyzeDecodeResult(input: AnalyzerInput): AnalysisReport {
     decoding.text,
     input.rawBytes,
   );
-  return appendAssumedIso88591Signal(report, decoding);
+  return appendAssumedIso88591Signal(addLinkContext(report, decoding.text), decoding);
 }
 
 function frozenBytesForText(text: string): AnalyzerFrozenBytes {
