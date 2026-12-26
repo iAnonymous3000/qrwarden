@@ -1,4 +1,5 @@
 import type { RefObject } from "preact";
+import { IMAGE_TYPES } from "../image/policy";
 
 export interface PickerHandlers {
   readonly begin: (input: HTMLInputElement) => boolean;
@@ -18,7 +19,7 @@ export function ImagePicker({ disabled, handlers, trigger }: {
       {...(trigger && { ref: trigger, tabIndex: -1, "aria-hidden": true })}
       class="visually-hidden"
       type="file"
-      accept="image/jpeg,image/png,image/webp"
+      accept={IMAGE_TYPES.join(",")}
       disabled={disabled}
       onClick={(event) => {
         if (!handlers.begin(event.currentTarget)) event.preventDefault();

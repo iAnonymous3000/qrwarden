@@ -5,6 +5,7 @@ import {
   PrecacheController,
   PrecacheRoute,
 } from "workbox-precaching";
+import { parseSharedImage } from "./sharedImage";
 import { requestActivationCommit } from "./activationCommit";
 import {
   postClientToWorkerWithTransfer,
@@ -12,7 +13,7 @@ import {
   readClientToWorkerMessage,
   readWorkerToClientMessage,
   type CacheVerification,
-  type ShareRejectionReason,
+  type SharePayload,
   type WorkerToClientMessage,
   type WorkerTransactionState,
 } from "./protocol";
@@ -745,17 +746,10 @@ registerRoute(
 );
 
 const SHARE_TARGET_PATH = "/share-target";
-const SHARE_TARGET_MAX_BYTES = 25_000_000;
-const SHARE_TARGET_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const SHARE_TARGET_CLIENT_ATTEMPTS = 20;
 const SHARE_TARGET_CLIENT_RETRY_MS = 250;
-const SHARE_TARGET_PARSE_TIMEOUT_MS = 10_000;
 const SHARE_TARGET_PENDING_TTL_MS = 120_000;
 const SHARE_TARGET_MAX_ADMITTED = 4;
-
-type SharePayload =
-  | { readonly kind: "image"; readonly file: File }
-  | { readonly kind: "rejected"; readonly reason: ShareRejectionReason };
 
 interface ParkedShare {
   readonly token: string;
@@ -902,58 +896,6 @@ function postSharePayload(
   }
 }
 
-// The manifest declares a single files entry, but Web Share Target appends
-// every accepted file under that entry's name, so multi-image shares arrive
-// here and are rejected explicitly for this single-image analyzer.
-function classifySharedFiles(files: readonly File[]): SharePayload {
-  if (files.length > 1) {
-    return { kind: "rejected", reason: "multiple-files" };
-  }
-  const file = files[0];
-  if (file === undefined || file.size === 0) {
-    return { kind: "rejected", reason: "unreadable" };
-  }
-  if (file.size > SHARE_TARGET_MAX_BYTES) {
-    return { kind: "rejected", reason: "too-large" };
-  }
-  if (file.type !== "" && !SHARE_TARGET_TYPES.has(file.type)) {
-    return { kind: "rejected", reason: "unsupported-type" };
-  }
-  return { kind: "image", file };
-}
-
-/**
- * Multipart parsing is browser-owned and cannot be aborted. Race it against
- * an ownership deadline so four stalled request bodies cannot hold every
- * share admission forever. The parse promise handles its own rejection and
- * has no delivery side effects, so a late settlement is safely discarded.
- */
-async function parseSharedImageWithDeadline(event: FetchEvent): Promise<SharePayload> {
-  const parsed = event.request.formData().then(
-    (data) =>
-      classifySharedFiles(
-        data
-          .getAll("image")
-          .filter((entry): entry is File => entry instanceof File),
-      ),
-    () => ({ kind: "rejected", reason: "unreadable" }) as const,
-  );
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      parsed,
-      new Promise<SharePayload>((resolve) => {
-        timeout = setTimeout(
-          () => resolve({ kind: "rejected", reason: "unreadable" }),
-          SHARE_TARGET_PARSE_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-  }
-}
-
 /**
  * Finds the document created by the redirected share navigation through its
  * reserved client id. The id survives the worker's 303 redirect in Chromium,
@@ -998,7 +940,7 @@ async function deliverSharedImage(
 ): Promise<void> {
   sharesInFlight.add(token);
   try {
-    const payload = await parseSharedImageWithDeadline(event);
+    const payload = await parseSharedImage(event.request);
     // The resulting client stays authoritative; a parked pull is the fallback
     // for engines that report no client id for the redirected document. The
     // payload stays local to this delivery, so a concurrent share can never

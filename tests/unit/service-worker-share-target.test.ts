@@ -104,7 +104,7 @@ async function loadWorker(): Promise<WorkerHarness> {
 
 function dispatchShareFormRequest(
   handler: WorkerHandler,
-  form: FormData,
+  form: FormData | Request,
   ids: { readonly resultingClientId?: string; readonly clientId?: string } = {},
   readForm?: () => Promise<FormData>,
 ): {
@@ -114,12 +114,23 @@ function dispatchShareFormRequest(
 } {
   const lifetime: Promise<unknown>[] = [];
   const respondWith = vi.fn();
-  const request = new Request("https://qrwarden.test/share-target", {
-      method: "POST",
-      body: form,
+  const request = form instanceof Request ? form : new Request("https://qrwarden.test/share-target", {
+    method: "POST",
+    body: form,
   });
   if (readForm !== undefined) {
-    vi.spyOn(request, "formData").mockImplementation(readForm);
+    // Delay delivery of the actual multipart stream, preserving its headers.
+    // Access to the body must not start until this share is admitted.
+    const source = request.body!;
+    vi.spyOn(request, "body", "get").mockImplementation(() => {
+      const ready = readForm();
+      return source.pipeThrough(new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        async transform(chunk, controller) {
+          await ready;
+          controller.enqueue(chunk);
+        },
+      }));
+    });
   }
   handler({
     request,
@@ -135,7 +146,7 @@ function dispatchShareFormRequest(
 
 function dispatchShareForm(
   handler: WorkerHandler,
-  form: FormData,
+  form: FormData | Request,
   ids: { readonly resultingClientId?: string; readonly clientId?: string } = {},
   readForm?: () => Promise<FormData>,
 ): {
@@ -805,6 +816,56 @@ describe("service-worker share-target delivery", () => {
     expect(rejections).toHaveLength(1);
     expect(rejections[0]?.reason).toBe("multiple-files");
     expect(rejections[0]?.release).toBe(RELEASE);
+  });
+
+  it("bounds the entire form while reading, even without a content length", async () => {
+    const harness = await loadWorker();
+    const handler = harness.handlers.get("fetch")!;
+    const form = imageForm("small.png");
+    // Fields outside the declared file are still bytes the browser has
+    // to consume. A file.size check after parsing misses them.
+    form.append("other", new File([new Uint8Array(26_000_000)], "extra.bin"));
+    // Serialize the envelope first so the test owns the cancellable source
+    // rather than Node's FormData producer continuing to enqueue on cancel.
+    const encoded = new Response(form);
+    const bytes = new Uint8Array(await encoded.arrayBuffer());
+    let offset = 0;
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = bytes.subarray(offset, offset + 64 * 1024);
+        if (chunk.length === 0) {
+          controller.close();
+          return;
+        }
+        offset += chunk.length;
+        controller.enqueue(chunk);
+      },
+      cancel,
+    });
+    const init = { method: "POST", body: stream, headers: encoded.headers, duplex: "half" };
+    const request = new Request("https://qrwarden.test/share-target", init);
+    expect(request.headers.has("Content-Length")).toBe(false);
+    const { lifetime, token } = dispatchShareForm(handler, request);
+    await Promise.all(lifetime);
+    const doc = messageClient("recipient");
+    dispatchPull(harness.handlers.get("message")!, doc, token);
+    expect(sharedImageMessages(doc)).toHaveLength(0);
+    expect(shareRejectedMessages(doc)[0]?.reason).toBe("too-large");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(offset).toBeLessThan(bytes.length);
+  });
+
+  it("accepts one image at the byte limit plus ordinary multipart headers", async () => {
+    const harness = await loadWorker();
+    const form = new FormData();
+    form.append("image", new File([new Uint8Array(25_000_000)], "valid.png", { type: "image/png" }));
+    const { lifetime, token } = dispatchShareForm(harness.handlers.get("fetch")!, form);
+    await Promise.all(lifetime);
+    const doc = messageClient("recipient");
+    dispatchPull(harness.handlers.get("message")!, doc, token);
+    expect(sharedImageMessages(doc)).toHaveLength(1);
+    expect(shareRejectedMessages(doc)).toHaveLength(0);
   });
 
   it("rejects an oversized share through the resulting client", async () => {

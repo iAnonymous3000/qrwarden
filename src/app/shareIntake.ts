@@ -1,12 +1,10 @@
-import type { ShareRejectionReason } from "../sw/protocol";
+import type { ShareRejectionReason, SharePayload } from "../sw/protocol";
 import type { ProblemCode } from "./problems";
 
 /** Re-export the protocol vocabulary used by app recovery state. */
 export type { ShareRejectionReason } from "../sw/protocol";
 
-export type ShareIntakeEntry =
-  | { readonly kind: "image"; readonly file: File }
-  | { readonly kind: "rejected"; readonly reason: ShareRejectionReason };
+export type ShareIntakeEntry = SharePayload;
 
 /** Four deliverable entries plus one coalesced, visible overflow rejection. */
 export const SHARE_INTAKE_MAX_DELIVERIES = 4;

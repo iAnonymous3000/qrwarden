@@ -4,9 +4,7 @@ import {
   type DecoderFailureCode,
   type DecoderOutcome,
 } from "../decoder";
-
-export const MAX_FILE_BYTES = 25_000_000;
-const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+import { imageFileProblem } from "./policy";
 
 export type ImageIntakeProblem =
   | DecoderFailureCode
@@ -23,16 +21,6 @@ export interface ImageControllerOptions {
   readonly workerFactory: () => Worker;
   readonly onResult: (result: ImageScanResult) => void;
   readonly onProblem: (problem: ImageIntakeProblem) => void;
-}
-
-function validateFile(file: File): ImageIntakeProblem | null {
-  if (file.size > MAX_FILE_BYTES) {
-    return "image-too-large";
-  }
-  if (file.type !== "" && !ALLOWED_MIME.has(file.type)) {
-    return "unsupported-image-type";
-  }
-  return null;
 }
 
 export function filesFromDrop(dataTransfer: DataTransfer): readonly File[] {
@@ -123,7 +111,7 @@ export class ImageController {
       this.#onProblem("choose-one-image");
       return;
     }
-    const problem = validateFile(file);
+    const problem = imageFileProblem(file);
     if (problem !== null) {
       this.#onProblem(problem);
       return;

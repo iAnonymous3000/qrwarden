@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
 import { COPY } from "../../src/copy";
-import { MAX_FILE_BYTES } from "../../src/image/controller";
+import { MAX_FILE_BYTES } from "../../src/image/policy";
 import { gotoControlled } from "./support";
 
 const noCodeFixture = new URL("../corpus/no-code.png", import.meta.url).pathname;

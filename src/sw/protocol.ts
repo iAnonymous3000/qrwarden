@@ -22,6 +22,10 @@ export type ShareRejectionReason =
   | "unsupported-type"
   | "unreadable";
 
+export type SharePayload =
+  | { readonly kind: "image"; readonly file: File }
+  | { readonly kind: "rejected"; readonly reason: ShareRejectionReason };
+
 export type ClientToWorkerMessage =
   | { readonly type: "QUERY_WORKER_STATE" }
   | { readonly type: "BEGIN_UPDATE_COORDINATION" }

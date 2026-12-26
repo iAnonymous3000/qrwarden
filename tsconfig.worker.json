@@ -25,6 +25,8 @@
     "src/decoder/publicResultAdapter.ts",
     "src/decoder/types.ts",
     "src/decoder/workerProtocol.ts",
+    "src/image/policy.ts",
+    "src/sw/sharedImage.ts",
     "src/sw/activationCommit.ts",
     "src/sw/protocol.ts",
     "src/sw/shareToken.ts",

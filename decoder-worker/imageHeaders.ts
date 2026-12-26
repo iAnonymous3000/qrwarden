@@ -1,4 +1,5 @@
-export const MAX_ENCODED_FILE_BYTES = 25_000_000;
+import { MAX_FILE_BYTES } from "../src/image/policy";
+
 export const MAX_ENCODED_PIXELS = 16_777_216;
 export const MAX_ENCODED_AXIS = 8_192;
 export const MAX_HEADER_BYTES = 1_048_576;
@@ -434,7 +435,7 @@ export function parseImageHeaderBytes(
 }
 
 export async function inspectImageHeader(file: Blob): Promise<ImageHeader> {
-  if (file.size > MAX_ENCODED_FILE_BYTES) fail("file-too-large");
+  if (file.size > MAX_FILE_BYTES) fail("file-too-large");
   if (file.size === 0) fail("malformed-header");
   const bytes = new Uint8Array(
     await file.slice(0, Math.min(file.size, MAX_HEADER_BYTES)).arrayBuffer(),
