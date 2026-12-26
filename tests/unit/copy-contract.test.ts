@@ -70,6 +70,18 @@ function renderedSnapshot(
 }
 
 describe("reviewed copy contract", () => {
+  it("advertises English consistently in public app and contact metadata", async () => {
+    const asset = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
+    const [shell, manifest, contact] = await Promise.all([
+      asset("../../index.html"),
+      asset("../../public/app.webmanifest"),
+      asset("../../public/.well-known/security.txt"),
+    ]);
+    expect(shell).toMatch(/<html\s[^>]*\blang="en"/u);
+    expect(JSON.parse(manifest)).toMatchObject({ lang: "en" });
+    expect(contact.match(/^Preferred-Languages:.*$/gimu)).toEqual(["Preferred-Languages: en"]);
+  });
+
   it("pluralizes review details for plain-language results", () => {
     expect(COPY.partialField(1)).toContain("1 character omitted");
     expect(COPY.partialField(132)).toContain("132 characters omitted");

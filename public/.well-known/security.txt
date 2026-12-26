@@ -4,4 +4,4 @@
 Contact: https://github.com/iAnonymous3000/qrwarden/security/advisories/new
 Expires: 2027-07-16T00:00:00.000Z
 Policy: https://github.com/iAnonymous3000/qrwarden/blob/main/SECURITY.md
-Preferred-Languages: en, es
+Preferred-Languages: en
