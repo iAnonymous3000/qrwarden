@@ -78,6 +78,17 @@
 .field-row > .copy-value { justify-self: start; }
 .field-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .6rem; margin-bottom: .28rem; line-height: 1.38; }
 .field-heading > span { overflow-wrap: anywhere; }
+/* Copy never takes the place of Reveal. The fixed-width toggle stays with
+   the label even when a password wraps to several lines. */
+.sensitive-field .field-heading, .sensitive-field .field-value { grid-column: 1 / -1; }
+.sensitive-field .field-heading button {
+  margin-inline-start: auto;
+  width: 4.5em;
+  max-width: 100%;
+  font-size: 1rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
 .sensitive-chip { color: var(--accent-text); font-size: .7rem; }
 .field-value { display: block; max-width: 100%; overflow-wrap: anywhere; font: .96rem/1.5 var(--mono); white-space: pre-wrap; }
 .field-row > p { margin: .4rem 0 0; }
@@ -182,10 +193,6 @@ button.selection-option { border-color: var(--line); }
   .result-actions { gap: .5rem; margin-top: .82rem; }
   .destination-card > .field-row { margin-top: .15rem; }
   .result-actions button, .dialog-actions button { font-size: .94rem; padding-inline: .45rem; }
-}
-@media (max-width: 20rem) {
-  .field-row .field-actions { grid-area: auto / 1 / auto / -1; }
-  .field-row:has(.icon-button:only-child) .field-actions { grid-area: 1 / 2 / 3; }
 }
 @media (max-height: 38rem) and (orientation: portrait) {
   .selection-canvas { max-height: 33svh; }

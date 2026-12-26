@@ -190,13 +190,14 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
   const disclosure = field.collapsed && !field.sensitive;
   const complete = canCopyField(field);
   const literal = (field.id === "original" || field.id === "text") && !field.escapedForDisplay;
+  const labelCopy = literal || disclosure || field.sensitive;
   const copyName = literal ? COPY.copyOriginal : COPY.copyField(sentence);
   const copy = !masked && complete && !empty ? (
-    <button type="button" class={disclosure || literal ? "text-button copy-value" : "icon-button"}
+    <button type="button" class={labelCopy ? "text-button copy-value" : "icon-button"}
       disabled={locked} aria-label={copyName} title={copyName}
       onClick={(event) => onCopy(event, field)}>
       <CopyIcon />
-      {literal ? COPY.copyOriginal : disclosure ? COPY.copyDisplayed : null}
+      {literal ? COPY.copyOriginal : labelCopy ? COPY.copyDisplayed : null}
     </button>
   ) : null;
   const displayed = (
@@ -225,10 +226,20 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
     <span class="copy-feedback" aria-hidden="true">{copyFeedbackText(feedback)}</span>
   );
   return (
-    <div class="field-row">
+    <div class={field.sensitive ? "field-row sensitive-field" : "field-row"}>
       <div class={disclosure && !locked ? "field-heading visually-hidden" : "field-heading"}>
         <span>{field.label}</span>
-        {field.sensitive && <span class="sensitive-chip">{COPY.sensitiveChip}</span>}
+        {field.sensitive && (
+          <>
+            <span class="sensitive-chip">{COPY.sensitiveChip}</span>
+            <button type="button" class="text-button" disabled={locked}
+              aria-controls={valueId} aria-expanded={expanded}
+              aria-label={`${expanded ? COPY.mask : COPY.reveal} ${sentence}`}
+              onClick={() => onToggle(field.id)}>
+              {expanded ? COPY.mask : COPY.reveal}
+            </button>
+          </>
+        )}
       </div>
       {disclosure ? (
         locked ? <span class="field-value" aria-disabled="true">{COPY.lockedFieldDetails}</span> :
@@ -245,18 +256,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
       ) : (
         <>
           {displayed}
-          <div class="field-actions">
-            {field.sensitive && (
-              <button type="button" class="text-button" disabled={locked}
-                aria-controls={valueId} aria-expanded={expanded}
-                aria-label={`${expanded ? COPY.mask : COPY.reveal} ${sentence}`}
-                onClick={() => onToggle(field.id)}>
-                {expanded ? COPY.mask : COPY.reveal}
-              </button>
-            )}
-            {!literal && copy}
-          </div>
-          {literal && copy}
+          {labelCopy ? copy : <div class="field-actions">{copy}</div>}
           {receipt}
         </>
       )}

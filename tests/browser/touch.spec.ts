@@ -175,3 +175,30 @@ test("a crowded screenshot keeps four distinct touch targets after rotation", as
     await page.getByRole("button", { name: "Scan again" }).tap();
   }
 });
+
+test("a repeated tap on Reveal masks the password without copying it", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: async () => { document.body.dataset.copied = "yes"; },
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoControlled(page);
+  await choose(page, "multi-selection");
+  await page.getByRole("button", { name: /code 2.*wi-fi/i }).tap();
+  const reveal = page.getByRole("button", { name: "Reveal password" });
+  await reveal.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const target = (await reveal.boundingBox())!;
+  const tap = () => page.touchscreen.tap(
+    Math.floor(target.x + target.width / 2), Math.floor(target.y + target.height / 2),
+  );
+  await tap();
+  const password = page.locator("#field-value-password");
+  await expect(password).toHaveText("correct horse battery staple");
+  await tap();
+  await expect(page.locator("body")).not.toHaveAttribute("data-copied");
+  await expect(password).toHaveText("••••••••");
+  await reveal.tap();
+  await page.getByRole("button", { name: "Copy displayed text for password" }).tap();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", "yes");
+});
