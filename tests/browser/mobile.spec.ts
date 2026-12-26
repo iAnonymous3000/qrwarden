@@ -265,7 +265,7 @@ test("keeps the camera surface reachable in portrait and short landscape", async
   await gotoControlled(page);
   await page.getByRole("button", { name: "Scan with camera" }).click();
   await expect(
-    page.getByRole("heading", { name: "Hold the QR code inside the frame" }),
+    page.getByRole("heading", { name: "Center the QR code" }),
   ).toBeVisible();
   await expect(page.getByText(COPY.startingCamera, { exact: true })).toBeVisible();
   const cancel = page.getByRole("button", { name: COPY.cancel });

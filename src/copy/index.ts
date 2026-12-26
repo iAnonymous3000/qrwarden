@@ -161,14 +161,14 @@ export const COPY = Object.freeze({
   cameraPausedHeading: "Camera paused.",
   cameraPausedBody:
     "Scanning stopped while QRWarden was in the background. Tap Resume scanning to continue.",
-  lookingForCode: "Looking for a code…",
+  lookingForCode: "Scanning the full camera view…",
   startingCamera: "Starting camera…",
   torchUnavailableBody:
-    "The torch setting could not be changed. Scanning is still active.",
+    "Flashlight unavailable. Still scanning.",
   zoomUnavailableBody:
-    "The zoom setting could not be changed. Scanning is still active.",
+    "Zoom unavailable. Still scanning.",
   switchUnavailableBody:
-    "QRWarden could not switch cameras. Scanning continues with the previous camera.",
+    "Couldn’t switch. Still using the previous camera.",
   installIphoneHeading: "iPhone or iPad",
   installIphone:
     "Open Share, choose Add to Home Screen, leave Open as Web App turned on when it is shown, then open QRWarden from its Home Screen icon while online. Wait for Ready offline before using it offline.",
@@ -228,13 +228,14 @@ export const COPY = Object.freeze({
   readingHeading: "Reading image…",
   readingBody: "The image is being decoded on this device.",
   cameraEyebrow: "Camera scan",
-  cameraHeading: "Hold the QR code inside the frame",
+  cameraHeading: "Center the QR code",
   videoPreviewLabel: "Live camera preview",
   cameraSelectLabel: "Camera",
   cameraSelectedAutomatically: "Camera selected automatically",
   zoomLabel: "Zoom",
-  torchOn: "Turn torch on",
-  torchOff: "Turn torch off",
+  flashlight: "Flashlight",
+  torchOn: "On",
+  torchOff: "Off",
   selectionEyebrow: "Multiple codes",
   selectionCloseup: "Close-up",
   rowLabel: "Row",

@@ -674,8 +674,8 @@ test("offers a real camera restart after background suspension", async ({
 
   await gotoControlled(page);
   await page.getByRole("button", { name: "Scan with camera" }).click();
-  await expect(page.getByRole("heading", { name: "Hold the QR code inside the frame" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Hold the QR code inside the frame" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeFocused();
   await expect(page.locator(".camera-search-status")).toHaveText(
     new RegExp(`${COPY.startingCamera}|${COPY.lookingForCode}`, "u"),
   );
@@ -703,7 +703,7 @@ test("offers a real camera restart after background suspension", async ({
   const resume = page.getByRole("button", { name: COPY.resumeScanning });
   await expect(resume).toBeEnabled();
   await resume.click();
-  await expect(page.getByRole("heading", { name: "Hold the QR code inside the frame" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { __qrwardenFakeCamera: { calls: number } })
       .__qrwardenFakeCamera.calls,
@@ -821,7 +821,7 @@ test("shows and switches from the camera that is actually active", async ({
   await expect(camera.locator("option:checked")).toHaveText("Rear camera");
 
   const zoom = page.getByRole("slider", { name: "Zoom" });
-  const torch = page.getByRole("button", { name: "Turn torch on" });
+  const torch = page.getByRole("button", { name: "Flashlight" });
   await expect(page.locator(".camera-notice-region")).toHaveCount(1);
   await expect(page.locator(".camera-notice-region")).toBeEmpty();
   await expect(page.locator(".camera-control-label output")).toHaveAttribute(

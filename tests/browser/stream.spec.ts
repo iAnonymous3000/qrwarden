@@ -70,3 +70,88 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(page.locator("#field-value-password")).toContainText("••");
   await expect(page.locator(".result-actions button")).toHaveCount(1);
 });
+
+test("guides sit on the live picture and optional camera controls stay usable", async ({ page }) => {
+  await page.addInitScript(() => {
+    let calls = 0;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices: async () => calls === 1 ? [] : ["Back camera", "Front camera"]
+          .map((label, index) => ({ label, deviceId: String(index), kind: "videoinput" })),
+        getUserMedia: async () => {
+          const canvas = document.createElement("canvas");
+          const portrait = ++calls < 3;
+          canvas.width = portrait ? 540 : 960;
+          canvas.height = portrait ? 960 : 540;
+          const context = canvas.getContext("2d", { alpha: false })!;
+          const stream = canvas.captureStream(10);
+          const track = stream.getVideoTracks()[0]!;
+          if (calls > 1) {
+            let torch = false;
+            let skip = true;
+            Object.defineProperties(track, {
+              getSettings: { value: () => ({ deviceId: "0", zoom: 1, torch }) },
+              getCapabilities: { value: () => ({ torch: true, zoom: { min: 1, max: 3 } }) },
+              applyConstraints: { value: async () => {
+                if (!skip) torch = !torch;
+                skip = false;
+              } },
+            });
+          }
+          const timer = window.setInterval(() => {
+            if (track.readyState === "ended") return clearInterval(timer);
+            context.fillStyle = context.fillStyle === "#ffffff" ? "#fffffe" : "#ffffff";
+            context.fillRect(0, 0, 1, 1);
+          }, 100);
+          return stream;
+        },
+      },
+    });
+  });
+  await gotoControlled(page);
+  const cancel = page.getByRole("button", { name: "Cancel" });
+  for (const [width, height, controls] of [[320, 568, false], [320, 568, true], [740, 360, true]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator(".source-camera").click();
+    await page.waitForFunction(() => {
+      const video = document.querySelector("video");
+      return video && video.currentTime > 0.1 && !document.querySelector(".camera-prompt");
+    });
+
+    // Exclude letterboxing. A guide can be inside <video> but outside its picture.
+    const geometry = await page.locator("video").evaluate((video: HTMLVideoElement) => {
+      const box = video.getBoundingClientRect();
+      const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+      const w = scale * video.videoWidth;
+      const h = scale * video.videoHeight;
+      const left = box.x + (box.width - w) / 2;
+      const top = box.y + (box.height - h) / 2;
+      const inside = [...document.querySelectorAll(".corner")].filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= left && rect.right <= left + w &&
+          rect.top >= top && rect.bottom <= top + h;
+      });
+      return { width: w, visibleCorners: inside.length, overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(geometry.visibleCorners).toBe(4);
+    expect(geometry.overflow).toBe(0);
+    if (!controls) expect(geometry.width).toBeGreaterThan(200);
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".camera-search-status")).toBeInViewport({ ratio: 1 });
+    if (controls) {
+      const flashlight = page.getByRole("button", { name: "Flashlight" });
+      for (const target of [page.getByRole("combobox"), page.getByRole("slider"), flashlight]) {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await flashlight.click();
+      await expect(page.getByRole("status").filter({ hasText: "Flashlight unavailable" })).toBeVisible();
+      await expect(flashlight).toHaveAttribute("aria-pressed", "false");
+      await flashlight.click();
+      await expect(flashlight).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".camera-notice")).toHaveCount(0);
+    }
+    await cancel.click();
+  }
+});

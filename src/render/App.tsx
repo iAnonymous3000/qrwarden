@@ -739,6 +739,7 @@ export function App(props: AppProps) {
         if (!ownsView()) return;
         setCameraUi((current) => ({
           ...current,
+          notice: null,
           zoom: capabilities.zoom,
           zoomValue: capabilities.zoomValue ?? capabilities.zoom?.min ?? current.zoomValue,
           torchAvailable: capabilities.torch,
@@ -1075,32 +1076,29 @@ export function App(props: AppProps) {
                 muted
                 playsInline
               />
-              <span class="corner corner-a" aria-hidden="true" />
-              <span class="corner corner-b" aria-hidden="true" />
-              <span class="corner corner-c" aria-hidden="true" />
-              <span class="corner corner-d" aria-hidden="true" />
+              <div class="guide-area" aria-hidden="true">
+                <div class="guide-square">
+                  <span class="corner corner-a" />
+                  <span class="corner corner-b" />
+                  <span class="corner corner-c" />
+                  <span class="corner corner-d" />
+                </div>
+              </div>
             </div>
-            <p class="camera-search-status" role="status">
-              {cameraUi.starting ? COPY.startingCamera : COPY.lookingForCode}
-            </p>
-            <div
-              class="camera-notice-region"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {cameraUi.notice !== null ? (
-                <p class="camera-notice">
-                  <span key={cameraUi.noticeNonce}>
+            <p class="camera-search-status" role="status" aria-atomic="true">
+              {cameraUi.notice === null && (cameraUi.starting ? COPY.startingCamera : COPY.lookingForCode)}
+              <span class="camera-notice-region">
+                {cameraUi.notice !== null && (
+                  <span class="camera-notice" key={cameraUi.noticeNonce}>
                     {cameraUi.notice === "torch-unavailable"
                       ? COPY.torchUnavailableBody
                       : cameraUi.notice === "zoom-unavailable"
                         ? COPY.zoomUnavailableBody
                         : COPY.switchUnavailableBody}
                   </span>
-                </p>
-              ) : null}
-            </div>
+                )}
+              </span>
+            </p>
             <div class="camera-controls" aria-busy={cameraTaskBusy}>
               {cameraUi.devices.length > 1 ? (
                 <label>
@@ -1149,13 +1147,7 @@ export function App(props: AppProps) {
                       if (rejectWhileCameraTaskInFlight()) return;
                       const value = event.currentTarget.valueAsNumber;
                       const task = cameraRef.current?.setZoom(value);
-                      if (task === undefined) return;
-                      trackCameraTask(task);
-                      void task.then((applied) => {
-                        if (applied !== null && viewRef.current === view) {
-                          setCameraUi((current) => ({ ...current, zoomValue: applied }));
-                        }
-                      });
+                      if (task !== undefined) trackCameraTask(task);
                     }}
                   />
                 </label>
@@ -1170,15 +1162,11 @@ export function App(props: AppProps) {
                     if (rejectWhileCameraTaskInFlight()) return;
                     const enabled = !cameraUi.torchEnabled;
                     const task = cameraRef.current?.setTorch(enabled);
-                    if (task === undefined) return;
-                    trackCameraTask(task);
-                    void task.then((applied) => {
-                      if (viewRef.current !== view) return;
-                      setCameraUi((current) => ({ ...current, torchEnabled: applied }));
-                    });
+                    if (task !== undefined) trackCameraTask(task);
                   }}
                 >
-                  {cameraUi.torchEnabled ? COPY.torchOff : COPY.torchOn}
+                  {COPY.flashlight}{" "}
+                  <span aria-hidden="true">{cameraUi.torchEnabled ? COPY.torchOn : COPY.torchOff}</span>
                 </button>
               ) : null}
             </div>

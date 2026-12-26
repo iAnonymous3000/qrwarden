@@ -422,89 +422,55 @@ export class CameraController<Result> {
     this.#onProblem("camera-could-not-start");
   }
 
-  /**
-   * Applies a track constraint under a deadline.
-   *
-   * Both callers advance the epoch before awaiting, which cancels the scan
-   * loop's pending timer, and only reschedule it once the await returns. A
-   * constraint call that never settles — device firmware work, and torch and
-   * zoom are the two that stall on real Android hardware — therefore ends
-   * scanning for the rest of the session: the preview stays live while nothing
-   * is ever decoded again, with no error and no way back. Rejecting on the
-   * deadline routes an overrun into the existing failure path, which restores
-   * the previous value, reports the control as unavailable, and restarts the
-   * loop. A late settlement afterwards is harmless; the constraint simply
-   * takes effect, and the epoch guard keeps it from writing stale state.
-   */
-  async #applyWithDeadline(
-    track: MediaStreamTrack,
-    constraints: MediaTrackConstraints,
-  ): Promise<void> {
-    let timer: number | undefined;
-    try {
-      await Promise.race([
-        track.applyConstraints(constraints),
-        new Promise<never>((_, reject) => {
-          timer = window.setTimeout(
-            () => reject(new DOMException("Constraint deadline exceeded", "TimeoutError")),
-            CONSTRAINT_TIMEOUT_MS,
-          );
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) window.clearTimeout(timer);
-    }
-  }
-
   async setTorch(enabled: boolean): Promise<boolean> {
-    const track = this.#stream?.getVideoTracks()[0];
-    if (track === undefined) {
-      return this.#torch;
-    }
-    const previous = this.#torch;
-    const epoch = this.#advanceEpoch();
-    try {
-      await this.#applyWithDeadline(track, { advanced: [{ torch: enabled } as MediaTrackConstraintSet] });
-      if (epoch !== this.#epoch) {
-        return this.#torch;
-      }
-      this.#torch = enabled;
-      this.#schedule(0);
-      return this.#torch;
-    } catch {
-      if (epoch === this.#epoch) {
-        this.#torch = previous;
-        this.#onProblem("torch-unavailable");
-        this.#schedule(0);
-      }
-      return this.#torch;
-    }
+    await this.#adjust({ torch: enabled });
+    return this.#torch;
   }
 
   async setZoom(value: number): Promise<number | null> {
+    if (Number.isFinite(value)) await this.#adjust({ zoom: value });
+    return this.#lastZoom;
+  }
+
+  // Advanced constraints can be skipped, and applying one setting may reset
+  // the other. Only the current track can report what actually changed.
+  async #adjust(request: { torch: boolean } | { zoom: number }): Promise<void> {
     const track = this.#stream?.getVideoTracks()[0];
-    if (track === undefined || !Number.isFinite(value)) {
-      return this.#lastZoom;
-    }
+    if (track === undefined) return;
+    const current = (): boolean => this.#stream?.getVideoTracks()[0] === track;
     const epoch = this.#advanceEpoch();
+    let timer: number | undefined;
+    let expired = false;
+    let failed = false;
     try {
-      await this.#applyWithDeadline(track, { advanced: [{ zoom: value } as MediaTrackConstraintSet] });
-      if (epoch !== this.#epoch) {
-        return this.#lastZoom;
-      }
-      const settings = settingsFor(track);
-      this.#lastZoom = settings.zoom ?? value;
-      this.#schedule(0);
-      return this.#lastZoom;
+      const applied = track.applyConstraints({ advanced: [request as MediaTrackConstraintSet] });
+      await Promise.race([
+        applied.then(() => {
+          // Expiration can resume scanning but cannot cancel a device change.
+          // Re-read the active track, never replay an old requested value.
+          if (expired && current()) this.#publishCapabilities(track);
+        }),
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => {
+            expired = true;
+            reject(new DOMException("Constraint deadline exceeded", "TimeoutError"));
+          }, CONSTRAINT_TIMEOUT_MS);
+        }),
+      ]);
     } catch {
-      if (epoch === this.#epoch) {
-        const settings = settingsFor(track);
-        this.#lastZoom = settings.zoom ?? this.#lastZoom;
-        this.#onProblem("zoom-unavailable");
-        this.#schedule(0);
-      }
-      return this.#lastZoom;
+      failed = true;
+    } finally {
+      if (timer !== undefined) window.clearTimeout(timer);
     }
+    if (!current()) return;
+    this.#publishCapabilities(track);
+    if ("torch" in request) {
+      if (failed || this.#torch !== request.torch) this.#onProblem("torch-unavailable");
+    } else if (failed || this.#lastZoom !== request.zoom) {
+      this.#onProblem("zoom-unavailable");
+    }
+    // A resize during the request may already have resumed the decode loop.
+    if (epoch === this.#epoch) this.#schedule(0);
   }
 
   orientationChanged(): void {
@@ -657,8 +623,10 @@ export class CameraController<Result> {
     const rawZoom = capabilities.zoom;
     const zoom =
       rawZoom !== undefined &&
-      typeof rawZoom.min === "number" &&
-      typeof rawZoom.max === "number"
+      typeof settings.zoom === "number" && Number.isFinite(settings.zoom) &&
+      typeof rawZoom.min === "number" && Number.isFinite(rawZoom.min) &&
+      typeof rawZoom.max === "number" && Number.isFinite(rawZoom.max) &&
+      rawZoom.max > rawZoom.min
         ? {
             min: rawZoom.min,
             max: rawZoom.max,
@@ -670,7 +638,7 @@ export class CameraController<Result> {
     this.#onCapabilities({
       zoom,
       zoomValue: this.#lastZoom,
-      torch: capabilities.torch === true,
+      torch: capabilities.torch === true && typeof settings.torch === "boolean",
       torchEnabled: this.#torch,
     });
   }

@@ -972,6 +972,50 @@ describe("CameraController timeout and constraints", () => {
     harness.controller.cancel();
   });
 
+  it("reads back both controls if the device silently skips an advanced constraint", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    harness.track.applyConstraints.mockResolvedValueOnce(undefined);
+    await expect(harness.controller.setTorch(true)).resolves.toBe(false);
+    expect(harness.onProblem).toHaveBeenCalledWith("torch-unavailable");
+
+    await harness.controller.setTorch(true);
+    harness.track.applyConstraints.mockImplementationOnce(async () => {
+      harness.track.settings.torch = false;
+    });
+    await expect(harness.controller.setZoom(3)).resolves.toBe(1);
+    expect(harness.onProblem).toHaveBeenCalledWith("zoom-unavailable");
+    expect(harness.onCapabilities).toHaveBeenLastCalledWith(expect.objectContaining({
+      torchEnabled: false, zoomValue: 1,
+    }));
+    harness.controller.cancel();
+  });
+
+  it("refreshes from a late track change only while that same camera is active", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const late = deferred<void>();
+    harness.track.applyConstraints.mockImplementationOnce(() => late.promise);
+    const task = harness.controller.setTorch(true);
+    await vi.advanceTimersByTimeAsync(5_001);
+    await expect(task).resolves.toBe(false);
+    harness.track.settings.torch = true;
+    late.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onCapabilities).toHaveBeenLastCalledWith(expect.objectContaining({
+      torchEnabled: true,
+    }));
+
+    const stopped = deferred<void>();
+    harness.track.applyConstraints.mockImplementationOnce(() => stopped.promise);
+    const zoom = harness.controller.setZoom(2);
+    harness.controller.cancel();
+    harness.onCapabilities.mockClear();
+    stopped.resolve();
+    await zoom;
+    expect(harness.onCapabilities).not.toHaveBeenCalled();
+  });
+
   it("keeps scanning when a constraint call never settles", async () => {
     // setTorch/setZoom advance the epoch first, which cancels the scan loop's
     // pending timer, and only reschedule it once applyConstraints returns. A

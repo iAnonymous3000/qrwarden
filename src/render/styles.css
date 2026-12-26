@@ -299,21 +299,45 @@ footer p { margin: 0; }
 .section-heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; margin-bottom: 1.4rem; }
 .section-heading h1 { margin: .25rem 0; font-size: clamp(1.45rem, 4vw, 2.25rem); letter-spacing: -.04em; }
 .section-heading p { color: var(--muted); }
-.video-frame { position: relative; width: min(100%, 760px); aspect-ratio: 4 / 3; margin: 0 auto; overflow: hidden; border-radius: 1rem; background: #0c0a09; }
-.video-frame video { width: 100%; height: 100%; object-fit: contain; }
-.corner { position: absolute; width: 55px; height: 55px; border-color: var(--scan-guide); border-style: solid; filter: drop-shadow(0 0 1.5px #211e1c); }
-.corner-a { top: 8%; left: 8%; border-width: 4px 0 0 4px; }
-.corner-b { top: 8%; right: 8%; border-width: 4px 4px 0 0; }
-.corner-c { bottom: 8%; right: 8%; border-width: 0 4px 4px 0; }
-.corner-d { bottom: 8%; left: 8%; border-width: 0 0 4px 4px; }
-.camera-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 1.2rem; }
+/* Fit the incoming frame without clipping or inventing pixels. The guide
+   follows the smaller side of the actual video, including after rotation. */
+.scanner-panel {
+  --preview-height: max(11rem, min(42rem, 100svh - 16rem));
+  max-width: 48rem;
+}
+.scanner-panel .section-heading { align-items: center; margin-bottom: 1rem; }
+.scanner-panel .eyebrow { margin: 0 0 .35rem; }
+.video-frame { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; border-radius: 1rem; background: #0c0a09; }
+.video-frame video { display: block; max-width: 100%; max-height: var(--preview-height); object-fit: contain; }
+.video-frame:has(.camera-prompt) { width: min(100%, var(--preview-height)); aspect-ratio: 4 / 3; }
+.video-frame:has(.camera-prompt) video { width: 100%; height: 100%; }
+.guide-area { position: absolute; inset: 0; display: grid; place-items: center; container-type: size; pointer-events: none; }
+.guide-square { position: relative; width: 79cqmin; aspect-ratio: 1; }
+.corner { position: absolute; width: 19%; height: 19%; border-color: var(--scan-guide); border-style: solid; filter: drop-shadow(0 0 1.5px #211e1c); }
+.corner-a { top: 0; left: 0; border-width: 4px 0 0 4px; }
+.corner-b { top: 0; right: 0; border-width: 4px 4px 0 0; }
+.corner-c { bottom: 0; right: 0; border-width: 0 4px 4px 0; }
+.corner-d { bottom: 0; left: 0; border-width: 0 0 4px 4px; }
+.camera-controls { display: flex; max-width: 24rem; margin-inline: auto; flex-wrap: wrap; align-items: end; justify-content: center; gap: .65rem; }
+.camera-controls:not(:empty) { margin-top: .9rem; }
+.camera-controls label:has(select) { position: relative; width: 100%; }
+.camera-controls label:has(select)::after {
+  content: ""; pointer-events: none; position: absolute; bottom: 1.15rem; right: 1rem;
+  width: .45rem; height: .45rem; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.camera-controls label:has(input) { flex: 1 1 6rem; max-width: 14rem; }
+.camera-controls input[type="range"] { width: 100%; margin: 0; }
+.camera-controls .secondary-button { font-size: .9rem; padding: .65rem .6rem; }
+.camera-controls button span { display: inline-block; min-width: 1.75em; }
+.camera-controls button[aria-pressed="true"] { background: var(--gold); color: #211e1c; border-color: currentColor; }
 .camera-controls label { display: grid; gap: .35rem; font-size: .82rem; font-weight: 700; }
 .camera-control-label { display: flex; justify-content: space-between; gap: 1rem; }
 .camera-control-label output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .camera-controls select, .camera-controls input { min-height: 44px; }
-.camera-controls select { padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .45rem; color: var(--ink); background: var(--paper); font-size: 1rem; }
+.camera-controls select { appearance: none; width: 100%; padding: .55rem 2.35rem .55rem .7rem; border: 1px solid var(--line); border-radius: .45rem; color: var(--ink); background: var(--paper); font-size: 1rem; }
 .camera-controls input[type="range"] { accent-color: var(--accent); }
-.camera-notice { padding: .8rem; border-radius: .65rem; background: var(--accent-surface); color: var(--accent-text); text-align: center; }
+.camera-notice { color: var(--accent-text); font-weight: 640; }
 .camera-search-status { margin: .9rem 0 0; color: var(--muted); text-align: center; font-size: .88rem; }
 
 .primary-button, .review-button, .secondary-button { min-height: 46px; padding: .7rem 1.1rem; border-radius: .55rem; font-weight: 640; transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
@@ -363,15 +387,38 @@ footer p { margin: 0; }
   .section-heading > div { flex: 1 1 9rem; }
   .section-heading button { padding-inline: .7rem; }
 }
-@media (orientation: landscape) and (max-height: 500px) {
-  .view-camera .site-header, .view-camera footer, .view-camera .offline-strip, .view-camera .strip-feedback { display: none; }
-  .view-camera .main-content { padding-top: env(safe-area-inset-top); }
+@media (max-width: 50rem), (max-height: 32rem) {
+  .view-camera .site-header, .view-camera footer { display: none; }
+  .view-camera .main-content { padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); }
   .view-camera .version-lock-banner { margin-top: .5rem; padding: .6rem .8rem; }
   .view-camera .version-lock-banner p { margin-top: .1rem; }
-  .scanner-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0 1rem; align-items: start; margin: 1rem auto; }
-  .scanner-panel .section-heading { grid-column: 1; margin-bottom: .5rem; }
-  .scanner-panel .video-frame { grid-column: 2; grid-row: 1 / span 4; width: min(100%, max(8rem, calc(133.333dvh - 9.333rem))); }
-  .scanner-panel .camera-search-status, .scanner-panel .camera-notice-region, .scanner-panel .camera-controls { grid-column: 1; }
+  .scanner-panel:has(.camera-controls > *) { --controls-height: 5rem; }
+  .scanner-panel:has(.camera-controls select):has(.camera-controls > :nth-child(2)) { --controls-height: 10rem; }
+  .scanner-panel {
+    margin-block: 1rem;
+    --preview-height: max(10rem, calc(100svh - 10rem - var(--controls-height, 0rem) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+}
+@media (orientation: landscape) and (min-width: 51rem), (orientation: landscape) and (max-height: 32rem) {
+  .view-camera .main-content { display: flex; flex-direction: column; justify-content: center; }
+  .scanner-panel {
+    display: grid; width: 100%; max-width: none;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr);
+    grid-template-rows: auto max-content auto; align-items: start; column-gap: clamp(1rem, 3vw, 3rem);
+    margin: 1rem auto;
+    --preview-height: max(12rem, min(45rem, 100svh - 12rem));
+  }
+  .scanner-panel .section-heading { grid-column: 1; align-self: end; margin: 0; flex-direction: column; gap: .75rem; align-items: start; }
+  .scanner-panel .section-heading > div { flex: none; max-width: 100%; }
+  .scanner-panel .video-frame { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+  .scanner-panel .camera-search-status, .scanner-panel .camera-controls { grid-column: 1; text-align: start; }
+  .scanner-panel .camera-controls { width: 100%; margin-inline: 0; justify-content: start; }
+}
+@media (orientation: landscape) and (max-height: 32rem) {
+  .scanner-panel { --preview-height: max(8rem, calc(100svh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))); }
+  .scanner-panel .section-heading h1 { font-size: 1.35rem; }
+  .scanner-panel:has(.camera-controls > *) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+  .scanner-panel .camera-controls { gap: .4rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
