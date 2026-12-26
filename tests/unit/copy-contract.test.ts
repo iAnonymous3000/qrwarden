@@ -13,12 +13,12 @@ const SOURCE_SHA256: Readonly<Record<string, string>> = {
   "index.ts": "234450ba710c6ac8be379a7a6069da5dc6636c8967927e7b93b4a0da9aa9095c",
   "locale.ts": "25d5b29e629a58c0fe772b5ff97830fd68f0064b2fbeb79b0326ff170539055e",
   "evidence.ts": "1307803b3c27a93131567b6a0b2efca539d034c1438920979935927895ca9ce0",
-  "locales/en.ts": "08f9620cb32266988571ff9a6fc46141f84c608f35199868fad457ae476242a9",
-  "locales/es.ts": "30deb755505a0019b5ac37275da902bf903035a9d85c5b0f0c2b93854ee27ba9",
+  "locales/en.ts": "043811777b28ef6f577396a5f96d01f73f052e7d2826525e4e4d78b21e9fd6ab",
+  "locales/es.ts": "60d2c9b4b53de4563e8d2b4b8e3f0f6d91f79f2db0b100771cecf197f29c496d",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "1b3076e3afcb2f9962f2846cba3b2c84a88375714fec144b91f40471d82278e3";
-const COPY_KEY_COUNT = 244;
+  "62b611d4a93a5c97606eda5c29d2c1282152a5bd8aea0fb6c159c9f1d1b2a9c7";
+const COPY_KEY_COUNT = 245;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");

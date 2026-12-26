@@ -23,6 +23,7 @@ test("renders the Spanish locale end to end at narrow mobile width", async ({ pa
     page.getByRole("heading", { name: ES_COPY.reviewHeading }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(ES_COPY.actualDestination)).toBeVisible();
+  await expect(page.getByText(ES_COPY.redirectCaution)).toBeVisible();
 
   // Analyzer evidence renders language-of-parts: signal titles and field
   // labels translate, while parametric detail sentences stay English and

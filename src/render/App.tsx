@@ -1630,6 +1630,7 @@ export function App(props: AppProps) {
                         </bdi>
                       </>
                     )}
+                    <p class="microcopy">{COPY.redirectCaution}</p>
                   </div>
                 ) : null}
               </div>
@@ -1687,15 +1688,12 @@ export function App(props: AppProps) {
                   </ul>
                 </section>
               ) : null}
-              {/* The decision sits directly under the reasons for it. Before,
-                  the whole decoded-contents table and the offline-limits note
-                  came first, which put the primary action about 950px below
-                  the last signal on a desktop viewport. */}
+              {/* A direct open is an option, never a recommendation. */}
               <div class="result-actions">
               {report.actionPolicy === "open-web" && site !== null && destination !== null ? (
                 <button
                   type="button"
-                  class="primary-button action-button"
+                  class="secondary-button action-button"
                   disabled={locked}
                   onClick={(event) =>
                     navigation.openReviewedLink(event, view.active, null)

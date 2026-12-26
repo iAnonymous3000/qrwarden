@@ -1061,6 +1061,8 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
   await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
   await expect(page.locator(".destination-origin")).toHaveText("https://fictional-team.pages.dev");
+  await expect(page.locator(".destination-card")).toContainText(COPY.redirectCaution);
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveClass(/secondary-button/u);
   const address = await page.locator(".destination-card").boundingBox();
   const open = await page.getByRole("button", { name: COPY.openLink }).boundingBox();
   expect(address!.y + address!.height).toBeLessThanOrEqual(open!.y);
@@ -1070,6 +1072,7 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   await expect(page.locator(".site-name")).toHaveText("example.org");
   await expect(page.locator(".destination-origin")).toHaveText("https://books.example.org");
   await expect(page.locator(".destination-card")).not.toContainText("catalogue");
+  await expect(page.locator(".destination-card")).toContainText(COPY.redirectCaution);
   await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
   await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
 });
@@ -1099,6 +1102,26 @@ test("reveals only the embedded host, omits it from the summary and masks it aga
   await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
   await expect(reveal).toBeEnabled();
   await expect(hosts).toHaveCount(0);
+});
+
+test("distinguishes QR Kanji from unmarked bytes and keeps an alternative masked", async ({ page }) => {
+  await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  const alternative = page.locator("#field-value-possible-shift-jis");
+  await picker.setInputFiles(new URL("../corpus/tokyo-kanji.png", import.meta.url).pathname);
+  await page.getByText("Show text", { exact: true }).click();
+  await expect(page.locator("details[open] bdi.field-value")).toHaveText("東京");
+  await expect(alternative).toHaveCount(0);
+  await page.getByRole("button", { name: COPY.scanAnother }).click();
+  await picker.setInputFiles(new URL("../corpus/tokyo-byte.png", import.meta.url).pathname);
+  const reveal = page.getByRole("button", { name: /^Reveal possible Japanese text/iu });
+  await expect(reveal).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("東京");
+  await reveal.click();
+  await expect(alternative).toHaveText("東京");
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Mask possible Japanese text/iu }).click();
+  await expect(page.locator("main")).not.toContainText("東京");
 });
 
 test("withholds copy on a partial address and shows the missing character count", async ({ page }) => {

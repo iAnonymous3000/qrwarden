@@ -15,7 +15,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Los escaneos se quedan en este navegador. QRWarden no sube imágenes ni el contenido de los códigos.",
   noReviewHeading: "Comprueba la dirección.",
   noReviewBody:
-    "Compara el dominio con uno que conozcas. QRWarden no ha visitado el sitio ni ha seguido redirecciones.",
+    "Compara el nombre del sitio con una dirección que conozcas.",
   openingDisabledHeading: "Apertura desactivada.",
   userInfoBody: "El host aparece después de la arroba (@). El texto anterior puede parecer otro sitio.",
   unavailableLinkBody: "QRWarden no pudo confirmar la dirección completa para abrirla. Revisa los detalles.",
@@ -27,7 +27,7 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     "Revisa el contenido decodificado abajo. QRWarden no actúa sobre este tipo de código.",
   rawBytesHeading: "No se pudo confirmar la codificación.",
   rawBytesBody:
-    "QRWarden no pudo confirmar cómo está codificado este texto, así que se muestra en bytes. QRWarden no adivina codificaciones.",
+    "QRWarden no pudo leer estos bytes como texto con una codificación compatible. Puedes ver una muestra hexadecimal abajo.",
   emptyHeading: "Código QR vacío.",
   emptyBody: "Este código QR no contiene datos.",
   launchNotice:
@@ -239,7 +239,8 @@ export const ES_COPY: CopyDictionary = Object.freeze({
     `Código ${index}, ${position}, ${kind}`,
   domainToCheck: "Dominio que debes comprobar",
   hostToCheck: "Host que debes comprobar",
-  actualDestination: "Primera dirección · detalles ocultos",
+  actualDestination: "Primera dirección · resumen",
+  redirectCaution: "Esta dirección puede redirigirte a otro sitio. QRWarden no la ha visitado ni ha comprobado quién gestiona el sitio.",
   signalsHeading: "Detalles a tener en cuenta",
   signalExplainerSummary: "Qué significa esto",
   revealEmbedded: "Mostrar hosts incluidos",

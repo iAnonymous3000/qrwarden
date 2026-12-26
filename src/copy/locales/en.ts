@@ -14,7 +14,7 @@ export const EN_COPY = Object.freeze({
     "Scans stay in this browser. QRWarden does not upload images or QR contents.",
   noReviewHeading: "Check the address.",
   noReviewBody:
-    "Compare the domain with one you know. QRWarden has not visited this site or followed redirects.",
+    "Compare the site name below with an address you know.",
   openingDisabledHeading: "Opening is disabled.",
   userInfoBody: "The host comes after the @ sign. Text before it can look like a different site.",
   unavailableLinkBody: "QRWarden could not confirm the complete address for opening. Review the details below.",
@@ -26,7 +26,7 @@ export const EN_COPY = Object.freeze({
     "Review the decoded contents below. QRWarden does not act on this code type.",
   rawBytesHeading: "Encoding could not be confirmed.",
   rawBytesBody:
-    "QRWarden could not confirm how this text is encoded, so it is shown as bytes. QRWarden does not guess encodings.",
+    "QRWarden could not read these bytes as text with a supported encoding. A hexadecimal preview is available below.",
   emptyHeading: "Empty QR code.",
   emptyBody: "This QR code does not contain any data.",
   launchNotice:
@@ -243,7 +243,8 @@ export const EN_COPY = Object.freeze({
     `Code ${index}, ${position}, ${kind}`,
   domainToCheck: "Domain to check",
   hostToCheck: "Host to check",
-  actualDestination: "First address · details hidden",
+  actualDestination: "First address · summary",
+  redirectCaution: "This address may redirect you. QRWarden has not visited it or verified who runs the site.",
   signalsHeading: "Details to notice",
   signalExplainerSummary: "What this means",
   revealEmbedded: "Reveal embedded hosts",
