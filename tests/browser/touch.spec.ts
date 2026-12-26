@@ -117,6 +117,9 @@ test("large text leaves masked and revealed content usable by touch", async ({ p
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await expect(page.locator("html")).toHaveCSS("font-size", "32px");
   await fits(page);
+  for (const source of [".source-camera", ".source-image"]) {
+    await expect(page.locator(source)).toBeInViewport({ ratio: .9 });
+  }
   await choose(page, "contact-link");
   await expect(page.locator("#embedded-hosts")).toBeHidden();
   await page.getByRole("button", { name: "Reveal site names" }).tap();
@@ -201,4 +204,37 @@ test("a repeated tap on Reveal masks the password without copying it", async ({ 
   await reveal.tap();
   await page.getByRole("button", { name: "Copy displayed text for password" }).tap();
   await expect(page.locator("body")).toHaveAttribute("data-copied", "yes");
+});
+
+test("wider text spacing keeps the full first site and both dialog actions reachable", async ({ page }) => {
+  await gotoControlled(page);
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      *:not(svg *) { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }
+      p { margin-bottom: 2em !important; }
+    `);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await fits(page);
+  await choose(page, "before-at");
+  const host = page.locator(".site-name");
+  await expect(host).toHaveText("books.example.org");
+  await expect(host).toBeInViewport({ ratio: 1 });
+  await fits(page);
+  await page.getByRole("button", { name: "Scan again" }).tap();
+  await choose(page, "long-address");
+  const review = page.getByRole("button", { name: "Review link…" });
+  await review.tap();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toBeVisible();
+  await fits(page);
+  const buttons = modal.getByRole("button");
+  await expect(buttons).toHaveCount(2);
+  for (const choice of await buttons.all()) {
+    await choice.scrollIntoViewIfNeeded();
+    await expect(choice).toBeInViewport({ ratio: 1 });
+  }
+  await modal.getByRole("button", { name: "Cancel" }).tap();
+  await expect(review).toBeFocused();
 });

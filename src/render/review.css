@@ -18,7 +18,7 @@
 .result-kind { display: flex; align-items: center; gap: .55rem; }
 .result-kind::before { content: ""; width: .66rem; height: .66rem; border-radius: .14rem; background: var(--gold); }
 #recipient { margin-top: .95rem; }
-.site-label { display: block; }
+.site-label { display: block; text-wrap: balance; }
 .site-name {
   display: block;
   font: 720 clamp(1.35rem, 5.8vw, 1.95rem)/1.24 var(--mono);
@@ -115,6 +115,7 @@ details:not([open]) > summary .summary-open-label, details[open] > summary .summ
   padding: var(--gap);
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: .55rem;
   border: 1px solid var(--edge);
   border-radius: 1rem;
   color: var(--ink);
@@ -218,4 +219,15 @@ button.selection-option { border-color: var(--line); }
   .confirm-full-url > div { max-height: 34dvh; }
   .confirm-dialog p { margin: .45rem 0; }
   .dialog-actions { margin-top: .7rem; }
+}
+
+@container app (width < 15.5rem) {
+  .result-status { display: block; }
+  .status-symbol { float: left; margin-right: .4rem; }
+  .result-status p { clear: both; }
+  .result-layout, .selection-layout { --gap: .45rem; margin-block: .5rem; }
+  .result-card, .field-row, .address-summary, .selection-option { padding: var(--gap); }
+  .selection-location { grid-column: 1 / -1; }
+  .selection-option > span:last-child { grid-row: 1; }
+  .selection-option { gap: .35rem; }
 }
