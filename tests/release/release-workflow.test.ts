@@ -88,6 +88,14 @@ describe("release workflow policy", () => {
     }
   });
 
+  it("uses one revision for the validated and browser builds", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    const missing = "both CI jobs must build the workflow revision";
+    expect(validateCiWorkflow(ci)).toEqual([]);
+    expect(validateCiWorkflow(ci.replace("${{ github.sha }}", "0000"))).toContain(missing);
+    expect(validateCiWorkflow(ci.replace("HOME: /root", "HOME: /root\n      QRWARDEN_COMMIT: stale"))).toContain(missing);
+  });
+
   it("rejects floating actions and weakened independent-build invariants", async () => {
     const release = await readFile(path.join(root, ".github/workflows/release.yml"), "utf8");
     expect(validateReleaseWorkflow(release.replace(/actions\/checkout@[0-9a-f]{40}/u, "actions/checkout@v7"))).toContainEqual(

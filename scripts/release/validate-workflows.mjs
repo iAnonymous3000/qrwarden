@@ -338,6 +338,11 @@ export function validateCiWorkflow(text) {
     }
   }
   requireText("permissions:\n  contents: read", "CI must run with read-only repository permissions");
+  const revision = "QRWARDEN_COMMIT: ${{ github.sha }}";
+  if (!effective.split(/^jobs:/mu)[0].includes("env:\n  " + revision) ||
+      occurrences(effective, "QRWARDEN_COMMIT:") !== 1) {
+    errors.push("both CI jobs must build the workflow revision");
+  }
   requireText("npm run validate", "CI must run the source and unit contract suite");
   requireText("npm run build", "CI must build the closed production artifact");
   requireText("npm run verify:reproducible", "CI must verify local byte reproducibility");

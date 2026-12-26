@@ -1395,9 +1395,8 @@ test("serves the closed production response contract", async ({ page, request })
     "require-trusted-types-for 'script'",
   );
   expect(headers["permissions-policy"]).toBe(expectedPermissionsPolicy);
-  expect(headers["x-qrwarden-release"]).toMatch(
-    /^v0\.1\.0\+[0-9a-f]{40}$/,
-  );
+  const revision = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
+  expect(headers["x-qrwarden-release"]).toBe(`v0.1.0+${revision}`);
 
   const canonical = await request.get("/index.html", { maxRedirects: 0 });
   expect(canonical.status()).toBe(307);

@@ -5,16 +5,22 @@ Release builds use Node.js 24.18.0 and npm 11.16.0 inside `node:24.18.0-bookworm
 The exact signed release commit must be a clean, protected-main, signed 40-character commit. Version metadata, changelog, tag candidate, About metadata, manifest metadata, and release marker must agree. Each build sets:
 
 ```sh
-SOURCE_DATE_EPOCH=<release commit committer timestamp>
-TZ=UTC
-LC_ALL=C
-LANG=C
+export QRWARDEN_COMMIT="$(git rev-parse HEAD)"
+export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+export TZ=UTC LC_ALL=C LANG=C
 umask 022
 npm ci --ignore-scripts=false --strict-allow-scripts --cache <empty-job-local-directory>
 npm run build
 ```
 
 The committed `.npmrc` defaults to `ignore-scripts=true` and `strict-allow-scripts=true`, so an unqualified install skips lifecycle scripts and any deliberate scripts-on override remains fail-closed. Release builds retain the explicit strict flag for review visibility, use npm 11.16.0's native exact `allowScripts` policy, and exercise approved, denied, and unreviewed synthetic hooks before installing the release graph.
+
+For ordinary CI, both jobs build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. The browser job regenerates that manifest after its tests and requires an identical digest. To compare your own clean build of the same commit with the **Record the verified distribution** step, run:
+
+```sh
+node scripts/release/generate-dist-files-manifest.mjs --output release-output/dist.sha256
+shasum -a 256 release-output/dist.sha256
+```
 
 The CI browser job runs on `linux/amd64` in the exact Playwright v1.66.1 Noble image pinned to manifest digest `sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`; a repository contract checks that image reference and platform, the installed package graph and browser registry, and the expected browser artifact directories before tests start. This pins the browser-test userspace input, not the runner host, kernel, hypervisor, or hardware, and therefore is browser evidence rather than whole-host bit reproducibility. Local developers may continue to install the exact package-selected revisions with `npx playwright install chromium firefox webkit`.
 
