@@ -94,9 +94,17 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(page.locator(".site-facts bdi")).toHaveText("north-lot.pages.dev");
   await expect(copy).toHaveCount(0);
   await expect(page.locator("main")).not.toContainText("CANARY-17");
+  await expect(summary).toHaveAccessibleDescription(/site name.*personal ID.*hides logins/i);
+  // At the first point the full button is visible, the exception to
+  // redaction should already be readable on a short screen.
+  await summary.evaluate((element) => element.scrollIntoView({ block: "end" }));
+  await expect(page.locator("#copy-note")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Copy displayed text for first site", exact: true })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Copy displayed text for main domain", exact: true })).toBeAttached();
   await summary.click();
   const value = await page.locator("body").getAttribute("data-write");
-  expect(value).toContain("pay.north-lot.pages.dev");
+  expect(value).toContain("First site: pay.north-lot.pages.dev");
+  expect(value).toContain("Main domain: north-lot.pages.dev");
   expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
   await page.getByText("Show original address", { exact: true }).click();
   await expect(page.locator("#field-value-original")).toHaveText(exact);

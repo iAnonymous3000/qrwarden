@@ -332,6 +332,7 @@ export function ResultView(props: ResultProps) {
   ) : null;
   const summaryTools = (
     <div class="summary-tools">
+      <p class="microcopy" id="copy-note">{site ? COPY.webSummaryNote : COPY.summaryNote}</p>
       <button type="button" class="secondary-button" disabled={locked}
         onClick={(event) => props.onCopy(event, null)} aria-describedby="copy-note">
         <CopyIcon />{COPY.copyReportButton}
@@ -339,7 +340,6 @@ export function ResultView(props: ResultProps) {
       {feedback?.target === COPY_REPORT_TARGET && (
         <p class="copy-status" aria-hidden="true">{copyFeedbackText(feedback)}</p>
       )}
-      <p class="microcopy" id="copy-note">{web ? COPY.webSummaryNote : COPY.summaryNote}</p>
     </div>
   );
   return (
@@ -427,18 +427,18 @@ export function ResultView(props: ResultProps) {
       <div class="result-details">
         <section aria-labelledby="contents-title">
           <h2 id="contents-title">{COPY.contentsHeading}</h2>
-          {parts && (
+          {parts ? (
             <div class="address-summary">
-              <span>{COPY.actualDestination}</span>
+              <span>{COPY.addressSummaryLabel}</span>
               <bdi dir="ltr">
                 <span class="destination-origin">{parts.origin}</span>
                 <span class="destination-path">{parts.path}</span>
                 <span class="destination-elided">{parts.query}</span>
                 <span class="destination-elided">{parts.fragment}</span>
               </bdi>
+              {summaryTools}
             </div>
-          )}
-          {web && summaryTools}
+          ) : web && summaryTools}
           <div class="field-list">
             {fields.map((field) => (
               <EvidenceRow key={field.id} field={field} {...controls} />

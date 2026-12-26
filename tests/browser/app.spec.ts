@@ -1176,8 +1176,8 @@ test("confirms copies beside the clicked button and re-announces repeats", async
     page.getByRole("heading", { name: "Review before opening." }),
   ).toBeVisible({ timeout: 15_000 });
 
-  const hostRow = page.locator(".field-row").filter({ hasText: "Destination host" });
-  const copyHost = hostRow.getByRole("button", { name: COPY.copyField("destination host") });
+  const hostRow = page.locator(".field-row").filter({ hasText: "First site" });
+  const copyHost = hostRow.getByRole("button", { name: COPY.copyField("first site") });
   await copyHost.click();
   await expect(hostRow.locator(".copy-feedback")).toHaveText(COPY.copied);
   await expect(liveRegion).toHaveText(COPY.copied);

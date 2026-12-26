@@ -100,7 +100,8 @@ details:not([open]) > summary .summary-open-label, details[open] > summary .summ
 .destination-card .field-value { padding: .65rem; background: var(--raised); border-radius: .55rem; }
 .destination-card .field-value mark { color: #211e1c; background: var(--gold); padding-inline: .12em; font-weight: 750; border-radius: .15em; }
 .summary-tools { margin-block: 1rem; }
-.web-result .summary-tools { margin-block: .3rem 1rem; }
+.address-summary .summary-tools { margin: .7rem 0 0; border-top: 1px solid var(--edge); }
+.address-summary .summary-tools button { width: 100%; }
 .summary-tools button { font-size: .95rem; }
 .summary-tools button svg { flex: none; }
 .limitations summary { color: var(--accent-text); font-weight: 650; }

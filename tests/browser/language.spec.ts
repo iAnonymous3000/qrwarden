@@ -23,7 +23,7 @@ test("the English interface and report are independent of browser language", asy
   const copy = page.getByRole("button", { name: "Copy redacted summary" });
   await copy.click();
   const summary = await page.locator("body").getAttribute("data-copy");
-  expect(summary).toContain("Destination host: 127.0.0.1");
+  expect(summary).toContain("First site: 127.0.0.1");
   expect(summary).toContain("Port: 8080 (explicit)");
   expect(summary).toContain("Unencrypted HTTP");
   expect(summary).not.toContain("token");

@@ -53,7 +53,7 @@ describe("report text rendering", () => {
     expect(text).toContain("Kind: Web link");
     expect(text).toContain(`Status: ${COPY.reviewHeading}`);
     expect(text).toContain(`[${COPY.signalNeedsReview}] Unencrypted HTTP`);
-    expect(text).toContain("- Destination host: 127.0.0.1");
+    expect(text).toContain("- First site: 127.0.0.1");
     expect(text).toContain(`Analyzer: ${report.analyzerVersion}`);
   });
 

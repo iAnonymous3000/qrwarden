@@ -308,7 +308,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     }
   }
 
-  addField("ascii-hostname", "Destination host", asciiHostname, {
+  addField("ascii-hostname", "First site", asciiHostname, {
     kind: "hostname",
     reportPolicy: "safe",
   });
@@ -334,7 +334,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     }
     addField(
       "registrable-domain",
-      "Registrable domain",
+      "Main domain",
       domain.registrableDomain ?? "Not available",
       { kind: "domain", reportPolicy: "safe" },
     );
