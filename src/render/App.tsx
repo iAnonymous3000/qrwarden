@@ -203,6 +203,7 @@ export function App(props: AppProps) {
     useState<OpenConfirmation<AnalysisReport> | null>(null);
   const [updateActivationFeedback, setUpdateActivationFeedback] =
     useState<UpdateActivationFeedback>(null);
+  const installRef = useRef<HTMLButtonElement>(null);
   const [cameraUi, setCameraUi] = useState<CameraUi>(EMPTY_CAMERA_UI);
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraRef = useRef<CameraController<DetectionResult> | null>(null);
@@ -251,6 +252,15 @@ export function App(props: AppProps) {
     if (previousKind === view.kind) return;
     viewHeadingRef.current?.focus({ preventScroll: true });
   }, [view.kind]);
+
+  useLayoutEffect(() => {
+    // Disabling Install while the worker votes removes keyboard focus. Give
+    // it back on deferral unless the user has already moved elsewhere.
+    if (updateActivationFeedback === "deferred" && !locked && view.kind === "home" &&
+        document.activeElement === document.body) {
+      installRef.current?.focus({ preventScroll: true });
+    }
+  }, [locked, updateActivationFeedback, view.kind]);
 
   const resetCameraTasks = (): void => {
     cameraTaskGeneration.current += 1;
@@ -526,7 +536,13 @@ export function App(props: AppProps) {
       const detail = (event as CustomEvent<AppStatusDetail>).detail;
       if (detail.offlineState !== undefined) {
         setOfflineState(detail.offlineState);
-        setUpdateActivationFeedback(null);
+        // A waiting worker can release its prepare lease when another
+        // tab is busy. Keep a visible outcome for the person who tried.
+        setUpdateActivationFeedback((current) =>
+          detail.offlineState === "update-ready" && (current === "started" || current === "deferred")
+            ? "deferred"
+            : null,
+        );
       }
       if (detail.locked !== undefined) {
         lockedRef.current = detail.locked;
@@ -1006,6 +1022,7 @@ export function App(props: AppProps) {
             <button
               type="button"
               class="compact-button"
+              ref={installRef}
               disabled={updateInstall.disabled}
               aria-describedby={updateInstall.message === null ? undefined : "update-feedback"}
               onClick={() => {

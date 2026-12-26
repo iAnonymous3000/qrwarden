@@ -8,6 +8,7 @@ describe("problem recovery actions", () => {
     "offers a camera restart for %s",
     (problem) => {
       expect(PROBLEM_COPY[problem].primaryAction).toBe("resume-camera");
+      expect(PROBLEM_COPY[problem].imageFallback).toBe(true);
       expect(PROBLEM_COPY[problem].body).toContain(COPY.resumeScanning);
     },
   );
@@ -55,6 +56,7 @@ describe("problem recovery actions", () => {
   ] as const)("gives %s dedicated share copy and a scanner return", (problem, body) => {
     expect(PROBLEM_COPY[problem]).toMatchObject({
       body,
+      ...(problem !== "share-busy" && { imageFallback: true }),
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     });

@@ -15,7 +15,7 @@ export const COPY = Object.freeze({
   noReviewBody: "Compare the entire site name with an address you already trust.",
   openingDisabledHeading: "Opening is disabled.",
   userInfoBody:
-    "The site comes after @. QRWarden blocks this link because a login before @ can look like a different site.",
+    "The site starts after @. We block this link because login text before the @ sign can look like a site name.",
   unavailableLinkBody: "QRWarden can’t check the complete address. See the details below.",
   reviewHeading: "Review before opening.",
   reviewBody: (count: number): string =>
@@ -30,8 +30,6 @@ export const COPY = Object.freeze({
     "mixed-scripts": "The writing in this name is unusual or mixes alphabets. Check each part carefully.",
     "material-browser-rewrite": "Your browser would change the address in the code. Check the full address before opening.",
     "hidden-character": "The code contains characters you might not see. Check how the address would open.",
-    "possible-sign-in": "This link may start a sign-in. Continue only if you started it and recognize the site.",
-    "possible-device-link": "This link may connect another device to an account. Check that you requested it.",
     "link-shortener": "This site shortens links. The code doesn’t tell us where you’ll end up.",
     "embedded-address": "This link contains another web address. The first site may send you there.",
     "http": "This link uses HTTP. Someone on the network could read or change what you receive.",
@@ -107,13 +105,13 @@ export const COPY = Object.freeze({
   shareBusyBody:
     "QRWarden is already handling four shared images. Return to the app you shared from and try this image again after the earlier shares finish.",
   shareMultipleFilesBody:
-    "More than one image was shared. Return to the app you shared from and share one JPEG, PNG, or WebP image at a time.",
+    "More than one image was shared. Choose a single JPEG, PNG or WebP image.",
   shareTooLargeBody:
-    "The shared image is larger than 25 MB. Return to the app you shared from and share a smaller image.",
+    "Choose one image of 25 MB or less directly in QRWarden.",
   shareUnsupportedTypeBody:
-    "The shared file is not a JPEG, PNG, or WebP image. Return to the app you shared from and share a supported image.",
+    "Choose a JPEG, PNG or WebP image. You can also take a screenshot and choose that.",
   shareUnreadableBody:
-    "QRWarden could not read the shared image. Return to the app you shared from and share another JPEG, PNG, or WebP image.",
+    "QRWarden couldn’t read the shared image. Try choosing it directly or use a screenshot.",
   imageStoppedHeading: "Image reading stopped.",
   imageStoppedBody:
     "Reading stopped when QRWarden went into the background. Choose the image again to continue.",
@@ -133,7 +131,7 @@ export const COPY = Object.freeze({
   offlineIncompleteBody:
     "Some app files may be missing. Reload while online to check them, then scan again.",
   updateReadyHeading: "Update ready.",
-  updateReadyBody: "Install when you’re ready to reload QRWarden.",
+  updateReadyBody: "Installing reloads all QRWarden tabs. Finish any scans first.",
   updateFailedHeading: "Update or verification failed.",
   updateFailedBody:
     "QRWarden could not finish an update or verify the app files. Reload while online if scanning remains unavailable.",
@@ -141,6 +139,7 @@ export const COPY = Object.freeze({
   installUpdate: "Install update",
   updateBusyBody: "Finish or leave this screen, then choose Install update.",
   updateStartingBody: "Starting the update…",
+  updateDeferredBody: "Update paused. Finish any scans in other tabs, then try again.",
   updateUnavailableBody:
     "This update is no longer available. QRWarden will check again when scanning and review are idle.",
   cameraUnavailableHeading: "Camera unavailable.",
@@ -254,11 +253,15 @@ export const COPY = Object.freeze({
   domainToCheck: "Main domain",
   unicodeSpelling: "Also written as",
   hostToCheck: "First site",
+  hostAfterLogin: "First site · after @",
+  loginWarning: "The original may show a username or password.",
   actualDestination: "Address with private details hidden",
   redirectCaution: "We haven’t visited this site or checked who runs it. It may send you elsewhere.",
   signalsHeading: "Details to notice",
-  revealEmbedded: "Reveal embedded hosts",
-  maskEmbedded: "Hide embedded hosts",
+  selectedFieldsOnly: "Only selected fields are listed. Reveal the original to check other details.",
+  embeddedNotice: "This code may also contain a web address.",
+  revealEmbedded: "Reveal site names",
+  maskEmbedded: "Hide site names",
   embeddedPrivacy: "These names stay out of the copied summary.",
   contentsHeading: "Decoded contents",
   limitsHeading: "What remains unknown",

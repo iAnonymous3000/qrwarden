@@ -1,7 +1,7 @@
 import { COPY } from "../copy";
 import type { OfflineState } from "../sw/client";
 
-export type UpdateActivationFeedback = "busy" | "started" | "unavailable" | null;
+export type UpdateActivationFeedback = "busy" | "started" | "deferred" | "unavailable" | null;
 
 export interface UpdateInstallPresentation {
   readonly visible: boolean;
@@ -23,14 +23,11 @@ export function presentUpdateInstall(options: {
     !screenAllowsInstall ||
     options.feedback === "started" ||
     options.feedback === "unavailable";
-  const message =
-    options.feedback === "started"
-      ? COPY.updateStartingBody
-      : options.feedback === "unavailable"
-        ? COPY.updateUnavailableBody
-        : options.feedback === "busy" ||
-            (visible && !options.locked && !options.home)
-          ? COPY.updateBusyBody
-          : null;
+  let message: string | null = null;
+  if (options.feedback === "started") message = COPY.updateStartingBody;
+  else if (options.feedback === "unavailable") message = COPY.updateUnavailableBody;
+  else if (options.feedback === "busy" || (visible && !options.locked && !options.home)) {
+    message = COPY.updateBusyBody;
+  } else if (visible && options.feedback === "deferred") message = COPY.updateDeferredBody;
   return { visible, disabled, message };
 }

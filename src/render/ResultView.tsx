@@ -141,8 +141,26 @@ interface ReviewControls {
   readonly onCopy: (event: MouseEvent, field: DisplayField | null) => void;
 }
 
-function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
-  ReviewControls & { field: DisplayField }) {
+function EmbeddedSites({ names, revealed, onToggle, locked }:
+  Pick<ReviewControls, "revealed" | "onToggle" | "locked"> & { names: readonly string[] }) {
+  const expanded = !locked && revealed.has("embedded-hosts");
+  return (
+    <>
+      <button type="button" class="text-button" disabled={locked}
+        aria-controls="embedded-hosts" aria-expanded={expanded}
+        onClick={() => onToggle("embedded-hosts")}>
+        {expanded ? COPY.maskEmbedded : COPY.revealEmbedded}
+      </button>
+      <div id="embedded-hosts" hidden={!expanded}>
+        {expanded && names.map((host) => <bdi dir="ltr" class="field-value">{host}</bdi>)}
+        <p class="microcopy">{COPY.embeddedPrivacy}</p>
+      </div>
+    </>
+  );
+}
+
+function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, warnLogin }:
+  ReviewControls & { field: DisplayField; warnLogin: boolean }) {
   const sentence = fieldLabelForSentence(field.label);
   const { masked, value } = presentFieldValue(field, revealed.has(field.id), locked);
   const expanded = !masked && !locked;
@@ -170,7 +188,13 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
       {field.omittedCount !== undefined && field.omittedCount > 0 && (
         <p class="microcopy">{COPY.omittedFromDisplay(field.omittedCount, field.count)}</p>
       )}
-      {!complete && <p class="microcopy">{COPY.partialField(field.omittedDisplayScalars)}</p>}
+      {!complete && (
+        <p class="microcopy">
+          {field.kind === "count" && field.id === "summary" && !field.truncated
+            ? COPY.selectedFieldsOnly
+            : COPY.partialField(field.omittedDisplayScalars)}
+        </p>
+      )}
       {field.escapedForDisplay && complete && <p class="microcopy">{COPY.escapedField}</p>}
     </>
   );
@@ -186,7 +210,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
       {disclosure ? (
         locked ? <span class="field-value" aria-disabled="true">{COPY.lockedFieldDetails}</span> :
           <details class="field-disclosure" open={revealed.has(field.id)}>
-            <summary onClick={(event) => {
+            <summary aria-describedby={warnLogin ? "login-warning" : undefined} onClick={(event) => {
               event.preventDefault();
               onToggle(field.id);
             }}>
@@ -213,6 +237,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy }:
           {receipt}
         </>
       )}
+      {warnLogin && <p class="microcopy" id="login-warning">{COPY.loginWarning}</p>}
       {notices}
       {field.sensitive && <p class="microcopy">{COPY.revealWarning}</p>}
     </div>
@@ -231,7 +256,8 @@ interface ResultProps extends ReviewControls {
 
 export function ResultView(props: ResultProps) {
   const { report, headingRef, locked, revealed, feedback, onToggle } = props;
-  const { site, parts, address, policy, status } = useMemo(() => reviewFor(report), [report]);
+  const { site, parts, address, policy, status, signals: orderedSignals } =
+    useMemo(() => reviewFor(report), [report]);
   const trigger = useRef<HTMLButtonElement>(null);
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
@@ -240,10 +266,10 @@ export function ResultView(props: ResultProps) {
   const fields = [...report.displayFields];
   if (web) fields.sort((a, b) => Number(b.id === "original") - Number(a.id === "original"));
   else fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
-  const orderedSignals = [
-    ...report.signals.filter((item) => item.level === "review"),
-    ...report.signals.filter((item) => item.level !== "review"),
-  ];
+  const login = site !== null && orderedSignals.some((item) => item.code === "userinfo");
+  const embedded = !web && orderedSignals.find((item) => item.privateHosts)?.privateHosts;
+  const description = site ? "result-kind recipient result-reason caution"
+    : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
   const signals = orderedSignals.length > 0 ? (
     <section aria-labelledby="signals-title">
       <h2 id="signals-title">
@@ -252,47 +278,27 @@ export function ResultView(props: ResultProps) {
           : COPY.signalsHeading}
       </h2>
       <ul class="signal-list">
-        {orderedSignals.map((signal) => {
-          const showHosts = !locked && revealed.has("embedded-hosts");
-          return (
-            <li class={`signal-${signal.level}`} key={signal.code}>
-              <div>
-                <details class="signal-explainer">
-                  <summary>
-                    <span class="signal-caption">
-                      <small class="signal-level">
-                        {signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext}
-                      </small>
-                      <strong>{signal.title}</strong>
-                    </span>
-                  </summary>
-                  <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
-                  <p>{signal.detail}</p>
-                </details>
-                {signal.privateHosts && (
-                  <>
-                    <button
-                      type="button"
-                      class="text-button"
-                      disabled={locked}
-                      aria-controls="embedded-hosts"
-                      aria-expanded={showHosts}
-                      onClick={() => onToggle("embedded-hosts")}
-                    >
-                      {showHosts ? COPY.maskEmbedded : COPY.revealEmbedded}
-                    </button>
-                    <div id="embedded-hosts" hidden={!showHosts}>
-                      {showHosts && signal.privateHosts.map((host) => (
-                        <bdi dir="ltr" class="field-value">{host}</bdi>
-                      ))}
-                      <p class="microcopy">{COPY.embeddedPrivacy}</p>
-                    </div>
-                  </>
-                )}
-              </div>
-            </li>
-          );
-        })}
+        {orderedSignals.map((signal) => (
+          <li class={`signal-${signal.level}`} key={signal.code}>
+            <div>
+              <details class="signal-explainer">
+                <summary>
+                  <span class="signal-caption">
+                    <small class="signal-level">
+                      {signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext}
+                    </small>
+                    <strong>{signal.title}</strong>
+                  </span>
+                </summary>
+                <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
+                <p>{signal.detail}</p>
+              </details>
+              {web && signal.privateHosts && (
+                <EmbeddedSites names={signal.privateHosts} revealed={revealed} locked={locked} onToggle={onToggle} />
+              )}
+            </div>
+          </li>
+        ))}
       </ul>
     </section>
   ) : null;
@@ -318,7 +324,7 @@ export function ResultView(props: ResultProps) {
             </div>
             {site && (
               <div id="recipient">
-                <span class="site-label">{COPY.hostToCheck}</span>
+                <span class="site-label">{login ? COPY.hostAfterLogin : COPY.hostToCheck}</span>
                 <strong dir="ltr" class="site-name"><SiteName host={site.host} /></strong>
                 <div class="site-facts">
                   {site.unicode && <span>{COPY.unicodeSpelling} <bdi>{site.unicode}</bdi></span>}
@@ -329,15 +335,30 @@ export function ResultView(props: ResultProps) {
               </div>
             )}
             <div class={`result-status status-${status.tone}`}>
-              {web && <span class="status-symbol" aria-hidden="true">{status.tone === "review" ? "!" : "i"}</span>}
+              {web && (
+                <span class="status-symbol" aria-hidden="true">
+                  {status.tone === "unavailable" ? (
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <circle cx="12" cy="12" r="8.5" />
+                      <path d="M6 18 18 6" />
+                    </svg>
+                  ) : status.tone === "review" ? "!" : "i"}
+                </span>
+              )}
               <div>
                 <h1 id="result-title" ref={headingRef} tabIndex={-1}
-                  aria-describedby={site ? "result-kind recipient result-reason caution" : "result-kind result-reason"}>
+                  aria-describedby={description}>
                   {typeHeading ? kindLabel(report) : status.heading}
                 </h1>
                 <p id="result-reason">{status.body}</p>
               </div>
             </div>
+            {embedded && (
+              <div class="embedded-note">
+                <p id="embedded-notice">{COPY.embeddedNotice}</p>
+                <EmbeddedSites names={embedded} revealed={revealed} locked={locked} onToggle={onToggle} />
+              </div>
+            )}
             {site && <p class="caution" id="caution">{COPY.redirectCaution}</p>}
           </div>
           <div class="result-actions">
@@ -392,6 +413,7 @@ export function ResultView(props: ResultProps) {
           <div class="field-list">
             {fields.map((field) => (
               <EvidenceRow key={field.id} field={field} locked={locked} revealed={revealed}
+                warnLogin={login && field.id === "original"}
                 feedback={feedback} onToggle={onToggle} onCopy={props.onCopy} />
             ))}
           </div>

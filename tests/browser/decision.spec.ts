@@ -24,7 +24,10 @@ test("the first phone screen identifies the site, explains @ and gives an exit",
   await expect(title).toHaveAccessibleDescription(/first site.*books\.example\.org.*main domain.*example\.org.*@/i);
   await expect(page.locator(".site-name")).toHaveText("books.example.org");
   await expect(page.locator(".site-facts bdi")).toHaveText("example.org");
-  await expect(page.locator("#result-reason")).toContainText("after @");
+  await expect(page.locator(".site-label")).toContainText("after @");
+  await expect(page.locator("#result-reason")).toContainText("before the @ sign");
+  await expect(page.locator(".signal-list li").first()).toContainText("Text before @");
+  await expect(page.locator("#login-warning")).toContainText(/username or password/u);
   for (const element of [page.locator("#recipient"), title, page.locator("#result-reason"), exit]) {
     await expect(element).toBeInViewport({ ratio: 1 });
   }

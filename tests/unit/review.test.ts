@@ -12,6 +12,17 @@ describe("the decision shown before acting", () => {
       policy: "inspect-only",
     });
     expect(JSON.stringify(decision.site)).not.toContain("carpark");
+    expect(decision.signals[0]?.code).toBe("userinfo");
+  });
+
+  it.each([
+    ["tg://login?token=TEST", "sign-in"],
+    ["sgnl://linkdevice?uuid=TEST", "device"],
+  ])("explains a sensitive app request in the first sentence", (text, hint) => {
+    const decision = reviewFor(analyzeText(text));
+    expect(decision.policy).toBe("inspect-only");
+    expect(decision.status.body).toContain(hint);
+    expect(decision.status.body).not.toContain("TEST");
   });
 
   it.each(["localhost", "127.0.0.1", "[::1]"])("explains the receiver of a link to %s", (host) => {

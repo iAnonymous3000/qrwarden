@@ -92,24 +92,28 @@ export const PROBLEM_COPY: Readonly<Record<ProblemCode, ProblemCopy>> =
     "share-multiple-files": {
       heading: COPY.chooseOneImageHeading,
       body: COPY.shareMultipleFilesBody,
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     },
     "share-too-large": {
       heading: COPY.imageTooLargeHeading,
       body: COPY.shareTooLargeBody,
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     },
     "share-unsupported-type": {
       heading: COPY.unsupportedImageHeading,
       body: COPY.shareUnsupportedTypeBody,
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     },
     "share-unreadable": {
       heading: COPY.imageUnreadableHeading,
       body: COPY.shareUnreadableBody,
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     },
@@ -160,12 +164,14 @@ export const PROBLEM_COPY: Readonly<Record<ProblemCode, ProblemCopy>> =
     "camera-stopped": {
       heading: COPY.cameraStoppedHeading,
       body: COPY.cameraStoppedBody,
+      imageFallback: true,
       primaryAction: "resume-camera",
       tone: "recovery",
     },
     "camera-paused": {
       heading: COPY.cameraPausedHeading,
       body: COPY.cameraPausedBody,
+      imageFallback: true,
       primaryAction: "resume-camera",
       tone: "recovery",
     },

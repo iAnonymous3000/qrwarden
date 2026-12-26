@@ -403,9 +403,14 @@ test("a second tab can defer a real update without losing the code picker", asyn
       }
     });
   });
-  await install.click();
+  // WebKit pointer clicks can leave focus on main. Exercise actual
+  // keyboard activation before asserting restoration of keyboard focus.
+  await install.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-deferred", "yes", { timeout: 20_000 });
   await expect(install).toBeEnabled({ timeout: 20_000 });
+  await expect(tab.locator("#update-feedback")).toHaveText(COPY.updateDeferredBody);
+  await expect(install).toBeFocused();
+  await expect(tab.locator(".offline-update-ready")).toContainText("reloads all QRWarden tabs");
   await expect(page.locator('script[type="module"]')).toHaveAttribute("src", scriptA);
   await picker.setFiles(new URL("../corpus/multi-selection.png", import.meta.url).pathname);
   const choice = page.getByRole("button", { name: /code 2.*wi-fi/i });

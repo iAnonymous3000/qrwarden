@@ -15,29 +15,30 @@ const blockingReasons = [
 ] as const satisfies readonly AnalysisSignalCode[];
 const reviewReasons = [
   "confusable-label", "mixed-scripts", "material-browser-rewrite", "hidden-character",
-  "possible-sign-in", "possible-device-link", "link-shortener", "embedded-address",
+  "link-shortener", "embedded-address",
   "http", "local-or-special-destination", "ip-address", "non-default-port",
 ] as const satisfies readonly AnalysisSignalCode[];
 
-function webReason(report: AnalysisReport): string {
+function webReason(report: AnalysisReport): { body: string; primary?: AnalysisSignalCode } {
   const codes = new Set(report.signals.filter((signal) => signal.level === "review").map((s) => s.code));
-  if (codes.has("userinfo") && !codes.has("malformed-web-url")) return COPY.userInfoBody;
+  if (codes.has("userinfo") && !codes.has("malformed-web-url")) return { body: COPY.userInfoBody, primary: "userinfo" };
   if (report.actionPolicy === "inspect-only") {
     const block = blockingReasons.find((code) => codes.has(code));
-    return block ? COPY.reviewReasons[block] : COPY.unavailableLinkBody;
+    return block ? { body: COPY.reviewReasons[block], primary: block } : { body: COPY.unavailableLinkBody };
   }
   if (report.displayFields.some((field) => field.id === "destination-category" &&
     (field.value === "Loopback" || field.value === "Loopback Address" || field.value === "Localhost"))) {
-    return COPY.loopbackNote;
+    return { body: COPY.loopbackNote, primary: "local-or-special-destination" };
   }
   const reason = reviewReasons.find((code) => codes.has(code));
-  return reason ? COPY.reviewReasons[reason] : COPY.noReviewBody;
+  return reason ? { body: COPY.reviewReasons[reason], primary: reason } : { body: COPY.noReviewBody };
 }
 
 function statusForReport(report: AnalysisReport): {
   heading: string;
   body: string;
   tone: "neutral" | "review" | "unavailable";
+  primary?: AnalysisSignalCode;
 } {
   if (report.kind === "binary") {
     return {
@@ -57,7 +58,18 @@ function statusForReport(report: AnalysisReport): {
     if (report.kind === "web-url") {
       return {
         heading: COPY.openingDisabledHeading,
-        body: webReason(report),
+        ...webReason(report),
+        tone: "unavailable",
+      };
+    }
+    const request = report.signals.find(({ code }) =>
+      code === "possible-sign-in" || code === "possible-device-link",
+    );
+    if (request) {
+      return {
+        heading: COPY.inspectOnlyHeading,
+        body: request.detail,
+        primary: request.code,
         tone: "unavailable",
       };
     }
@@ -71,7 +83,7 @@ function statusForReport(report: AnalysisReport): {
   if (report.actionPolicy === "confirm-web") {
     return {
       heading: COPY.reviewHeading,
-      body: webReason(report),
+      ...webReason(report),
       tone: "review",
     };
   }
@@ -114,5 +126,9 @@ export function reviewFor(report: AnalysisReport) {
   const status = statusForReport(
     policy === report.actionPolicy ? report : { ...report, actionPolicy: policy },
   );
-  return { site, parts, address, policy, status };
+  // The first explanation in the details should match the decision above it.
+  const rank = (item: AnalysisReport["signals"][number]) =>
+    item.code === status.primary ? 0 : item.level === "review" ? 1 : 2;
+  const signals = [...report.signals].sort((a, b) => rank(a) - rank(b));
+  return { site, parts, address, policy, status, signals };
 }

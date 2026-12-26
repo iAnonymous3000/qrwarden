@@ -1106,8 +1106,10 @@ test("reveals only the embedded host, omits it from the summary and masks it aga
   await page.locator('input[type="file"]').setInputFiles(
     new URL("../corpus/contact-link.png", import.meta.url).pathname,
   );
+  await page.setViewportSize({ width: 320, height: 568 });
   const reveal = page.getByRole("button", { name: COPY.revealEmbedded });
-  await expect(reveal).toBeVisible();
+  await expect(reveal).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/web address/i);
   const hosts = page.locator("#embedded-hosts bdi");
   await expect(hosts).toHaveCount(0);
   await reveal.click();
@@ -1695,6 +1697,12 @@ test("shows dedicated recovery copy for a rejected unsupported share", async ({
   await expect(
     page.getByRole("button", { name: COPY.backToScanner }),
   ).toBeVisible();
+  const [retry] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: COPY.chooseImage }).click(),
+  ]);
+  await retry.setFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
+  await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
 });
 
 test("shows dedicated recovery copy for a busy share admission", async ({
