@@ -13,12 +13,12 @@ const SOURCE_SHA256: Readonly<Record<string, string>> = {
   "index.ts": "234450ba710c6ac8be379a7a6069da5dc6636c8967927e7b93b4a0da9aa9095c",
   "locale.ts": "25d5b29e629a58c0fe772b5ff97830fd68f0064b2fbeb79b0326ff170539055e",
   "evidence.ts": "1307803b3c27a93131567b6a0b2efca539d034c1438920979935927895ca9ce0",
-  "locales/en.ts": "47468f2a94d00ef6a033f92c47b9b67d5e8d9343f89da368dc54b3fb4701a9be",
-  "locales/es.ts": "56f1a1a1b518919fac8a8e06466b346d40e4a20f009997ee0375cd5f15950b48",
+  "locales/en.ts": "08f9620cb32266988571ff9a6fc46141f84c608f35199868fad457ae476242a9",
+  "locales/es.ts": "30deb755505a0019b5ac37275da902bf903035a9d85c5b0f0c2b93854ee27ba9",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "eee11372cdf8db7f555587471053ed879bb110e9501fbf8d39ff5d6313bfa27c";
-const COPY_KEY_COUNT = 232;
+  "1b3076e3afcb2f9962f2846cba3b2c84a88375714fec144b91f40471d82278e3";
+const COPY_KEY_COUNT = 244;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -62,6 +62,10 @@ function materialize(key: string, value: unknown): string {
         (value as (omitted: number, total?: number) => string)(3),
         (value as (omitted: number, total?: number) => string)(3, 12),
       ].join(" | ");
+    case "partialField": {
+      const describe = value as (missing?: number) => string;
+      return [describe(), describe(1), describe(132)].join(" | ");
+    }
     case "appearanceFollowing":
     case "appearanceUsing":
       return [
@@ -84,6 +88,10 @@ function renderedSnapshot(
 
 describe("reviewed copy contract", () => {
   it("pluralizes review details for plain-language results", () => {
+    expect(EN_COPY.partialField(1)).toContain("1 character omitted");
+    expect(EN_COPY.partialField(132)).toContain("132 characters omitted");
+    expect(ES_COPY.partialField(1)).toContain("Se omitió 1 carácter");
+    expect(ES_COPY.partialField(132)).toContain("Se omitieron 132 caracteres");
     expect(EN_COPY.reviewBody(1)).toContain("1 detail to review");
     expect(EN_COPY.reviewBody(2)).toContain("2 details to review");
     expect(ES_COPY.reviewBody(1)).toContain("1 detalle");

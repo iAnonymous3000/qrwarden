@@ -100,6 +100,17 @@ const TEXT_FIXTURES: readonly string[] = [
 function fixtureReports() {
   return [
     ...TEXT_FIXTURES.map((text) => analyzeText(text)),
+    analyzeDecodeResult({
+      rawBytes: { byteLength: 4, hex: "938c8b9e" },
+      contentType: "Text",
+      decoding: {
+        kind: "text",
+        text: "\u0093\u008c\u008b\u009e",
+        encoding: "iso-8859-1",
+        possibleShiftJis: "東京",
+        eci: null,
+      },
+    }),
     analyzeText("structured payload", "GS1"),
     analyzeText("structured payload", "ISO15434"),
     analyzeDecodeResult({
