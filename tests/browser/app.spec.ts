@@ -22,9 +22,11 @@ const permissionsRegistry = JSON.parse(
 const releaseConstants = JSON.parse(
   await readFile(new URL("../../release/constants.json", import.meta.url), "utf8"),
 ) as {
-  readonly github: {
-    readonly owner: string;
-    readonly repository: string;
+  readonly github: { readonly owner: string; readonly repository: string };
+  readonly production: { readonly dnsReleaseKeyOwner: string };
+  readonly signing: {
+    readonly minisignPublicKey: string;
+    readonly sha256Fingerprint: string;
   };
 };
 const expectedSourceRepository =
@@ -571,9 +573,21 @@ test("keeps information views in-memory and exposes privacy limits", async ({
         : COPY.installUnavailable;
   await expect(page.getByText(expectedInstallCopy, { exact: true })).toBeVisible();
   await expect(page.getByText(expectedSourceRepository, { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(COPY.notConfiguredValue, { exact: true }),
-  ).toHaveCount(3);
+  // The hostname and the public key can be approved independently.
+  // Check each label against the reviewed input, including the full key file.
+  const { production, signing } = releaseConstants;
+  const fields = [
+    [COPY.aboutFingerprintLabel, signing.sha256Fingerprint, "<SET_MINISIGN_KEY_FINGERPRINT>"],
+    [COPY.aboutPublicKeyLabel, signing.minisignPublicKey, "<SET_MINISIGN_PUBLIC_KEY>"],
+    [COPY.aboutDnsAnchorLabel, production.dnsReleaseKeyOwner, "<SET_DNS_RELEASE_KEY_OWNER>"],
+  ] as const;
+  for (const [label, value, pending] of fields) {
+    const detail = page.locator(".about-grid > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveJSProperty("textContent", value === pending ? COPY.notConfiguredValue : value);
+  }
   await expect(page.locator("body")).not.toContainText("<SET_");
 
   await page.getByRole("button", { name: COPY.glossaryLink }).click();
