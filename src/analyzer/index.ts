@@ -67,7 +67,12 @@ function binaryReport(bytes: AnalyzerFrozenBytes): AnalysisReport {
       bytes.byteLength > 256
         ? `${preview}… (${bytes.byteLength} bytes total)`
         : preview || "Empty",
-      { kind: "hex", collapsed: true },
+      {
+        kind: "hex",
+        collapsed: true,
+        count: bytes.byteLength,
+        omittedCount: Math.max(0, bytes.byteLength - 256),
+      },
     );
   }
   return createReport({ kind: "binary", fields: fields.value });

@@ -277,3 +277,13 @@ describe("clipboard action lifetime", () => {
     expect(broker.busy).toBe(false);
   });
 });
+
+it("reports blocked clipboard access even when the property getter throws", () => {
+  const { active, broker, field, onStatus } = setup(() => Promise.resolve());
+  vi.stubGlobal("navigator", {
+    get clipboard() { throw new DOMException("Unavailable", "SecurityError"); },
+  });
+  broker.copy({ isTrusted: true } as MouseEvent, active, field);
+  expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed");
+  expect(broker.busy).toBe(false);
+});

@@ -1417,3 +1417,29 @@ describe("decoder trust boundary and report bounds", () => {
     }
   });
 });
+
+describe("private and incomplete evidence", () => {
+  it.each([
+    "  WIFI:T:WPA;S:Demo;P:example-key;;",
+    "\tMAILTO:demo@example.org",
+    " \nBEGIN:VCARD\nVERSION:4.0\nFN:Demo\nEND:VCARD",
+    "\uFEFFotpauth://totp/Demo?secret=AAAAAAAAAAAAAAAA",
+    "https://user:example-key@[broken",
+  ])("preserves the exact source while masking ambiguous input %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.displayFields).toHaveLength(1);
+    expect(report.displayFields[0]).toMatchObject({
+      actionValue: source, masked: true, sensitive: true, reportPolicy: "hidden",
+    });
+  });
+
+  it("distinguishes a bounded hex preview from complete bytes", () => {
+    const report = analyzeDecodeResult({
+      rawBytes: { byteLength: 257, hex: "01".repeat(257) },
+      contentType: "Binary",
+      decoding: { kind: "binary", reason: "binary", eci: null },
+    });
+    expect(field(report, "hex-preview")).toMatchObject({ count: 257, omittedCount: 1 });
+  });
+});

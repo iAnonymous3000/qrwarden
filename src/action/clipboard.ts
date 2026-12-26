@@ -103,22 +103,11 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
       this.#reports.isLive(candidate)
         ? resolveValue(live.report)
         : null;
-    if (
-      value === null ||
-      typeof navigator.clipboard?.writeText !== "function"
-    ) {
-      this.#settle(
-        "failed",
-        candidate,
-        copyGeneration,
-        reportGeneration,
-        workGeneration,
-      );
-      return;
-    }
-
     let write: Promise<void>;
     try {
+      // Some browser policies deny access at the property getter, before
+      // writeText can return a rejected promise.
+      if (value === null) throw new TypeError("No reviewed value");
       write = navigator.clipboard.writeText(value);
     } catch {
       this.#settle(

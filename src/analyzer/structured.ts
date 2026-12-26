@@ -1021,6 +1021,14 @@ function parseApplicationUri(text: string): AnalysisReport | null {
 
 /** Ordered structured-payload registry after the HTTP(S) parser. */
 export function analyzeStructuredText(text: string): AnalysisReport | null {
+  // Padding can prevent a recognized personal payload from parsing. Do
+  // not silently strip it and act on a different string, or let it opt a
+  // secret out of masking. Preserve the entire original for review.
+  const unpadded = text.trimStart();
+  if (unpadded !== text &&
+      /^(?:(?:WIFI|otpauth|otpauth-migration|DPP|MECARD|sms|smsto|mms|mmsto|mailto|tel|geo):|BEGIN:(?:VCARD|VCALENDAR|VEVENT)\b)/i.test(unpadded)) {
+    return maskedUnparsedSensitiveReport(text);
+  }
   if (/^WIFI:/i.test(text)) {
     return parseWifi(text) ?? maskedUnparsedSensitiveReport(text);
   }

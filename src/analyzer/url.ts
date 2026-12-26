@@ -176,7 +176,11 @@ function malformedUrlReport(
   const signals: AnalysisSignal[] = [];
   // Unparsable payloads have no structural form to export, so the copied
   // report hides the value rather than leaking whatever the query carried.
-  fields.add("original", "QR content", original);
+  fields.add("original", "QR content", original, {
+    sensitive: true,
+    masked: true,
+    collapsed: true,
+  });
 
   const authorityControls =
     lexical === null ? forbiddenCharacters(original) : forbiddenCharacters(lexical.rawAuthority);
