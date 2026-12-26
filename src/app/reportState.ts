@@ -1,4 +1,4 @@
-export type ActionPolicy = "open-web" | "confirm-web" | "inspect-only";
+import type { ActionPolicy } from "../analyzer/types";
 
 export interface ReportForActions {
   readonly actionPolicy: ActionPolicy;
