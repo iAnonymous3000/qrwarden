@@ -402,9 +402,28 @@ test("drops a result on a non-persisted pagehide", async ({ page }) => {
   await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
 });
 
+test("scopes offline readiness to this browser tab and distinguishes an installed window", async ({ page }) => {
+  await gotoControlled(page);
+  const ready = page.locator(".offline-ready");
+  await expect(ready).toBeVisible();
+  await expect(ready).toHaveText("Ready offline in this tab.");
+  await page.getByRole("button", { name: "About" }).click();
+  await expect(page.locator(".install-card")).toContainText(/private browsing.*new tab/iu);
+
+  // Standalone windows can use the same user agent as the browser.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+  });
+  await page.goto("/");
+  await expect(ready).toHaveText("Ready offline.", { timeout: 20_000 });
+  await page.getByRole("button", { name: "About" }).click();
+  await expect(page.locator(".install-card")).toContainText("Already installed");
+  await expect(page.locator(".install-card")).not.toContainText("tab");
+});
+
 test("preserves a reviewed result across an unchanged-release re-gate", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await page.locator('input[type="file"]').setInputFiles(fixture);
@@ -1413,7 +1432,7 @@ test("serves the closed production response contract", async ({ page, request })
 
 test("reaches a controlled offline-ready shell", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect
@@ -1438,7 +1457,7 @@ test("cold-launches the verified query-string shell while offline", async ({
     "Playwright WebKit cannot reliably emulate an offline navigation; physical Safari remains the release gate.",
   );
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect
@@ -1465,7 +1484,7 @@ test("cold-launches the verified query-string shell while offline", async ({
     }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
-    offlinePage.getByText("Ready offline.", { exact: true }),
+    offlinePage.getByText(COPY.readyOfflineHeading, { exact: true }),
   ).toBeVisible();
 });
 
@@ -1480,7 +1499,7 @@ test("delivers a shared image through the installed share target", async ({
   );
   if (baseURL === undefined) throw new TypeError("Browser base URL is required");
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect
@@ -1619,7 +1638,7 @@ test("defers a shared image received while hidden until visibility returns", asy
     });
   });
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect
@@ -1675,7 +1694,7 @@ test("shows dedicated recovery copy for a rejected unsupported share", async ({
   );
   if (baseURL === undefined) throw new TypeError("Browser base URL is required");
   await page.goto("/");
-  await expect(page.getByText("Ready offline.", { exact: true })).toBeVisible({
+  await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect

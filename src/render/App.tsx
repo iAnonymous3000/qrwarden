@@ -44,6 +44,7 @@ import {
 } from "../image/controller";
 import type { OfflineState, ServiceWorkerClient } from "../sw/client";
 import { AboutView } from "./AboutView";
+import { isInstalledWindow } from "./installGuidance";
 import { detectBraveIos } from "./braveGuidance";
 import { ResultView, COPY_REPORT_TARGET, copyFeedbackText, type CopyFeedback } from "./ResultView";
 import { ImagePicker, type PickerHandlers } from "./ImagePicker";
@@ -127,10 +128,10 @@ const EMPTY_CAMERA_UI: CameraUi = Object.freeze({
 
 const COPY_FEEDBACK_CLEAR_MS = 4000;
 
-function offlineCopy(state: OfflineState): { heading: string; body: string } {
+function offlineCopy(state: OfflineState): { heading: string; body?: string } {
   switch (state) {
     case "ready":
-      return { heading: COPY.readyOfflineHeading, body: COPY.readyOfflineBody };
+      return { heading: isInstalledWindow() ? COPY.readyOfflineInstalled : COPY.readyOfflineHeading };
     case "incomplete":
       return {
         heading: COPY.offlineIncompleteHeading,
@@ -1014,7 +1015,7 @@ export function App(props: AppProps) {
             <>
               <span class="status-dot" aria-hidden="true" />
               <span>
-                <strong>{offline.heading}</strong> {offlineState !== "ready" && offline.body}
+                <strong>{offline.heading}</strong>{offline.body && ` ${offline.body}`}
               </span>
             </>
           )}

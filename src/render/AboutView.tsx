@@ -2,7 +2,7 @@ import type { RefObject } from "preact";
 
 import { ANALYZER_DATA_STATUS, ANALYZER_VERSION } from "../analyzer";
 import { COPY } from "../copy";
-import { detectInstallGuidance } from "./installGuidance";
+import { detectInstallGuidance, isInstalledWindow } from "./installGuidance";
 import type { Theme } from "./theme";
 
 const DEVELOPMENT_COMMIT = "0000000000000000000000000000000000000000";
@@ -63,12 +63,7 @@ export function AboutView({
   onUseSystemTheme,
   onBack,
 }: AboutViewProps) {
-  // The installed-app window shares the browser tab's user agent, so
-  // installed state comes from the display mode instead of sniffing.
-  const alreadyInstalled =
-    window.matchMedia?.("(display-mode: standalone)").matches === true ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  const guidance = detectInstallGuidance(navigator.userAgent, alreadyInstalled);
+  const guidance = detectInstallGuidance(navigator.userAgent, isInstalledWindow());
 
   return (
     <article class="prose-card">
@@ -87,6 +82,7 @@ export function AboutView({
       <section class="install-card">
         <h2>{guidance.heading}</h2>
         <p>{guidance.body}</p>
+        {guidance.kind !== "installed" && <p>{COPY.privateTabNote}</p>}
       </section>
       <section class="appearance-card" aria-labelledby="appearance-title">
         <h2 id="appearance-title">{COPY.appearanceHeading}</h2>

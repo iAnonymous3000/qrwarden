@@ -131,8 +131,9 @@ export const COPY = Object.freeze({
   preparingOfflineBody: "You can scan while setup finishes.",
   checkingVersionHeading: "Checking app version.",
   checkingVersionBody: "Scanning is paused during this check.",
-  readyOfflineHeading: "Ready offline.",
-  readyOfflineBody: "You can scan without an internet connection.",
+  readyOfflineHeading: "Ready offline in this tab.",
+  readyOfflineInstalled: "Ready offline.",
+  privateTabNote: "Keep this tab open in private browsing. A new tab may need an internet connection.",
   offlineIncompleteHeading: "Offline setup incomplete.",
   offlineIncompleteBody:
     "Some app files may be missing. Reload while online to check them, then scan again.",
@@ -177,18 +178,18 @@ export const COPY = Object.freeze({
     "Couldn’t switch. Still using the previous camera.",
   installIphoneHeading: "iPhone or iPad",
   installIphone:
-    "Open Share, choose Add to Home Screen, leave Open as Web App turned on when it is shown, then open QRWarden from its Home Screen icon while online. Wait for Ready offline before using it offline.",
+    "Choose Share, then Add to Home Screen. Leave Open as Web App on if you see it. Open QRWarden from your Home Screen while online and wait for Ready offline.",
   installMacHeading: "Safari on Mac",
   installMac:
-    "On macOS Sonoma or later, choose File > Add to Dock, open QRWarden from the Dock while online, and wait for Ready offline. Safari on earlier macOS versions cannot install web apps; QRWarden still works in this tab.",
+    "On macOS Sonoma or later, choose File > Add to Dock. Open QRWarden from the Dock while online and wait for Ready offline. On earlier versions, use this tab.",
   installTestedHeading: "Install QRWarden",
-  installTested: "Look for Install or Add to Home Screen in the browser menu. If available, install QRWarden, open it while online and wait for Ready offline. You can also keep using this tab.",
-  installUnavailableHeading: "Guidance unavailable",
+  installTested: "Look for Install or Add to Home Screen in the browser menu. After installing QRWarden, open the app while online and wait for Ready offline. You can also use this tab.",
+  installUnavailableHeading: "Use this tab",
   installUnavailable:
-    "Install guidance is not available for this browser. You can still use QRWarden in this tab and prepare it for offline use.",
+    "You can scan without installing QRWarden. To prepare for offline use, open it while online and wait for Ready offline.",
   installInstalledHeading: "Already installed",
   installInstalled:
-    "You are using the installed QRWarden app on this device. No install steps are needed.",
+    "You’re using the installed app. Wait for Ready offline before disconnecting. If your device clears the app files, reconnect and reopen QRWarden.",
   pasteHint: "Paste or drop an image here",
   signalNeedsReview: "Needs review",
   signalContext: "Context",

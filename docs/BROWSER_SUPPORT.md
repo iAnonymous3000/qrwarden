@@ -48,6 +48,10 @@ Decoding has no server-side fallback.
   browser has cleared the worker and site data, a cold offline launch
   can only show the browser’s own network error. Open QRWarden online
   again and wait for **Ready offline** in the window you plan to use.
+- **Private browsing.** Offline readiness applies to the open tab or
+  installed instance. [Safari isolates private tabs](https://webkit.org/tracking-prevention/).
+  Reloading the same private tab can work after going offline while a new
+  tab needs a connection. QRWarden does not try to detect private mode.
 
 ## Release test matrix
 

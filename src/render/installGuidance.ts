@@ -6,6 +6,13 @@ export interface InstallGuidance {
   readonly kind: "installed" | "ios" | "mac-safari" | "tested-browser" | "unavailable";
 }
 
+// The browser and the installed window may have the same user agent.
+// Neither signal tells us whether storage will survive a new session.
+export function isInstalledWindow(): boolean {
+  return window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
 export function detectInstallGuidance(
   userAgent: string,
   alreadyInstalled: boolean,

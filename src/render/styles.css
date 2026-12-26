@@ -209,7 +209,7 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
   outline: 3px solid var(--accent-text); outline-offset: 3px;
 }
 .drag-active .source-image { background: var(--accent-surface); }
-footer { gap: .4rem; padding-block: 1.1rem calc(1.1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--edge); color: var(--muted); font-size: .78rem; }
+footer { gap: .4rem 1.6rem; padding-block: 1.1rem calc(1.1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--edge); color: var(--muted); font-size: .78rem; }
 footer p { margin: 0; }
 
 
