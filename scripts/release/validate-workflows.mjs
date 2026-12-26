@@ -347,6 +347,14 @@ export function validateCiWorkflow(text) {
   requireText("npm run build", "CI must build the closed production artifact");
   requireText("npm run verify:reproducible", "CI must verify local byte reproducibility");
   requireText("npm run test:browser", "CI must run the production-serving browser suite");
+  const comparison = steps.filter((step) =>
+    step.startsWith("name: Verify Pages manifest ${{ needs.validate.outputs.dist_sha256 }}\n"),
+  );
+  if (comparison.length !== 1 ||
+      !comparison[0].includes("EXPECTED_DIGEST: ${{ needs.validate.outputs.dist_sha256 }}") ||
+      !comparison[0].includes('echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -')) {
+    errors.push("the browser job must compare and expose the validated Pages manifest digest");
+  }
   if (occurrences(effective, `image: ${PLAYWRIGHT_IMAGE}`) !== 1) {
     errors.push("the browser job must use the reviewed digest-pinned Playwright image exactly once");
   }

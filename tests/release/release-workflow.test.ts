@@ -93,6 +93,14 @@ describe("release workflow policy", () => {
     const missing = "both CI jobs must build the workflow revision";
     expect(validateCiWorkflow(ci)).toEqual([]);
     expect(validateCiWorkflow(ci.replace("${{ github.sha }}", "0000"))).toContain(missing);
+    const proof = "the browser job must compare and expose the validated Pages manifest digest";
+    for (const required of [
+      "name: Verify Pages manifest ${{ needs.validate.outputs.dist_sha256 }}",
+      "EXPECTED_DIGEST: ${{ needs.validate.outputs.dist_sha256 }}",
+      'echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -',
+    ]) {
+      expect(validateCiWorkflow(ci.replace(required, "missing"))).toContain(proof);
+    }
     expect(validateCiWorkflow(ci.replace("HOME: /root", "HOME: /root\n      QRWARDEN_COMMIT: stale"))).toContain(missing);
   });
 

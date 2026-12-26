@@ -48,7 +48,7 @@ The implementation uses a bounded decoder worker, an inert renderer, object-boun
 
 ### Current public build
 
-[qrwarden.pages.dev](https://qrwarden.pages.dev/) serves an unsigned development build. It can differ from `main`. To identify the installed build, open **About → Technical and release details** and compare the commit after `+` with the [commit history](https://github.com/iAnonymous3000/qrwarden/commits/main/). Cloudflare Pages publishes successful builds from `main` automatically. Automatic preview builds are disabled. Preview URLs require Cloudflare Access. See the [hosting notes](docs/DEPLOY_CLOUDFLARE.md).
+[qrwarden.pages.dev](https://qrwarden.pages.dev/) serves an unsigned development build. It can differ from `main`. To identify the installed build, open **About → Technical and release details** and compare the commit after `+` with the [commit history](https://github.com/iAnonymous3000/qrwarden/commits/main/). Cloudflare Pages publishes from `main` only after all GitHub push checks pass for that commit and its files match the distribution tested by CI. Automatic preview builds are disabled. Preview URLs require Cloudflare Access. See the [hosting notes](docs/DEPLOY_CLOUDFLARE.md).
 
 On this site, browsers that support network error reporting can send Cloudflare the URL of a failed request. QRWarden keeps scan contents out of these URLs. See [what the host can observe](PRIVACY.md#network-traffic).
 

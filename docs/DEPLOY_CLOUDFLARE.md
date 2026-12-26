@@ -2,15 +2,29 @@
 
 ## Current Pages project
 
-A push to `main` starts a Cloudflare Pages build for the public development site at `qrwarden.pages.dev`. Pages publishes a successful build automatically. GitHub Actions runs independently, so the site can update before CI finishes. The Pages project uses the label “production” for this unsigned development site.
+A push to `main` starts GitHub Actions and a Pages build. The public development site at `qrwarden.pages.dev` keeps serving its previous build while [the Pages script](../scripts/release/pages-ci.mjs) waits. The Pages label “production” refers to this unsigned site. The signed release process below is separate.
 
-The `qrwarden` project sets preview branch deployments to `none`. This stops new automatic previews. A separate Cloudflare Access policy restricts `*.qrwarden.pages.dev` to the project operator, including existing deployment URLs. After changing branch settings, confirm that a signed-out visit to a preview redirects to Access and the public root still loads without signing in.
+1. Pages verifies the script against a SHA-256 pin stored in its build command. The script checks the branch and checked-out commit, then reads [public GitHub workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository) for that exact `main` push. It requires a successful CI run, successful `validate` and `browser` jobs and success for every other returned push workflow and job. PRs and manual runs cannot substitute for push CI.
+2. Once GitHub confirms success and the commit is still current, Pages installs the locked dependencies and builds. The [distribution manifest](../REPRODUCIBLE_BUILDS.md) must match the digest from the browser job’s successful **Verify Pages manifest** step. Pages checks the workflow attempts and the head of `main` again before finishing.
+3. Missing evidence, skipped or failed jobs, a superseded revision, a changed attempt or a digest mismatch blocks publication. The existing development-tool advisory report remains informational. The shipped-dependency check is required.
 
-To verify a deployment, compare the `X-QRWarden-Release` header with the deployed commit. Follow [Reproducible builds](../REPRODUCIBLE_BUILDS.md) to compare the distribution with CI, check the public files against the manifest and test an installed copy online and offline. Keep the previous deployment available for rollback.
+### Project settings
 
-For an approved manual update, record the current deployment and use the exact revision that passed both CI jobs on `main`. If you need to prevent a concurrent push from publishing, pause automatic production builds and confirm the setting in Pages. Restore it after verification. Keep the preview restrictions in place throughout.
+- In **qrwarden**, use `main` as the production branch, enable automatic production deployments and keep preview branch deployments set to `none`. Cloudflare Access separately restricts `*.qrwarden.pages.dev` to the project operator. Verify that a signed-out visit to a deployment URL redirects to Access and the public root loads without signing in.
+- Build from the repository root into `dist`. Set the production [build variable](https://developers.cloudflare.com/pages/configuration/build-image/#skip-dependency-install) `SKIP_DEPENDENCY_INSTALL=1` so the gate runs first. No GitHub or Cloudflare credential is needed by the script.
+- For a reviewed script update, run `shasum -a 256 scripts/release/pages-ci.mjs` on the approved checkout. Replace `<digest>` below with the 64 hexadecimal characters and use the resulting command in Pages. An outdated pin stops the next build. Review the change before updating the pin.
 
-See Cloudflare's [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) and [preview deployment access](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
+```sh
+echo '<digest>  scripts/release/pages-ci.mjs' | sha256sum -c - && node scripts/release/pages-ci.mjs
+```
+
+### If an update is blocked
+
+Check the Pages log and the matching GitHub push run. The script polls once a minute for up to 16 minutes to leave time for the build within the [Pages time limit](https://developers.cloudflare.com/pages/platform/limits/). If GitHub is unavailable or rate-limited, or CI finishes too late, retry the Pages build for the current `main` commit once the checks are green. If a CI attempt was incomplete, re-run **all jobs** to provide a complete attempt. Check any digest mismatch before retrying.
+
+The gate covers Git-integrated builds. Privileged direct uploads and rollbacks are separate operator actions. For an approved manual update, use only the exact revision and files verified by CI. Check the public files and `X-QRWarden-Release` header after publication, test offline use, and retain the previous deployment for rollback.
+
+See Cloudflare’s [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) and [preview deployment access](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
 
 ## Planned canonical service
 

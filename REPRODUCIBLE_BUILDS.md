@@ -15,7 +15,7 @@ npm run build
 
 The committed `.npmrc` defaults to `ignore-scripts=true` and `strict-allow-scripts=true`, so an unqualified install skips lifecycle scripts and any deliberate scripts-on override remains fail-closed. Release builds retain the explicit strict flag for review visibility, use npm 11.16.0's native exact `allowScripts` policy, and exercise approved, denied, and unreviewed synthetic hooks before installing the release graph.
 
-For ordinary CI, both jobs build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. The browser job regenerates that manifest after its tests and requires an identical digest. To compare your own clean build of the same commit with the **Record the verified distribution** step, run:
+For ordinary CI, both jobs build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. The browser job regenerates that manifest after its tests and requires an identical digest. Its **Verify Pages manifest** step includes the expected digest in the step name. The [Pages build](docs/DEPLOY_CLOUDFLARE.md#current-pages-project) checks that this step passed and that its own output matches. To compare your own clean build of the same commit with the **Record the verified distribution** step, run:
 
 ```sh
 node scripts/release/generate-dist-files-manifest.mjs --output release-output/dist.sha256
