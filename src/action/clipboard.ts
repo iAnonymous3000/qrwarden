@@ -6,7 +6,14 @@ import {
 import { hasTrustedUserActivation } from "./userActivation";
 import type { DisplayField } from "../analyzer/types";
 
-export type ClipboardStatus = "copied" | "failed";
+export type ClipboardStatus = "copied" | "failed" | "waiting" | "busy" | "retry";
+
+interface CopyReceipt {
+  readonly fieldId: string | null;
+  readonly reportGeneration: number;
+  readonly workGeneration: number;
+  readonly blocked: boolean;
+}
 
 export type ClipboardActionField = Pick<DisplayField,
   "id" | "label" | "kind" | "value" | "count" | "truncated" | "omittedCount"
@@ -26,16 +33,17 @@ export interface ClipboardBrokerOptions<Report extends ReportForClipboardActions
   readonly reports: ReportStore<Report>;
   readonly getWorkGeneration: () => number;
   readonly isLocked: () => boolean;
-  readonly onStatus: (status: ClipboardStatus) => void;
+  readonly onStatus: (status: ClipboardStatus, fieldId: string | null) => void;
 }
 
 export class ClipboardBroker<Report extends ReportForClipboardActions> {
   readonly #reports: ReportStore<Report>;
   readonly #getWorkGeneration: () => number;
   readonly #isLocked: () => boolean;
-  readonly #onStatus: (status: ClipboardStatus) => void;
-  #copyGeneration = 0;
-  #pendingCopies = 0;
+  readonly #onStatus: ClipboardBrokerOptions<Report>["onStatus"];
+  #writing = false;
+  #receipt: CopyReceipt | null = null;
+  #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ClipboardBrokerOptions<Report>) {
     this.#reports = options.reports;
@@ -45,11 +53,13 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
   }
 
   invalidate(): void {
-    this.#copyGeneration += 1;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#receipt = null;
   }
 
   get busy(): boolean {
-    return this.#pendingCopies > 0;
+    return this.#writing;
   }
 
   copy(
@@ -57,7 +67,7 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
     candidate: ActiveReport<Report>,
     reviewedField: Report["displayFields"][number],
   ): void {
-    this.#copyValue(event, candidate, (live) =>
+    this.#copyValue(event, candidate, reviewedField.id, (live) =>
       live.displayFields.includes(reviewedField) &&
       canCopyField(reviewedField) && typeof reviewedField.value === "string"
         ? reviewedField.value
@@ -75,7 +85,7 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
     candidate: ActiveReport<Report>,
     renderReport: (report: Report) => string,
   ): void {
-    this.#copyValue(event, candidate, (live) => {
+    this.#copyValue(event, candidate, null, (live) => {
       try {
         return renderReport(live);
       } catch {
@@ -87,77 +97,57 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
   #copyValue(
     event: MouseEvent,
     candidate: ActiveReport<Report>,
+    fieldId: string | null,
     resolveValue: (live: Report) => string | null,
   ): void {
-    this.#copyGeneration += 1;
-    const copyGeneration = this.#copyGeneration;
+    if (!this.#reports.isLive(candidate)) return;
+    if (this.#isLocked() || !hasTrustedUserActivation(event)) {
+      this.#onStatus("failed", fieldId);
+      return;
+    }
     const reportGeneration = this.#reports.generation;
     const workGeneration = this.#getWorkGeneration();
+    const previous = this.#receipt;
+    this.invalidate();
 
-    const live = this.#reports.active;
-    const value =
-      live !== null &&
-      !this.#isLocked() &&
-      hasTrustedUserActivation(event) &&
-      this.#reports.isLive(candidate)
-        ? resolveValue(live.report)
-        : null;
+    // A submitted system write is not cancelable. Never start a competing
+    // write or save a request to replay without a fresh user gesture.
+    if (this.#writing) {
+      const same = previous !== null && !previous.blocked && previous.fieldId === fieldId &&
+        previous.reportGeneration === reportGeneration && previous.workGeneration === workGeneration;
+      this.#receipt = { fieldId, reportGeneration, workGeneration, blocked: !same };
+      this.#onStatus(same ? "waiting" : "busy", fieldId);
+      return;
+    }
+    const value = resolveValue(candidate.report);
     let write: Promise<void>;
     try {
-      // Some browser policies deny access at the property getter, before
-      // writeText can return a rejected promise.
+      // Access can be denied by the property getter or by the write itself.
       if (value === null) throw new TypeError("No reviewed value");
       write = navigator.clipboard.writeText(value);
     } catch {
-      this.#settle(
-        "failed",
-        candidate,
-        copyGeneration,
-        reportGeneration,
-        workGeneration,
-      );
+      this.#onStatus("failed", fieldId);
       return;
     }
-    this.#pendingCopies += 1;
-    void write.then(
-      () => {
-        this.#settle(
-          "copied",
-          candidate,
-          copyGeneration,
-          reportGeneration,
-          workGeneration,
-        );
-      },
-      () => {
-        this.#settle(
-          "failed",
-          candidate,
-          copyGeneration,
-          reportGeneration,
-          workGeneration,
-        );
-      },
-    ).finally(() => {
-      this.#pendingCopies -= 1;
-    });
+    this.#writing = true;
+    this.#receipt = { fieldId, reportGeneration, workGeneration, blocked: false };
+    this.#timer = setTimeout(() => this.#notify("waiting"), 500);
+    void write.then(() => this.#finish("copied"), () => this.#finish("failed"));
   }
 
-  #settle(
-    status: ClipboardStatus,
-    candidate: ActiveReport<Report>,
-    copyGeneration: number,
-    reportGeneration: number,
-    workGeneration: number,
-  ): void {
-    if (
-      copyGeneration !== this.#copyGeneration ||
-      reportGeneration !== this.#reports.generation ||
-      workGeneration !== this.#getWorkGeneration() ||
-      !this.#reports.isLive(candidate)
-    ) {
-      return;
+  #finish(status: "copied" | "failed"): void {
+    this.#writing = false;
+    this.#notify(this.#receipt?.blocked ? "retry" : status);
+    this.invalidate();
+  }
+
+  #notify(status: ClipboardStatus): void {
+    // Keep only the identity of the latest attempt. A slow write must not
+    // keep a dismissed report alive or announce success on another scan.
+    const receipt = this.#receipt;
+    if (receipt !== null && receipt.reportGeneration === this.#reports.generation &&
+        receipt.workGeneration === this.#getWorkGeneration() && !this.#isLocked()) {
+      this.#onStatus(status, receipt.fieldId);
     }
-    this.#onStatus(status);
   }
 }

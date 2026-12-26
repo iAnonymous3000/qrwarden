@@ -140,6 +140,46 @@ test("a failed copy and a late response belong to the original review only", asy
   await expect(page.locator('main [role="status"].visually-hidden')).toBeEmpty();
 });
 
+test("a slow password write cannot overtake a summary in the next scan", async ({ page }) => {
+  await page.addInitScript(() => {
+    let calls = 0;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.writes = String(++calls);
+          if (calls === 1) await new Promise<void>((resolve) => {
+            window.addEventListener("finish-password", () => resolve(), { once: true });
+          });
+          document.body.dataset.sink = value;
+        },
+      },
+    });
+  });
+  await gotoControlled(page);
+  await scan(page, corpus("multi-selection"));
+  await page.getByRole("button", { name: /code 2.*wi-fi/i }).click();
+  await page.getByRole("button", { name: "Reveal password" }).click();
+  await page.getByRole("button", { name: /Copy displayed text for password/i }).click();
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await scan(page, parking);
+  const summary = page.getByRole("button", { name: "Copy redacted summary" });
+  const notice = page.locator(".copy-status");
+  const live = page.locator('main [role="status"].visually-hidden');
+  await summary.click();
+  expect(await page.locator("body").getAttribute("data-writes")).toBe("1");
+  await expect(notice).toContainText(/earlier copy/i);
+  await expect(live).toContainText(/earlier copy/i);
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-password")));
+  await expect(page.locator("body")).toHaveAttribute("data-sink", "correct horse battery staple");
+  await expect(notice).toContainText(/copy again/i);
+  await expect(live).toContainText(/copy again/i);
+  await summary.click();
+  await expect(notice).toHaveText("Redacted summary copied.");
+  const sink = await page.locator("body").getAttribute("data-sink");
+  expect(sink).toContain("pay.north-lot.pages.dev");
+  expect(sink).not.toMatch(/correct horse|CANARY/u);
+});
+
 test("numbered choices stay aligned across 1024px and retain the selected code", async ({ page }) => {
   await gotoControlled(page);
   for (const [width, index] of [[1023, 0], [1025, 1]] as const) {

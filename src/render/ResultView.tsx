@@ -20,7 +20,10 @@ export interface CopyFeedback {
 }
 
 export function copyFeedbackText(feedback: CopyFeedback): string {
-  if (feedback.status !== "copied") return COPY.copyFailed;
+  if (feedback.status === "waiting") return COPY.copyWaiting;
+  if (feedback.status === "busy") return COPY.copyBusy;
+  if (feedback.status === "retry") return COPY.copyRetry;
+  if (feedback.status === "failed") return COPY.copyFailed;
   return feedback.target === COPY_REPORT_TARGET ? COPY.summaryCopied : COPY.copied;
 }
 

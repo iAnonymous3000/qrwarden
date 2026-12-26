@@ -48,7 +48,7 @@ describe("clipboard report copies", () => {
 
     expect(render).toHaveBeenCalledWith(active.report);
     expect(writeText).toHaveBeenCalledWith("report:live-report");
-    expect(onStatus).toHaveBeenCalledWith("copied");
+    expect(onStatus).toHaveBeenCalledWith("copied", null);
   });
 
   it("does not render or write for untrusted events", () => {
@@ -60,7 +60,7 @@ describe("clipboard report copies", () => {
 
     expect(render).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenCalledWith("failed");
+    expect(onStatus).toHaveBeenCalledWith("failed", null);
   });
 
   it("does not render or write while locked or for superseded reports", () => {
@@ -80,7 +80,7 @@ describe("clipboard report copies", () => {
 
     expect(render).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenNthCalledWith(1, "failed");
+    expect(onStatus).toHaveBeenNthCalledWith(1, "failed", null);
   });
 
   it("fails closed when the renderer throws", () => {
@@ -92,6 +92,6 @@ describe("clipboard report copies", () => {
     });
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenCalledWith("failed");
+    expect(onStatus).toHaveBeenCalledWith("failed", null);
   });
 });

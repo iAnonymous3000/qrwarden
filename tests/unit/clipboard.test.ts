@@ -100,7 +100,7 @@ describe("clipboard action lifetime", () => {
     broker.copy({ isTrusted: true } as MouseEvent, active, field);
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed");
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed", field.id);
   });
 
   it("copies the complete escaped value that was displayed for review", () => {
@@ -165,7 +165,7 @@ describe("clipboard action lifetime", () => {
     await Promise.resolve();
 
     expect(broker.busy).toBe(false);
-    expect(onStatus).toHaveBeenCalledWith("copied");
+    expect(onStatus).toHaveBeenCalledWith("copied", field.id);
   });
 
   it("ignores a stale settlement after invalidation", async () => {
@@ -193,7 +193,7 @@ describe("clipboard action lifetime", () => {
     broker.copy({ isTrusted: true } as MouseEvent, active, field);
 
     expect(broker.busy).toBe(false);
-    expect(onStatus).toHaveBeenCalledWith("failed");
+    expect(onStatus).toHaveBeenCalledWith("failed", field.id);
   });
 
   it("ignores settlement after the reviewed report is replaced", async () => {
@@ -212,29 +212,59 @@ describe("clipboard action lifetime", () => {
     expect(onStatus).not.toHaveBeenCalled();
   });
 
-  it("allows only the newest of two pending copies to report status", async () => {
+  it("coalesces a repeat on the same field without losing the original status", async () => {
     const first = deferred();
-    const second = deferred();
-    const writeText = vi
-      .fn<(value: string) => Promise<void>>()
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
+    const writeText = vi.fn(() => first.promise);
     const { active, broker, field, onStatus } = setup(writeText);
 
     broker.copy({ isTrusted: true } as MouseEvent, active, field);
     broker.copy({ isTrusted: true } as MouseEvent, active, field);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("waiting", field.id);
     expect(broker.busy).toBe(true);
-
-    second.resolve();
-    await flushPromiseHandlers(second.promise);
-    expect(onStatus).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenLastCalledWith("copied");
-    expect(broker.busy).toBe(true);
-
     first.resolve();
     await flushPromiseHandlers(first.promise);
     expect(broker.busy).toBe(false);
-    expect(onStatus).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenLastCalledWith("copied", field.id);
+  });
+
+  it("does not queue a summary behind a pending write, even on rejection", async () => {
+    const first = deferred();
+    const writeText = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+    const { active, broker, field, onStatus } = setup(writeText);
+    const render = vi.fn(() => "redacted");
+    broker.copy({ isTrusted: true } as MouseEvent, active, field);
+    broker.copyReport({ isTrusted: true } as MouseEvent, active, render);
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("busy", null);
+    expect(render).not.toHaveBeenCalled();
+    first.reject(new DOMException("Denied", "NotAllowedError"));
+    await flushPromiseHandlers(first.promise);
+    expect(onStatus).toHaveBeenLastCalledWith("retry", null);
+    expect(writeText).toHaveBeenCalledTimes(1);
+
+    broker.copyReport({ isTrusted: true } as MouseEvent, active, render);
+    await Promise.resolve();
+    expect(writeText).toHaveBeenLastCalledWith("redacted");
+    expect(onStatus).toHaveBeenLastCalledWith("copied", null);
+  });
+
+  it("only reports a slow write while its review is current", async () => {
+    vi.useFakeTimers();
+    try {
+      const write = deferred();
+      const { active, broker, field, onStatus } = setup(() => write.promise);
+      broker.copy({ isTrusted: true } as MouseEvent, active, field);
+      expect(onStatus).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(onStatus).toHaveBeenCalledExactlyOnceWith("waiting", field.id);
+      broker.invalidate();
+      write.resolve();
+      await flushPromiseHandlers(write.promise);
+      expect(broker.busy).toBe(false);
+      expect(onStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("suppresses a late rejection after pagehide-style invalidation", async () => {
@@ -262,7 +292,7 @@ describe("clipboard action lifetime", () => {
     broker.copy({ isTrusted: true } as MouseEvent, active, forged);
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed");
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed", field.id);
   });
 
   it("fails closed if the app locks after render but before the copy handler runs", () => {
@@ -273,7 +303,7 @@ describe("clipboard action lifetime", () => {
     broker.copy({ isTrusted: true } as MouseEvent, active, field);
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed");
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed", field.id);
     expect(broker.busy).toBe(false);
   });
 });
@@ -284,6 +314,6 @@ it("reports blocked clipboard access even when the property getter throws", () =
     get clipboard() { throw new DOMException("Unavailable", "SecurityError"); },
   });
   broker.copy({ isTrusted: true } as MouseEvent, active, field);
-  expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed");
+  expect(onStatus).toHaveBeenCalledExactlyOnceWith("failed", field.id);
   expect(broker.busy).toBe(false);
 });

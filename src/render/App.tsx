@@ -197,7 +197,6 @@ export function App(props: AppProps) {
   const scanSuspended = useRef(props.initialLocked);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
-  const copyTargetRef = useRef<string>(COPY_REPORT_TARGET);
   const copyNonceRef = useRef(0);
   const [confirmation, setConfirmation] =
     useState<OpenConfirmation<AnalysisReport> | null>(null);
@@ -237,7 +236,8 @@ export function App(props: AppProps) {
   }, []);
 
   useEffect(() => {
-    if (copyFeedback === null) return;
+    // Keep pending and retry guidance visible until another action.
+    if (copyFeedback?.status !== "copied" && copyFeedback?.status !== "failed") return;
     const timer = window.setTimeout(
       () => setCopyFeedback(null),
       COPY_FEEDBACK_CLEAR_MS,
@@ -331,12 +331,12 @@ export function App(props: AppProps) {
         reports,
         getWorkGeneration: () => work.generation,
         isLocked: () => lockedRef.current || viewRef.current.kind !== "result",
-        onStatus: (status) => {
+        onStatus: (status, fieldId) => {
           // A fresh nonce per settlement forces a new DOM text node in the
           // live region, so repeat copies of the same value re-announce.
           copyNonceRef.current += 1;
           setCopyFeedback({
-            target: copyTargetRef.current,
+            target: fieldId === null ? COPY_REPORT_TARGET : `field:${fieldId}`,
             status,
             nonce: copyNonceRef.current,
           });
@@ -1226,11 +1226,10 @@ export function App(props: AppProps) {
             }}
             onCopy={(event, field) => {
               if (!ownsReview() || confirmation !== null) return;
+              setCopyFeedback(null);
               if (field !== null) {
-                copyTargetRef.current = `field:${field.id}`;
                 clipboard.copy(event, view.active, field);
               } else {
-                copyTargetRef.current = COPY_REPORT_TARGET;
                 clipboard.copyReport(event, view.active, (report) =>
                   reportAsText({
                     report,

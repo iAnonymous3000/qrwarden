@@ -76,6 +76,9 @@ export const COPY = Object.freeze({
     "Your operating system or cloud clipboard may share copied content with other devices or apps.",
   copied: "Displayed text copied.",
   summaryCopied: "Redacted summary copied.",
+  copyWaiting: "Waiting for the clipboard. Check browser permissions if this continues.",
+  copyBusy: "An earlier copy is still pending. Wait before pasting.",
+  copyRetry: "Copy again before pasting. The clipboard may still contain the earlier item.",
   copyFailed: "Couldn’t copy. Check clipboard access and try again.",
   noQrHeading: "No QR code found.",
   noQrBody:
