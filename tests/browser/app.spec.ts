@@ -1036,14 +1036,14 @@ test("uses field-specific controls for sensitive multi-code contents", async ({ 
   const controlledValue = await revealPassword.getAttribute("aria-controls");
   expect(controlledValue).toBeTruthy();
   await expect(passwordRow.locator(`#${controlledValue ?? "missing"}`)).toHaveText("••••••••");
-  await expect(passwordRow.getByRole("button", { name: "Copy password" })).toHaveCount(0);
+  await expect(passwordRow.getByRole("button", { name: COPY.copyField("password") })).toHaveCount(0);
 
   await revealPassword.click();
   await expect(passwordRow.getByRole("button", { name: "Mask password" })).toHaveAttribute(
     "aria-expanded",
     "true",
   );
-  await expect(passwordRow.getByRole("button", { name: "Copy password" })).toBeVisible();
+  await expect(passwordRow.getByRole("button", { name: COPY.copyField("password") })).toBeVisible();
   await expect(passwordRow.locator("details")).toHaveCount(0);
 
   await passwordRow.getByRole("button", { name: "Mask password" }).click();
@@ -1051,7 +1051,17 @@ test("uses field-specific controls for sensitive multi-code contents", async ({ 
     "aria-expanded",
     "false",
   );
-  await expect(passwordRow.getByRole("button", { name: "Copy password" })).toHaveCount(0);
+  await expect(passwordRow.getByRole("button", { name: COPY.copyField("password") })).toHaveCount(0);
+});
+
+test("withholds copy on a partial address and shows the missing character count", async ({ page }) => {
+  await gotoControlled(page);
+  const longAddress = new URL("../corpus/long-address.png", import.meta.url).pathname;
+  await page.locator('input[type="file"]').setInputFiles(longAddress);
+  const row = page.locator(".field-row").filter({ hasText: "Original QR content" });
+  await expect(row.getByText(COPY.partialField(132))).toBeVisible();
+  await expect(row.getByRole("button", { name: /copy/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.copyReportButton })).toBeEnabled();
 });
 
 test("confirms copies beside the clicked button and re-announces repeats", async ({
@@ -1077,7 +1087,7 @@ test("confirms copies beside the clicked button and re-announces repeats", async
   ).toBeVisible({ timeout: 15_000 });
 
   const hostRow = page.locator(".field-row").filter({ hasText: "Destination host" });
-  const copyHost = hostRow.getByRole("button", { name: "Copy destination host" });
+  const copyHost = hostRow.getByRole("button", { name: COPY.copyField("destination host") });
   await copyHost.click();
   await expect(hostRow.locator(".copy-feedback")).toHaveText(COPY.copied);
   await expect(liveRegion).toHaveText(COPY.copied);
@@ -1107,12 +1117,12 @@ test("confirms copies beside the clicked button and re-announces repeats", async
   await expect(hostRow.locator(".copy-feedback")).toHaveText(COPY.copied);
 
   const portRow = page.locator(".field-row").filter({ hasText: "Port" });
-  await portRow.getByRole("button", { name: "Copy port" }).click();
+  await portRow.getByRole("button", { name: COPY.copyField("port") }).click();
   await expect(portRow.locator(".copy-feedback")).toHaveText(COPY.copied);
   await expect(hostRow.locator(".copy-feedback")).toHaveCount(0);
 
   await page.getByRole("button", { name: COPY.copyReportButton }).click();
-  await expect(page.locator(".copy-status")).toHaveText(COPY.copied);
+  await expect(page.locator(".copy-status")).toHaveText(COPY.summaryCopied);
   await expect(portRow.locator(".copy-feedback")).toHaveCount(0);
 });
 

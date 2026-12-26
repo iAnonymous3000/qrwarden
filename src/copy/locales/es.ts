@@ -46,7 +46,8 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   revealWarning: "El contenido sensible puede ser visible para personas cercanas.",
   clipboardWarning:
     "Tu sistema operativo o portapapeles en la nube puede compartir el contenido copiado con otros dispositivos o aplicaciones.",
-  copied: "Copiado.",
+  copied: "Texto mostrado copiado.",
+  summaryCopied: "Resumen con datos ocultos copiado.",
   copyFailed: "No se pudo copiar este valor.",
   noQrHeading: "No se encontró ningún código QR.",
   noQrBody:
@@ -163,8 +164,10 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   pasteHint: "También puedes pegar o soltar una imagen aquí.",
   signalNeedsReview: "Requiere revisión",
   signalContext: "Contexto",
-  copyReportButton: "Copiar informe con datos ocultos",
-  reportTitle: "Informe de inspección de QRWarden",
+  copyReportButton: "Copiar resumen con datos ocultos",
+  reportTitle: "Resumen de QRWarden con datos ocultos",
+  reportAddressSummary: "Resumen de la dirección con datos ocultos",
+  reportBeforeAtHidden: "Se omitió el texto anterior a la arroba (@).",
   reportHiddenValue: "(oculto)",
   reportPathSegmentsHidden: (count: number): string =>
     `(${count} ${count === 1 ? "segmento oculto" : "segmentos ocultos"})`,
@@ -239,14 +242,17 @@ export const ES_COPY: CopyDictionary = Object.freeze({
   sensitiveChip: "Sensible",
   reveal: "Mostrar",
   mask: "Ocultar",
-  copyField: (label: string): string => `Copiar ${label}`,
+  copyField: (label: string): string => `Copiar el texto mostrado de ${label}`,
   showField: (label: string): string => `Mostrar ${label}`,
   hideField: (label: string): string => `Ocultar ${label}`,
   omittedFromDisplay: (omitted: number, total?: number): string =>
     total === undefined
       ? `${omitted} ${omitted === 1 ? "omitido" : "omitidos"} de la vista.`
       : `${omitted} ${omitted === 1 ? "omitido" : "omitidos"} de la vista (${total} en total).`,
-  truncatedNote: "Valor truncado para mostrarlo.",
+  partialField: (missing?: number): string => missing === undefined
+    ? "No se puede copiar un campo incompleto."
+    : `${missing === 1 ? "Se omitió 1 carácter" : `Se omitieron ${missing} caracteres`}. No se puede copiar este valor parcial.`,
+  escapedField: "Los caracteres especiales se muestran y se copian como códigos.",
   lockedFieldDetails:
     "Detalles no disponibles mientras se comprueba la versión de la aplicación.",
   backToScanner: "Volver al escáner",

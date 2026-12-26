@@ -4,11 +4,19 @@ import {
   ReportStore,
 } from "../app/reportState";
 import { hasTrustedUserActivation } from "./userActivation";
+import type { DisplayField } from "../analyzer/types";
+import { translateFieldValue } from "../copy/evidence";
 
 export type ClipboardStatus = "copied" | "failed";
 
-export interface ClipboardActionField {
-  readonly value: string;
+export type ClipboardActionField = Pick<DisplayField,
+  "id" | "label" | "kind" | "value" | "count" | "truncated" | "omittedCount"
+>;
+
+// The button and the action share this rule. A valid-looking prefix of an
+// address or password is not a usable substitute for the inspected value.
+export function canCopyField(field: ClipboardActionField): boolean {
+  return field.truncated === false && (field.omittedCount ?? 0) === 0;
 }
 
 export interface ReportForClipboardActions extends ReportForActions {
@@ -52,8 +60,8 @@ export class ClipboardBroker<Report extends ReportForClipboardActions> {
   ): void {
     this.#copyValue(event, candidate, (live) =>
       live.displayFields.includes(reviewedField) &&
-      typeof reviewedField.value === "string"
-        ? reviewedField.value
+      canCopyField(reviewedField) && typeof reviewedField.value === "string"
+        ? translateFieldValue(reviewedField).text
         : null,
     );
   }

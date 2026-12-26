@@ -44,8 +44,8 @@ export type ReportFieldPolicy = "hidden" | "safe";
  * `reportValue` is present, every report consumer must use it instead of
  * `value`; falling back to the display value can re-export attacker-controlled
  * detail the analyzer deliberately replaced. Neither property changes the
- * on-screen display. Clipboard actions copy the escaped, bounded `value`, never
- * the exact `actionValue`.
+ * on-screen display. Field copies use only complete, displayed text (including
+ * visible escapes and localized descriptors), never the raw `actionValue`.
  */
 export interface DisplayField {
   readonly id: string;
@@ -57,6 +57,8 @@ export interface DisplayField {
   readonly masked: boolean;
   readonly collapsed: boolean;
   readonly truncated: boolean;
+  readonly omittedDisplayScalars?: number;
+  readonly escapedForDisplay?: boolean;
   readonly count?: number;
   readonly omittedCount?: number;
   readonly reportPolicy: ReportFieldPolicy;

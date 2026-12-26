@@ -259,7 +259,12 @@ export function reportAsText(input: ReportTextInput): string {
   for (const field of report.displayFields) {
     const value = reportFieldValue(report, field);
     const displayedValue = translateFieldValue(field).text;
-    lines.push(`- ${translateFieldLabel(field.label).text}: ${value}`);
+    const addressSummary = report.kind === "web-url" && field.id === "original";
+    const label = addressSummary ? COPY.reportAddressSummary : translateFieldLabel(field.label).text;
+    lines.push(`- ${label}: ${value}`);
+    if (addressSummary && report.signals.some((signal) => signal.code === "userinfo")) {
+      lines.push(`  ${COPY.reportBeforeAtHidden}`);
+    }
     if (
       !isUrlNamesField(report, field) &&
       field.omittedCount !== undefined &&

@@ -42,7 +42,7 @@ test("renders the Spanish locale end to end at narrow mobile width", async ({ pa
   await expect(hostRow).toBeVisible();
   await expect(hostRow.locator('.field-heading span[lang="en"]')).toHaveCount(0);
   await expect(
-    hostRow.getByRole("button", { name: "Copiar host de destino" }),
+    hostRow.getByRole("button", { name: ES_COPY.copyField("host de destino") }),
   ).toBeVisible();
 
   // Analyzer-synthesized field values translate too, while unknown registry

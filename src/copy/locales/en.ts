@@ -45,7 +45,8 @@ export const EN_COPY = Object.freeze({
   revealWarning: "Sensitive content may be visible to people nearby.",
   clipboardWarning:
     "Your operating system or cloud clipboard may share copied content with other devices or apps.",
-  copied: "Copied.",
+  copied: "Displayed text copied.",
+  summaryCopied: "Redacted summary copied.",
   copyFailed: "Could not copy this value.",
   noQrHeading: "No QR code found.",
   noQrBody:
@@ -163,8 +164,10 @@ export const EN_COPY = Object.freeze({
   pasteHint: "You can also paste or drop an image here.",
   signalNeedsReview: "Needs review",
   signalContext: "Context",
-  copyReportButton: "Copy redacted report",
-  reportTitle: "QRWarden inspection report",
+  copyReportButton: "Copy redacted summary",
+  reportTitle: "QRWarden redacted summary",
+  reportAddressSummary: "Redacted address summary",
+  reportBeforeAtHidden: "Text before @ was omitted.",
   reportHiddenValue: "(hidden)",
   reportPathSegmentsHidden: (count: number): string =>
     `(${count} ${count === 1 ? "segment" : "segments"} hidden)`,
@@ -243,14 +246,17 @@ export const EN_COPY = Object.freeze({
   sensitiveChip: "Sensitive",
   reveal: "Reveal",
   mask: "Mask",
-  copyField: (label: string): string => `Copy ${label}`,
+  copyField: (label: string): string => `Copy displayed text for ${label}`,
   showField: (label: string): string => `Show ${label}`,
   hideField: (label: string): string => `Hide ${label}`,
   omittedFromDisplay: (omitted: number, total?: number): string =>
     total === undefined
       ? `${omitted} omitted from display.`
       : `${omitted} omitted from display (${total} total).`,
-  truncatedNote: "Value truncated for display.",
+  partialField: (missing?: number): string => missing === undefined
+    ? "Copy is unavailable for an incomplete field."
+    : `${missing} ${missing === 1 ? "character" : "characters"} omitted. Copy is unavailable for this partial value.`,
+  escapedField: "Special characters appear as codes. Copy keeps those codes.",
   lockedFieldDetails: "Details unavailable while the app version is checked.",
   backToScanner: "Back to scanner",
   backToReview: "Back to review",

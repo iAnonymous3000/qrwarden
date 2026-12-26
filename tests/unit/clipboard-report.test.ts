@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ClipboardBroker } from "../../src/action/clipboard";
+import { ClipboardBroker, type ClipboardActionField } from "../../src/action/clipboard";
 import { ReportStore } from "../../src/app/reportState";
 
 function setup(writeText: (value: string) => Promise<void>) {
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const reports = new ReportStore<{
     readonly actionPolicy: "inspect-only";
-    readonly displayFields: readonly { readonly value: string }[];
+    readonly displayFields: readonly ClipboardActionField[];
     readonly label: string;
   }>();
   const active = reports.activate({

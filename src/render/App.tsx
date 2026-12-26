@@ -6,7 +6,7 @@ import {
   useState,
 } from "preact/hooks";
 
-import { ClipboardBroker, type ClipboardStatus } from "../action/clipboard";
+import { canCopyField, ClipboardBroker, type ClipboardStatus } from "../action/clipboard";
 import {
   NavigationBroker,
   type OpenConfirmation,
@@ -154,8 +154,9 @@ interface CopyFeedback {
   readonly nonce: number;
 }
 
-function copyFeedbackText(status: ClipboardStatus): string {
-  return status === "copied" ? COPY.copied : COPY.copyFailed;
+function copyFeedbackText(feedback: CopyFeedback): string {
+  if (feedback.status !== "copied") return COPY.copyFailed;
+  return feedback.target === COPY_REPORT_TARGET ? COPY.summaryCopied : COPY.copied;
 }
 
 function kindLabel(report: AnalysisReport): string {
@@ -1684,7 +1685,7 @@ export function App(props: AppProps) {
               {copyFeedback !== null &&
               copyFeedback.target === COPY_REPORT_TARGET ? (
                 <p class="copy-status" aria-hidden="true">
-                  {copyFeedbackText(copyFeedback.status)}
+                  {copyFeedbackText(copyFeedback)}
                 </p>
               ) : null}
               {confirmation !== null &&
@@ -1723,6 +1724,7 @@ export function App(props: AppProps) {
                     const fieldLabel = translateFieldLabel(field.label);
                     const sentenceLabel = fieldLabelForSentence(fieldLabel.text);
                     const copyTarget = `field:${field.id}`;
+                    const visible = !field.sensitive || isRevealed;
                     return (
                       <div class="field-row" key={field.id}>
                         <div class="field-heading">
@@ -1757,15 +1759,13 @@ export function App(props: AppProps) {
                               {isRevealed ? COPY.mask : COPY.reveal}
                             </button>
                           ) : null}
-                          {(!field.sensitive || isRevealed) ? (
-                            /* Icon-only: the label repeated the row heading
-                               seven times down the table and outweighed the
-                               evidence. The accessible name is unchanged. */
+                          {visible && canCopyField(field) ? (
                             <button
                               type="button"
                               class="icon-button"
                               disabled={locked}
                               aria-label={COPY.copyField(sentenceLabel)}
+                              title={COPY.copyField(sentenceLabel)}
                               onClick={(event) => {
                                 copyTargetRef.current = copyTarget;
                                 clipboard.copy(event, view.active, field);
@@ -1779,17 +1779,20 @@ export function App(props: AppProps) {
                           ) : null}
                           {copyFeedback !== null && copyFeedback.target === copyTarget ? (
                             <span class="copy-feedback" aria-hidden="true">
-                              {copyFeedbackText(copyFeedback.status)}
+                              {copyFeedbackText(copyFeedback)}
                             </span>
                           ) : null}
                         </div>
-                        {field.omittedCount !== undefined && field.omittedCount > 0 ? (
+                        {visible && field.omittedCount !== undefined && field.omittedCount > 0 ? (
                           <p class="microcopy">
                             {COPY.omittedFromDisplay(field.omittedCount, field.count)}
                           </p>
                         ) : null}
-                        {field.truncated ? (
-                          <p class="microcopy">{COPY.truncatedNote}</p>
+                        {visible && !canCopyField(field) ? (
+                          <p class="microcopy">{COPY.partialField(field.omittedDisplayScalars)}</p>
+                        ) : null}
+                        {visible && field.escapedForDisplay && canCopyField(field) ? (
+                          <p class="microcopy">{COPY.escapedField}</p>
                         ) : null}
                         {field.sensitive ? <p class="microcopy">{COPY.revealWarning}</p> : null}
                       </div>
@@ -1884,7 +1887,7 @@ export function App(props: AppProps) {
         <p class="visually-hidden" role="status">
           {copyFeedback === null ? null : (
             <span key={copyFeedback.nonce}>
-              {copyFeedbackText(copyFeedback.status)}
+              {copyFeedbackText(copyFeedback)}
             </span>
           )}
         </p>

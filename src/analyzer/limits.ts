@@ -55,7 +55,8 @@ export class ReportFields {
     }
 
     const available = Math.min(ANALYZER_LIMITS.fieldScalars, this.#remaining);
-    const bounded = truncateScalars(escapeForbiddenForDisplay(value), available);
+    const escaped = escapeForbiddenForDisplay(value);
+    const bounded = truncateScalars(escaped, available);
     // The replacement report value obeys the same per-field bound. Account
     // for the longer representation globally: a field with a short display
     // value and a long report replacement must not leave the full display
@@ -75,6 +76,8 @@ export class ReportFields {
       masked: options.masked ?? false,
       collapsed: options.collapsed ?? false,
       truncated: bounded.truncated || (boundedReport?.truncated ?? false),
+      ...(bounded.truncated ? { omittedDisplayScalars: scalarLength(escaped) - bounded.used } : {}),
+      ...(escaped !== value ? { escapedForDisplay: true } : {}),
       ...(options.count === undefined ? {} : { count: options.count }),
       ...(options.omittedCount === undefined
         ? {}

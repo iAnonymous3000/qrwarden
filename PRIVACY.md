@@ -26,7 +26,7 @@ After an installed instance reports **Ready offline**, core image and camera sca
 
 ## Explicit actions
 
-Copy sends the reviewed displayed value to the operating-system clipboard. The OS or a configured cloud clipboard may synchronize it outside QRWarden's control.
+Copying a field sends its displayed text to the operating-system clipboard. Special characters stay in their visible escaped form. Incomplete fields cannot be copied individually. The redacted summary omits sensitive values and replaces URL details such as path segments and query values with descriptions. Domain names and other context may still be identifying. The OS or a configured cloud clipboard may synchronize it outside QRWarden's control.
 
 Open is available only for eligible HTTP(S) reports and requires a direct, reviewed user action. Nothing is sent to a decoded destination before that action: inspection is entirely local, and no request reaches the destination until you choose to open it.
 

@@ -10,6 +10,14 @@ import {
 } from "../../src/render/reportText";
 
 describe("report text rendering", () => {
+  it("labels a redacted address honestly and accounts for text before @ without exporting it", () => {
+    const report = analyzeText("https://catalogue.example.com@books.example.org/shelf?name=reader#bookmark");
+    const text = reportAsText({ report, kindLabel: "Web link", statusHeading: COPY.inspectOnlyHeading });
+    expect(text).toContain(`- ${COPY.reportAddressSummary}: https://books.example.org/`);
+    expect(text).toContain(COPY.reportBeforeAtHidden);
+    expect(text).not.toMatch(/Original QR content:|catalogue|shelf|reader|bookmark/);
+  });
+
   it("renders kind, status, signals, and fields as labelled plain text", () => {
     const report = analyzeText("http://127.0.0.1/login");
     const text = reportAsText({
@@ -148,7 +156,7 @@ describe("report text rendering", () => {
       });
       expect(text).toContain(`- Query names: ${query}`);
       expect(text).toContain(`- Fragment: ${fragment}`);
-      expect(text).toContain(`- Original QR content: ${url}`);
+      expect(text).toContain(`- ${COPY.reportAddressSummary}: ${url}`);
     },
   );
 
@@ -169,7 +177,7 @@ describe("report text rendering", () => {
       expect(text).toContain(`- ${label}: Present (empty)`);
       expect(text).not.toContain(`- ${label}: ${COPY.reportHiddenValue}`);
       expect(text).toContain(
-        `- Original QR content: https://openai.com/${delimiter}${hiddenCopy}`,
+        `- ${COPY.reportAddressSummary}: https://openai.com/${delimiter}${hiddenCopy}`,
       );
     },
   );
@@ -191,7 +199,7 @@ describe("report text rendering", () => {
     expect(text).not.toContain("private-path");
     expect(text).not.toContain("PRIVATE_QUERY_NAME");
     expect(text).not.toContain("attacker-controlled");
-    expect(text).toContain(`- Original QR content: ${COPY.reportHiddenValue}`);
+    expect(text).toContain(`- ${COPY.reportAddressSummary}: ${COPY.reportHiddenValue}`);
     expect(reviewedUrlSummary(drifted)).toBeNull();
   });
 
@@ -214,7 +222,7 @@ describe("report text rendering", () => {
     expect(text).not.toContain("PRIVATE_QUERY_NAME");
     expect(text).not.toContain("secret");
     expect(text).toContain(`- Query names: ${COPY.reportHiddenValue}`);
-    expect(text).toContain(`- Original QR content: ${COPY.reportHiddenValue}`);
+    expect(text).toContain(`- ${COPY.reportAddressSummary}: ${COPY.reportHiddenValue}`);
   });
 
   it("hides every query and fragment name while retaining total entry counts", () => {
@@ -520,7 +528,7 @@ describe("report text rendering", () => {
     );
     expect(text).toContain("- Fragmento: Presente");
     expect(text).toContain(
-      `- Contenido original del código QR: http://127.0.0.1:8080/${ES_COPY.reportPathSegmentsHidden(1)}?${ES_COPY.reportQueryHidden}#${ES_COPY.reportFragmentHidden}`,
+      `- ${ES_COPY.reportAddressSummary}: http://127.0.0.1:8080/${ES_COPY.reportPathSegmentsHidden(1)}?${ES_COPY.reportQueryHidden}#${ES_COPY.reportFragmentHidden}`,
     );
     expect(text).not.toContain("segment hidden");
     expect(text).not.toContain("query hidden");
