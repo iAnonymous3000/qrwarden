@@ -121,3 +121,27 @@ test("checks the numbered picker, sensitive fields and expanded help in dark mod
   await page.getByText(COPY.technicalDetails).click();
   await expectNoWcagViolations(page);
 });
+
+test("reduced motion keeps the scanner in place during pointer use", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await gotoControlled(page);
+  const camera = page.locator(".source-camera");
+  const initial = await camera.boundingBox();
+  await camera.hover();
+  await expect(camera).toHaveCSS("transform", "none");
+  await expect(camera).toHaveCSS("transition-duration", "0s");
+  expect(await camera.boundingBox()).toEqual(initial);
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("explains how to start scanning without promising connectivity", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "QRWarden needs JavaScript" })).toBeVisible();
+    const instructions = page.locator(".noscript-fallback p").first();
+    await expect(instructions).toBeInViewport({ ratio: 1 });
+    await expect(instructions).toContainText("reload, or try a different browser", { useInnerText: true });
+    await expect(page.locator("button, input")).toHaveCount(0);
+  });
+});

@@ -1,0 +1,122 @@
+import { expect, test, type Page } from "@playwright/test";
+import { gotoControlled } from "./support";
+
+const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
+
+async function choose(page: Page, name: string): Promise<void> {
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").tap(),
+  ]);
+  await chooser.setFiles(corpus(name));
+}
+
+async function fits(page: Page): Promise<void> {
+  const excess = await page.evaluate(() => {
+    const targets = [document.documentElement, ...document.querySelectorAll("main, dialog, .field-row, .result-card")];
+    return Math.max(...targets.map((item) => item.scrollWidth - item.clientWidth));
+  });
+  expect(excess).toBeLessThanOrEqual(1);
+}
+
+test("a refused camera has a direct touch path to the saved image and back", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          document.body.dataset.requested = "yes";
+          throw new DOMException("Denied for this test", "NotAllowedError");
+        },
+      },
+    });
+  });
+  await gotoControlled(page);
+  await expect(page.locator("body")).not.toHaveAttribute("data-requested");
+  await page.locator(".source-camera").tap();
+  await expect(page.getByRole("heading", { name: "Camera access needed." })).toBeFocused();
+  await expect(page.locator("body")).toHaveAttribute("data-requested", "yes");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Choose an image" }).tap(),
+  ]);
+  await chooser.setFiles(corpus("before-at"));
+  await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  await expect(page.locator("#result-reason")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".result-actions button")).toHaveCount(1);
+  await page.getByRole("button", { name: "Scan again" }).tap();
+  await expect(page.locator(".source-image")).toBeInViewport({ ratio: 1 });
+  await fits(page);
+});
+
+test("choosing the same image twice allows different codes and retires private data", async ({ page }) => {
+  await gotoControlled(page);
+  await choose(page, "multi-selection");
+  await page.getByRole("button", { name: /code 2.*wi-fi.*right/i }).tap();
+  const password = page.locator("#field-value-password");
+  await expect(password).toHaveText("••••••••");
+  await page.getByRole("button", { name: "Reveal password" }).tap();
+  await expect(password).toHaveText("correct horse battery staple");
+  await fits(page);
+  await page.getByRole("button", { name: "Mask password" }).tap();
+  await expect(password).toHaveText("••••••••");
+  await page.getByRole("button", { name: "Scan again" }).tap();
+  await choose(page, "multi-selection");
+  await page.getByRole("button", { name: /code 1.*web link.*left.*example\.com/i }).tap();
+  await expect(page.locator(".site-name")).toHaveText("example.com");
+  await expect(page.locator("main")).not.toContainText("correct horse");
+});
+
+test("a rotated confirmation shows the first site and can be canceled by touch", async ({ page }) => {
+  const size = page.viewportSize()!;
+  await gotoControlled(page);
+  await choose(page, "long-address");
+  const trigger = page.getByRole("button", { name: "Review link…" });
+  await trigger.tap();
+  await page.setViewportSize({ width: size.height, height: size.width });
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.locator("#confirm-description strong")).toHaveText("books.example.org");
+  await expect(dialog.locator("#confirm-description strong")).toBeInViewport({ ratio: 1 });
+  await fits(page);
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: "Scan again" }).tap();
+  await expect(page.locator(".view-home")).toBeVisible();
+});
+
+test("large text leaves masked and revealed content usable by touch", async ({ page }) => {
+  await gotoControlled(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+  await fits(page);
+  await choose(page, "contact-link");
+  await expect(page.locator("#embedded-hosts")).toBeHidden();
+  await page.getByRole("button", { name: "Reveal site names" }).tap();
+  await expect(page.locator("#embedded-hosts bdi")).toHaveText("www.example.org");
+  await fits(page);
+  await page.getByRole("button", { name: "Hide site names" }).tap();
+  await expect(page.locator("#embedded-hosts bdi")).toHaveCount(0);
+  await page.getByRole("button", { name: "Scan again" }).tap();
+  await choose(page, "url-review");
+  await page.getByRole("button", { name: "Review link…" }).tap();
+  await fits(page);
+  await page.getByRole("button", { name: "Cancel" }).tap();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("phone data stays inert even when revealed", async ({ page }) => {
+  await gotoControlled(page);
+  // Safari on iOS can linkify phone numbers outside the app's own renderer.
+  await expect(page.locator('meta[name="format-detection"]')).toHaveAttribute("content", "telephone=no");
+  await page.locator('input[type=file]').setInputFiles(
+    new URL("./fixtures/telephone.png", import.meta.url).pathname,
+  );
+  await expect(page.locator("#field-value-number")).toHaveText("+1-202-555-0103;ext=42");
+  await page.getByRole("button", { name: /^Reveal original/ }).tap();
+  await expect(page.locator("#field-value-original")).toHaveText("tel:+1-202-555-0103;ext=42");
+  await expect(page.locator("main a")).toHaveCount(0);
+  await expect(page.locator(".result-actions button")).toHaveCount(1);
+  await fits(page);
+});

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const mobileTests = /mobile\.spec\.ts/u;
+const mobileTests = /(?:mobile|touch)\.spec\.ts/u;
 const configuredBrowserPort = process.env.QRWARDEN_TEST_PORT ?? "4173";
 if (!/^\d+$/u.test(configuredBrowserPort)) {
   throw new TypeError("QRWARDEN_TEST_PORT must contain only decimal digits");
