@@ -249,7 +249,12 @@ describe("service-worker state contract", () => {
     const result = await harness.navigate();
     expect(result.status).toBe(503);
     expect(result.headers.get("Cache-Control")).toBe("no-store");
-    expect(await result.text()).toContain("Reconnect and reload");
+    expect(result.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(result.headers.get("Referrer-Policy")).toBe("no-referrer");
+    const recovery = await result.text();
+    expect(recovery).toContain("Reconnect and reload");
+    expect(recovery).toContain('href="/" rel="noreferrer"');
+    expect(recovery).not.toMatch(/<script|<input|<form|<style|share-pending/iu);
     expect(harness.cache.put).not.toHaveBeenCalled();
     expect(harness.cachesDelete).not.toHaveBeenCalled();
   });

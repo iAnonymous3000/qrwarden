@@ -135,7 +135,7 @@ const IDNA_BATCHES = Array.from(
 describe("Punycode", () => {
   it.each([
     ["bücher", "bcher-kva"],
-    ["mañana", "maana-pta"],
+    ["tromsø", "troms-zua"],
     ["日本語", "wgv71a119e"],
     [String.fromCodePoint(0x10ffff), "dn32g"],
   ])("round-trips %s", (unicode, encoded) => {

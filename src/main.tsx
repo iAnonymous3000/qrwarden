@@ -76,6 +76,9 @@ navigator.serviceWorker?.startMessages();
 const startupUrl = new URL(window.location.href);
 const pendingShareToken = sharePendingTokenFromUrl(startupUrl);
 const startupShareRejection = shareAdmissionRejectionFromUrl(startupUrl);
+// Only retire the script-free retry once the real interface has mounted.
+document.getElementById("startup")?.remove();
+
 if (startupShareRejection !== null) {
   startupUrl.search = "";
   history.replaceState(history.state, "", startupUrl);

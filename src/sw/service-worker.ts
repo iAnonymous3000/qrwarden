@@ -395,12 +395,45 @@ async function serveShell(entry: VerifiedManifestEntry): Promise<Response> {
   }
 }
 
+// Root navigations only. This response has no script, input or dependence
+// on the URL that triggered it. Use the pinned app stylesheet if present,
+// and keep the native retry link readable even if the entire cache is gone.
 function unavailableShell(): Response {
-  return new Response(
-    "QRWarden could not verify the app files. Reconnect and reload this page.\n\n" +
-    "QRWarden no pudo verificar los archivos. Vuelve a conectarte y recarga esta página.",
-    { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
+  const css = manifest.find((entry) =>
+    /^\/assets\/[A-Za-z0-9_-]+\.css$/u.test(entry.url) &&
+    /^sha384-[A-Za-z0-9+/]{64}$/u.test(entry.integrity),
   );
+  const sheet = css
+    ? `<link rel="stylesheet" href="${css.url}" integrity="${css.integrity}">`
+    : "";
+  const page = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Reconnect to use QRWarden</title>
+${sheet}
+</head><body>
+<main class="noscript-fallback">
+  <h1>QRWarden couldn’t start</h1>
+  <p>QRWarden could not verify the app files. Reconnect and reload to try again.</p>
+  <p>If this keeps happening, close all QRWarden tabs and windows. Then open the app again while online.</p>
+  <a href="/" rel="noreferrer">Reload app</a>
+</main>
+</body></html>`;
+  return new Response(page, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    },
+  });
 }
 
 function nonce128(): string {

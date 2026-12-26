@@ -109,3 +109,66 @@ test("recovers a failed first reader install and scans in a fresh offline tab", 
     await server.stop();
   }
 });
+
+test("a missing first module leaves an English way back without a working app", async ({
+  page, baseURL,
+}) => {
+  let missing = true;
+  const server = await serveInstallation(baseURL, async (path) =>
+    !(missing && path.startsWith("/assets/app-") && path.endsWith(".js")),
+  );
+  try {
+    await page.goto(server.origin);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    const retry = page.getByRole("link", { name: "Reload app" });
+    await expect(retry).toBeVisible();
+    await expect(retry).toHaveAttribute("href", "/");
+    missing = false;
+    await retry.click();
+    await expect(page.locator(".offline-ready")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#startup")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a missing offline reader at launch offers a token-free retry", async ({
+  page, baseURL,
+}) => {
+  let available = true;
+  const requests: string[] = [];
+  const server = await serveInstallation(baseURL, async (path) => {
+    requests.push(path);
+    return available || !path.includes(".wasm");
+  });
+  try {
+    await page.goto(server.origin);
+    await expect(page.locator(".offline-ready")).toBeVisible({ timeout: 20_000 });
+    const removed = await page.evaluate(async () => {
+      const name = (await caches.keys()).find((key) => key.startsWith("qrwarden-precache-"));
+      if (!name) return false;
+      const cache = await caches.open(name);
+      const reader = (await cache.keys()).find((key) => new URL(key.url).pathname.endsWith(".wasm"));
+      return !!reader && cache.delete(reader);
+    });
+    expect(removed).toBe(true);
+    available = false;
+    const response = await page.goto(server.origin + "/?sample=QRWARDEN-CANARY");
+    expect(response?.status()).toBe(503);
+    const retry = page.getByRole("link", { name: "Reload app" });
+    await expect(retry).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("script, input")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("CANARY");
+    available = true;
+    await retry.click();
+    await expect(page.locator(".offline-ready")).toBeVisible({ timeout: 20_000 });
+    expect(new URL(page.url()).search).toBe("");
+    expect(requests.some((path) => path.includes("CANARY"))).toBe(false);
+    await page.locator('input[type=file]').setInputFiles(corpus("before-at"));
+    await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  } finally {
+    await server.stop();
+  }
+});

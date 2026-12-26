@@ -14,8 +14,8 @@
     <title>QRWarden: Scan. Inspect. Decide.</title>
   </head>
   <body>
-    <noscript>
-      <div class="noscript-fallback">
+    <main id="startup" class="noscript-fallback">
+      <noscript>
         <h1>QRWarden needs JavaScript</h1>
         <p>
           Turn on JavaScript for this site and reload, or try a different
@@ -25,8 +25,14 @@
           QRWarden reads the code in your browser. Nothing in the code opens
           automatically.
         </p>
+      </noscript>
+      <div class="startup-help">
+        <h1>Starting QRWarden</h1>
+        <p>If the scanner doesn’t appear, reconnect and reload the app.</p>
+        <p>If it still won’t start, try an up-to-date browser.</p>
       </div>
-    </noscript>
+      <a href="/" rel="noreferrer">Reload app</a>
+    </main>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
