@@ -23,7 +23,13 @@ export function freshnessReport(data, now) {
     if (typeof captured !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(captured)) {
       return { label, captured: null, remainingDays: null, state: "invalid" };
     }
-    const ageDays = (now - Date.parse(`${captured}T00:00:00Z`)) / 86_400_000;
+    const timestamp = Date.parse(`${captured}T00:00:00Z`);
+    // Date.parse normalizes impossible calendar dates such as February 30.
+    if (!Number.isFinite(timestamp) || timestamp > now ||
+        new Date(timestamp).toISOString().slice(0, 10) !== captured) {
+      return { label, captured, remainingDays: null, state: "invalid" };
+    }
+    const ageDays = (now - timestamp) / 86_400_000;
     const remainingDays = Math.floor(WINDOW_DAYS - ageDays);
     const state =
       remainingDays < 0 ? "expired" : remainingDays <= WARN_WITHIN_DAYS ? "expiring" : "fresh";

@@ -20,7 +20,7 @@ function validateDataStatus(status, psl, iana, unicode, unicodeProvenance) {
     ["schemaVersion", "releaseReady", "publicSuffix", "ianaSpecialPurpose", "unicodeSecurity"],
     "release data status",
   );
-  invariant(status.schemaVersion === 1, "release data status schemaVersion must be 1");
+  invariant(status.schemaVersion === 2, "release data status schemaVersion must be 2");
   invariant(status.releaseReady === true, "all analyzer data must be release-ready");
 
   assertExactKeys(
@@ -40,19 +40,22 @@ function validateDataStatus(status, psl, iana, unicode, unicodeProvenance) {
 
   assertExactKeys(
     status.ianaSpecialPurpose,
-    ["captured", "sourceVersion", "completeness"],
+    ["captured", "sourceVersionV4", "sourceVersionV6", "completeness"],
     "release IANA status",
   );
   const ipv4Version = iana.files.get("ipv4-special-csv").sourceVersion;
   const ipv6Version = iana.files.get("ipv6-special-csv").sourceVersion;
-  invariant(ipv4Version === ipv6Version, "IANA IPv4 and IPv6 special-purpose versions differ");
   invariant(
     status.ianaSpecialPurpose.captured === iana.provenance.captured,
     "release IANA capture date does not match provenance",
   );
   invariant(
-    status.ianaSpecialPurpose.sourceVersion === ipv4Version,
-    "release IANA version does not match provenance",
+    status.ianaSpecialPurpose.sourceVersionV4 === ipv4Version,
+    "release IANA IPv4 version does not match provenance",
+  );
+  invariant(
+    status.ianaSpecialPurpose.sourceVersionV6 === ipv6Version,
+    "release IANA IPv6 version does not match provenance",
   );
   invariant(
     status.ianaSpecialPurpose.completeness === "complete",

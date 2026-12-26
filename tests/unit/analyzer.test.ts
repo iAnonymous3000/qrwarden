@@ -30,6 +30,19 @@ function field(report: AnalysisReport, id: string) {
   return found!;
 }
 
+describe("hostnames with empty labels", () => {
+  it.each([".example.com", "a..example.com", "example.com..", "t.co.."])(
+    "preserves %s as shown, without inferring a different domain or enabling Open",
+    (hostname) => {
+      const report = analyzeText(`https://${hostname}/`);
+      expect(field(report, "ascii-hostname").value).toBe(hostname);
+      expect(field(report, "registrable-domain").value).toBe("Not available");
+      expect(report.actionPolicy).toBe("inspect-only");
+      expect(report.signals.map(({ code }) => code)).not.toContain("link-shortener");
+    },
+  );
+});
+
 describe("normative URL corpus", () => {
   for (const fixture of corpus as readonly CorpusFixture[]) {
     it(fixture.id, () => {

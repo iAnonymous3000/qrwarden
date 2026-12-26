@@ -74,8 +74,8 @@ describe("pinned data generation", () => {
     ]);
 
     expect(psl).toMatchObject({
-      sourceVersion: "2026-07-14_09-26-39_UTC",
-      sourceCommit: "f8d153aafe2dd6aa1c27cfdabaeb41b90ece3d48",
+      sourceVersion: "2026-12-23_14-22-00_UTC",
+      sourceCommit: "fb7b2f6c14cfb03225337305b59adbc9a0fadc1e",
     });
     expect(psl.provenance.license).toMatchObject({
       expression: "MPL-2.0",
@@ -84,7 +84,7 @@ describe("pinned data generation", () => {
     expect(iana.ipv4).toHaveLength(27);
     expect(iana.ipv6).toHaveLength(26);
     expect(iana.provenance).toMatchObject({
-      sourceSetSha256: "30a9207bb7946ec8268982290044fd60e86b4ca7691235267b46662728b256ed",
+      sourceSetSha256: "3536a6212d53758b4f7cd3fc31f2166e4df2b72b23dd4e7a02de8dd83bcba635",
       license: {
         expression: "CC0-1.0",
         sha256: "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",

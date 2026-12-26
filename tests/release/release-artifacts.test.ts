@@ -76,15 +76,15 @@ describe("analyzer data release components", () => {
       ),
     ).toEqual([
       {
-        purl: "pkg:generic/iana-ip-registries@2026-07-15",
+        purl: "pkg:generic/iana-ip-registries@2026-12-26",
         licenseExpression: "CC0-1.0",
-        contentSha256: "30a9207bb7946ec8268982290044fd60e86b4ca7691235267b46662728b256ed",
+        contentSha256: "3536a6212d53758b4f7cd3fc31f2166e4df2b72b23dd4e7a02de8dd83bcba635",
         licenseTextSha256: "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
       },
       {
-        purl: "pkg:generic/public-suffix-list@2026-07-14_09-26-39_UTC",
+        purl: "pkg:generic/public-suffix-list@2026-12-23_14-22-00_UTC",
         licenseExpression: "MPL-2.0",
-        contentSha256: "bd9a62671db32654cfdc5a1eaf57f4c410943d81a7edb1e876f91c0b642e23d8",
+        contentSha256: "1e517643606d13f3eff2f0b10e76e2617a257784f0737cd1e75e11134b6b52c7",
         licenseTextSha256: "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
       },
       {

@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "dataset": "Public Suffix List",
-  "captured": "2026-07-15",
+  "captured": "2026-12-26",
   "license": {
     "expression": "MPL-2.0",
     "termsUrl": "https://mozilla.org/MPL/2.0/",
-    "textUrl": "https://raw.githubusercontent.com/publicsuffix/list/f8d153aafe2dd6aa1c27cfdabaeb41b90ece3d48/LICENSE",
+    "textUrl": "https://raw.githubusercontent.com/publicsuffix/list/fb7b2f6c14cfb03225337305b59adbc9a0fadc1e/LICENSE",
     "file": "LICENSE",
     "byteLength": 16727,
     "sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
   },
   "sourceUrl": "https://publicsuffix.org/list/public_suffix_list.dat",
   "sourceRepository": "https://github.com/publicsuffix/list",
-  "sourceVersion": "2026-07-14_09-26-39_UTC",
-  "sourceCommit": "f8d153aafe2dd6aa1c27cfdabaeb41b90ece3d48",
-  "sourceCommitDate": "2026-07-14T09:26:27Z",
+  "sourceVersion": "2026-12-23_14-22-00_UTC",
+  "sourceCommit": "fb7b2f6c14cfb03225337305b59adbc9a0fadc1e",
+  "sourceCommitDate": "2026-12-23T14:21:45Z",
   "file": "public_suffix_list.dat",
-  "byteLength": 333649,
-  "sha256": "bd9a62671db32654cfdc5a1eaf57f4c410943d81a7edb1e876f91c0b642e23d8"
+  "byteLength": 355944,
+  "sha256": "1e517643606d13f3eff2f0b10e76e2617a257784f0737cd1e75e11134b6b52c7"
 }

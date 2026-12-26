@@ -43,7 +43,7 @@ export function matchLinkShortener(asciiHostname: string): string | null {
   if (LINK_SHORTENER_DOMAINS.has(host)) {
     return host;
   }
-  const registrable = registrableDomain(host).registrableDomain;
+  const registrable = registrableDomain(asciiHostname).registrableDomain;
   if (registrable !== null && LINK_SHORTENER_DOMAINS.has(registrable)) {
     return registrable;
   }

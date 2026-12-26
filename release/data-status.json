@@ -1,18 +1,19 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "releaseReady": true,
   "publicSuffix": {
-    "captured": "2026-07-15",
-    "sourceCommit": "f8d153aafe2dd6aa1c27cfdabaeb41b90ece3d48",
+    "captured": "2026-12-26",
+    "sourceCommit": "fb7b2f6c14cfb03225337305b59adbc9a0fadc1e",
     "completeness": "complete"
   },
   "ianaSpecialPurpose": {
-    "captured": "2026-07-15",
-    "sourceVersion": "2025-10-09",
+    "captured": "2026-12-26",
+    "sourceVersionV4": "2026-12-08",
+    "sourceVersionV6": "2025-10-09",
     "completeness": "complete"
   },
   "unicodeSecurity": {
-    "captured": "2026-07-15",
+    "captured": "2026-12-26",
     "unicodeVersion": "17.0.0",
     "sourceSha256": "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
     "completeness": "complete"

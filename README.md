@@ -10,7 +10,7 @@ QRWarden is a pre-release, local-first progressive web app for inspecting QR cod
 
 ## What it does
 
-- Scans QR, Micro QR, rMQR, Data Matrix, and Aztec codes with a camera or from a local image, pasted image, dropped file, or (when installed) the system share sheet.
+- Scans QR, Micro QR, rMQR, Data Matrix, and Aztec codes with a camera or from a local image, pasted image, dropped file, or (when installed on a platform supporting Web Share Target) the system share sheet.
 - Decodes in a disposable same-origin worker with strict input and time limits behind per-symbology canonical-verification profiles.
 - Shows decoded content as inert text before offering any action.
 - Highlights observable URL, hostname, Unicode, control-character, link-shortener, and payload properties, with a plain-language glossary for every signal.
@@ -48,7 +48,9 @@ Stable v1 additionally requires independent security review, physical current an
 
 ### Dated maintenance work
 
-The pinned Public Suffix List, IANA special-purpose, and Unicode snapshots were captured on 2026-07-15 and carry a 90-day release window. From **2026-10-13** `scripts/validate-release-readiness.mjs` fails and no release can be cut until the data is refreshed. `npm run check:data-freshness` reports the remaining window and starts warning 21 days ahead. Refreshing means updating `data-src/*/provenance.json` and `release/data-status.json` by hand before `npm run data:generate`, because no script writes those files.
+The analyzer inputs were checked against upstream on 2026-12-26. The Public Suffix List is pinned to its December 23 snapshot. IPv4 and IPv6 registry update dates are tracked independently. All 18 pinned Unicode 17 inputs matched upstream byte for byte. This is a recheck of the pinned profile. A migration to Unicode 18 needs separate review.
+
+Run `npm run check:data-freshness` to check the 90-day release window. It warns 21 days ahead. Before refreshing, fetch and compare upstream bytes, review rule changes, update `data-src/*/provenance.json` and `release/data-status.json`, then run `npm run data:generate`. Check the generated differences and update the corresponding test expectations and release component hashes. A date change alone does not verify the data.
 
 ## Quick start
 

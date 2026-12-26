@@ -15,8 +15,10 @@ export interface RegistrableDomainResult {
 
 export function registrableDomain(hostname: string): RegistrableDomainResult {
   const normalized = hostname.toLowerCase().replace(/\.$/, "");
-  const labels = normalized.split(".").filter(Boolean);
-  if (labels.length === 0) {
+  // A single terminal root dot is allowed. Dropping other empty labels
+  // would silently infer a registrable domain for a different hostname.
+  const labels = normalized.split(".");
+  if (labels.includes("")) {
     return { registrableDomain: null, publicSuffix: "", section: "default" };
   }
 

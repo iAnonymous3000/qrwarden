@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "dataset": "IANA IP registries used by QRWarden",
-  "captured": "2026-07-15",
-  "sourceSetSha256": "30a9207bb7946ec8268982290044fd60e86b4ca7691235267b46662728b256ed",
+  "captured": "2026-12-26",
+  "sourceSetSha256": "3536a6212d53758b4f7cd3fc31f2166e4df2b72b23dd4e7a02de8dd83bcba635",
   "license": {
     "expression": "CC0-1.0",
     "termsUrl": "https://www.iana.org/help/licensing-terms",
@@ -15,58 +15,58 @@
     {
       "role": "ipv4-special-csv",
       "sourceUrl": "https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv",
-      "sourceVersion": "2025-10-09",
+      "sourceVersion": "2026-12-08",
       "file": "iana-ipv4-special-registry-1.csv",
-      "byteLength": 2423,
-      "sha256": "e3e39e76d00b1677335db8e9a805c7b9480ea2f4dc9e33f0b93cd3a905128d73"
+      "byteLength": 2478,
+      "sha256": "eb6a86019369dfaa928ce6122a9ffa64a60478654ea3122efd146892695d955b"
     },
     {
       "role": "ipv4-special-xml",
       "sourceUrl": "https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xml",
-      "sourceVersion": "2025-10-09",
+      "sourceVersion": "2026-12-08",
       "file": "iana-ipv4-special-registry.xml",
-      "byteLength": 13459,
-      "sha256": "cf24e11f41b7d42c68debe2d18b97cac815084ec413ebb3b244f704028a16f20"
+      "byteLength": 13543,
+      "sha256": "0f89fc12d6993f0ceb55565add3674fa4b2b45d36a1fb541afc132469b3f0c3c"
     },
     {
       "role": "ipv6-special-csv",
       "sourceUrl": "https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv",
       "sourceVersion": "2025-10-09",
       "file": "iana-ipv6-special-registry-1.csv",
-      "byteLength": 2289,
-      "sha256": "775feea0621dec8735a44fbf30f762e721e8f0a1b3ab7eb341961a88cfce2139"
+      "byteLength": 2300,
+      "sha256": "bf56772aef97fbf9b4a27c98b8511f2bb1ba96da4b9ccc12ab203a2496faba66"
     },
     {
       "role": "ipv6-special-xml",
       "sourceUrl": "https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xml",
       "sourceVersion": "2025-10-09",
       "file": "iana-ipv6-special-registry.xml",
-      "byteLength": 13431,
-      "sha256": "c17f4380ba84fb2160dae82ebfd8bd155a5853cfab624ed3a9fd251638a8be02"
+      "byteLength": 13447,
+      "sha256": "660acf0201b462b8d820605ba1cb20c4ed216acd883ee4a55a17453d73d4c3aa"
     },
     {
       "role": "ipv4-address-space-csv",
       "sourceUrl": "https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.csv",
       "sourceVersion": "2025-10-10",
       "file": "ipv4-address-space.csv",
-      "byteLength": 22972,
-      "sha256": "b7b28385e8bc8785c117e2ea65974f942cc6f7dd9dce914f2253ff0adfad4b03"
+      "byteLength": 23323,
+      "sha256": "3cc77afcbc7a26c1716813a9b08c168e078f82ada22f3855d2466ba085b6d051"
     },
     {
       "role": "ipv4-address-space-xml",
       "sourceUrl": "https://www.iana.org/assignments/ipv4-address-space/ipv4-address-space.xml",
       "sourceVersion": "2025-10-10",
       "file": "ipv4-address-space.xml",
-      "byteLength": 76759,
-      "sha256": "8ca3774374c81e4a673bb12d0eb415e7ac9970c6f5a6ceb14106de64b2cb3dcd"
+      "byteLength": 76739,
+      "sha256": "013bf87df7b24401ab6143bcad83bd61eeaf0f9c976d2cf1aedcdd5795865222"
     },
     {
       "role": "ipv6-address-space-csv",
       "sourceUrl": "https://www.iana.org/assignments/ipv6-address-space/ipv6-address-space-1.csv",
       "sourceVersion": "2025-10-23",
       "file": "ipv6-address-space-1.csv",
-      "byteLength": 2093,
-      "sha256": "41fef65d7a5fb32076175ffac1b663a9153d5593d3e2c840696ed8ffa1c7af29"
+      "byteLength": 2170,
+      "sha256": "be38eed1731858f5c48b625e4331091d56a9a56bbefc813253a97d36f66bf523"
     },
     {
       "role": "ipv6-address-space-xml",

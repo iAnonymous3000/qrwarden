@@ -23,7 +23,7 @@ describe("packed Unicode 17 accessors", () => {
       unicodeVersion: "17.0.0",
       uts39Revision: 32,
       uts46Revision: 35,
-      captured: "2026-07-15",
+      captured: "2026-12-26",
       sourceSetSha256:
         "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
       completeness: "complete",

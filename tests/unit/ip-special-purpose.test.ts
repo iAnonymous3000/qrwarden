@@ -6,10 +6,10 @@ import { IANA_SPECIAL_PURPOSE_SNAPSHOT } from "../../src/data/ianaSpecialPurpose
 describe("complete IANA special-purpose snapshot", () => {
   it("pins the complete IPv4 and IPv6 registries", () => {
     expect(IANA_SPECIAL_PURPOSE_SNAPSHOT).toMatchObject({
-      sourceVersionV4: "2025-10-09",
+      sourceVersionV4: "2026-12-08",
       sourceVersionV6: "2025-10-09",
-      sourceSha256V4: "e3e39e76d00b1677335db8e9a805c7b9480ea2f4dc9e33f0b93cd3a905128d73",
-      sourceSha256V6: "775feea0621dec8735a44fbf30f762e721e8f0a1b3ab7eb341961a88cfce2139",
+      sourceSha256V4: "eb6a86019369dfaa928ce6122a9ffa64a60478654ea3122efd146892695d955b",
+      sourceSha256V6: "bf56772aef97fbf9b4a27c98b8511f2bb1ba96da4b9ccc12ab203a2496faba66",
       completeness: "complete",
     });
     expect(IANA_SPECIAL_PURPOSE_SNAPSHOT.ipv4).toHaveLength(27);

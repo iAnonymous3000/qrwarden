@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import process from "node:process";
 
+import { freshnessReport } from "./check-data-freshness.mjs";
 import { extractVersionChangelog } from "./release/generate-version-changelog.mjs";
 
 const errors = [];
@@ -65,18 +66,11 @@ try {
 
 const data = await readJson("release/data-status.json");
 if (data.releaseReady !== true) errors.push("analyzer data status is not release-ready");
-const today = Date.now();
-for (const [label, captured] of [
-  ["Public Suffix List", data.publicSuffix?.captured],
-  ["IANA special-purpose registries", data.ianaSpecialPurpose?.captured],
-  ["Unicode security data", data.unicodeSecurity?.captured],
-]) {
-  if (typeof captured !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(captured)) {
-    errors.push(`${label} capture date is missing or invalid`);
-    continue;
-  }
-  const ageDays = (today - Date.parse(`${captured}T00:00:00Z`)) / 86_400_000;
-  if (!Number.isFinite(ageDays) || ageDays < 0 || ageDays > 90) {
+if (data.schemaVersion !== 2) errors.push("unsupported analyzer data schema");
+for (const { label, state } of freshnessReport(data, Date.now())) {
+  if (state === "invalid") {
+    errors.push(`${label} capture date is missing, invalid or in the future`);
+  } else if (state === "expired") {
     errors.push(`${label} capture date is outside the 90-day release window`);
   }
 }
@@ -88,8 +82,8 @@ if (
 }
 if (
   data.ianaSpecialPurpose?.completeness !== "complete" ||
-  typeof data.ianaSpecialPurpose?.sourceVersion !== "string" ||
-  data.ianaSpecialPurpose.sourceVersion.length === 0
+  !/^\d{4}-\d{2}-\d{2}$/u.test(data.ianaSpecialPurpose?.sourceVersionV4 ?? "") ||
+  !/^\d{4}-\d{2}-\d{2}$/u.test(data.ianaSpecialPurpose?.sourceVersionV6 ?? "")
 ) {
   errors.push("IANA registry provenance is incomplete");
 }
