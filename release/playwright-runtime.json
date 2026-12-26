@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "packages": {
-    "@playwright/test": "1.61.1",
-    "playwright": "1.61.1",
-    "playwright-core": "1.61.1"
+    "@playwright/test": "1.66.1",
+    "playwright": "1.66.1",
+    "playwright-core": "1.66.1"
   },
   "container": {
-    "image": "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48",
+    "image": "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199",
     "platform": "linux/amd64",
     "browsersPath": "/ms-playwright"
   },
@@ -14,27 +14,27 @@
     {
       "name": "chromium",
       "registryName": "chromium",
-      "revision": "1228"
+      "revision": "1260"
     },
     {
       "name": "chromium_headless_shell",
       "registryName": "chromium-headless-shell",
-      "revision": "1228"
+      "revision": "1260"
     },
     {
       "name": "firefox",
       "registryName": "firefox",
-      "revision": "1532"
+      "revision": "1589"
     },
     {
       "name": "webkit",
       "registryName": "webkit",
-      "revision": "2311"
+      "revision": "2413"
     },
     {
       "name": "ffmpeg",
       "registryName": "ffmpeg",
-      "revision": "1011"
+      "revision": "1013"
     }
   ]
 }

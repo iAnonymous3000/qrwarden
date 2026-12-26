@@ -46,7 +46,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 - Third-party actions are now checked against a reviewed allowlist rather than only for commit-SHA shape, so a correctly pinned but unreviewed or foreign action is rejected. `actions/setup-node` joined the allowlist and the two divergent `actions/upload-artifact` pins were reconciled.
 - CI now asserts the pinned npm runtime in every job, and its own topology is validated, so removing the browser suite, the reproducibility check, or the advisory gate fails the release validator instead of passing silently.
-- CI browser evidence now runs in the exact digest-pinned Playwright v1.61.1 Noble `linux/amd64` image and validates its installed revisions before testing; local browser downloads remain supported, and neither path adds browser executables to release artifacts.
+- CI browser evidence now runs in the exact digest-pinned Playwright v1.66.1 Noble `linux/amd64` image and validates its installed revisions before testing; local browser downloads remain supported, and neither path adds browser executables to release artifacts.
 - CI no longer cancels in-progress runs for pushes to `main`, which could leave the exact commit a release is cut from with no completed result.
 - The privacy policy now states the Open boundary precisely: nothing reaches a decoded destination before an explicit user action, opening necessarily contacts the destination, and what QRWarden controls is that the navigation carries no `Referer` and retains no opener relationship.
 - Self-hosting documents `QRWARDEN_COMMIT` as a required per-deployment build input rather than an optional one, because a repeated release id defers the update for already-installed clients.

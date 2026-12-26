@@ -12,7 +12,7 @@ const repositoryRoot = path.resolve(import.meta.dirname, "../..");
 const runtime = JSON.parse(
   await readFile(path.join(repositoryRoot, "release/playwright-runtime.json"), "utf8"),
 );
-const version = "1.61.1";
+const version = "1.66.1";
 const integrity = `sha512-${Buffer.alloc(64, 0xa5).toString("base64")}`;
 const temporaryDirectories: string[] = [];
 
@@ -96,16 +96,16 @@ describe("Playwright runtime contract", () => {
         "playwright-core": version,
       },
       container: {
-        image: "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48",
+        image: "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199",
         platform: "linux/amd64",
         browsersPath: "/ms-playwright",
       },
       artifacts: [
-        { name: "chromium", registryName: "chromium", revision: "1228" },
-        { name: "chromium_headless_shell", registryName: "chromium-headless-shell", revision: "1228" },
-        { name: "firefox", registryName: "firefox", revision: "1532" },
-        { name: "webkit", registryName: "webkit", revision: "2311" },
-        { name: "ffmpeg", registryName: "ffmpeg", revision: "1011" },
+        { name: "chromium", registryName: "chromium", revision: "1260" },
+        { name: "chromium_headless_shell", registryName: "chromium-headless-shell", revision: "1260" },
+        { name: "firefox", registryName: "firefox", revision: "1589" },
+        { name: "webkit", registryName: "webkit", revision: "2413" },
+        { name: "ffmpeg", registryName: "ffmpeg", revision: "1013" },
       ],
     });
   });
@@ -140,10 +140,10 @@ describe("Playwright runtime contract", () => {
     await writeJson(path.join(root, "node_modules/playwright-core/browsers.json"), browsers);
 
     await expect(validatePlaywrightRuntime({ root })).resolves.toEqual(expect.arrayContaining([
-      "package.json must pin @playwright/test to 1.61.1",
-      "playwright must depend on playwright-core 1.61.1",
-      "installed playwright-core must be 1.61.1",
-      "playwright-core firefox revision must be 1532, got 1531",
+      "package.json must pin @playwright/test to 1.66.1",
+      "playwright must depend on playwright-core 1.66.1",
+      "installed playwright-core must be 1.66.1",
+      "playwright-core firefox revision must be 1589, got 1531",
     ]));
   });
 
@@ -151,7 +151,7 @@ describe("Playwright runtime contract", () => {
     const root = await fixture();
     const lock = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
     lock.packages["node_modules/playwright-core"].resolved =
-      "https://registry.npmjs.org/substitute/-/substitute-1.61.1.tgz";
+      "https://registry.npmjs.org/substitute/-/substitute-1.66.1.tgz";
     lock.packages["node_modules/playwright"].integrity = "sha512-A";
     await writeJson(path.join(root, "package-lock.json"), lock);
     await writeJson(path.join(root, "node_modules/@playwright/test/package.json"), {
@@ -160,7 +160,7 @@ describe("Playwright runtime contract", () => {
     });
 
     await expect(validatePlaywrightRuntime({ root })).resolves.toEqual(expect.arrayContaining([
-      "node_modules/playwright-core must resolve to https://registry.npmjs.org/playwright-core/-/playwright-core-1.61.1.tgz",
+      "node_modules/playwright-core must resolve to https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz",
       "node_modules/playwright must have SHA-512 lockfile integrity",
       "installed @playwright/test package must identify itself as @playwright/test",
     ]));
@@ -171,15 +171,15 @@ describe("Playwright runtime contract", () => {
     const installedRoot = await installedFixture(root);
     await expect(validatePlaywrightRuntime({ root, installedRoot })).resolves.toEqual([]);
 
-    await rm(path.join(installedRoot, "webkit-2311/INSTALLATION_COMPLETE"));
-    await rm(path.join(installedRoot, "ffmpeg-1011"), { recursive: true });
+    await rm(path.join(installedRoot, "webkit-2413/INSTALLATION_COMPLETE"));
+    await rm(path.join(installedRoot, "ffmpeg-1013"), { recursive: true });
     await mkdir(path.join(installedRoot, "firefox-1531"));
     await mkdir(path.join(installedRoot, ".stale-browser-revision"));
     await expect(validatePlaywrightRuntime({ root, installedRoot })).resolves.toEqual(expect.arrayContaining([
       "unexpected Playwright artifact directory: firefox-1531",
       "unexpected Playwright artifact directory: .stale-browser-revision",
-      "Playwright installation marker is missing: webkit-2311/INSTALLATION_COMPLETE",
-      "Playwright artifact directory is missing: ffmpeg-1011",
+      "Playwright installation marker is missing: webkit-2413/INSTALLATION_COMPLETE",
+      "Playwright artifact directory is missing: ffmpeg-1013",
     ]));
   });
 

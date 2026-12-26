@@ -11,7 +11,7 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 | Vite | 8.2.1 | MIT | https://github.com/vitejs/vite |
 | @preact/preset-vite | 2.10.5 | MIT | https://github.com/preactjs/preset-vite |
 | Vitest | 4.1.10 | MIT | https://github.com/vitest-dev/vitest |
-| @playwright/test | 1.61.1 | Apache-2.0 | https://github.com/microsoft/playwright |
+| @playwright/test | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/node | 24.13.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | ESLint | 10.7.0 | MIT | https://github.com/eslint/eslint |
 | typescript-eslint | 8.64.0 | MIT | https://github.com/typescript-eslint/typescript-eslint |

@@ -13,7 +13,7 @@ export const ACTIONS = Object.freeze({
 
 const ALLOWED_ACTIONS = Object.freeze(new Set(Object.values(ACTIONS)));
 export const RELEASE_IMAGE = "node:24.18.0-bookworm-slim@sha256:d45d78e7929b46875bbd4e29bea672d5bc48186c6c3588306521c815e78352d6";
-export const PLAYWRIGHT_IMAGE = "mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48";
+export const PLAYWRIGHT_IMAGE = "mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199";
 export const GH_CLI_VERSION = "2.96.0";
 export const GH_CLI_SHA256 = "83d5c2ccad5498f58bf6368acb1ab32588cf43ab3a4b1c301bf36328b1c8bd60";
 
