@@ -41,8 +41,14 @@ jobs:
             -e 's|URIs: http://deb.debian.org/debian-security$|URIs: https://snapshot.debian.org/archive/debian-security/20260713T000000Z|' \
             /etc/apt/sources.list.d/debian.sources
           echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
-          apt-get update
-          apt-get install --yes --no-install-recommends git=1:2.39.5-0+deb12u3
+          # The slim image has no system CA bundle. Use Node's bundled roots
+          # for this installation and leave APT's signature checks in force.
+          ca_bundle="$(mktemp)"
+          trap 'rm -f -- "$ca_bundle"' EXIT
+          node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
+          chmod 0644 "$ca_bundle"
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
 
@@ -96,8 +102,14 @@ jobs:
             -e 's|URIs: http://deb.debian.org/debian-security$|URIs: https://snapshot.debian.org/archive/debian-security/20260713T000000Z|' \
             /etc/apt/sources.list.d/debian.sources
           echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
-          apt-get update
-          apt-get install --yes --no-install-recommends git=1:2.39.5-0+deb12u3
+          # The slim image has no system CA bundle. Use Node's bundled roots
+          # for this installation and leave APT's signature checks in force.
+          ca_bundle="$(mktemp)"
+          trap 'rm -f -- "$ca_bundle"' EXIT
+          node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
+          chmod 0644 "$ca_bundle"
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
 
@@ -269,8 +281,14 @@ jobs:
             -e 's|URIs: http://deb.debian.org/debian-security$|URIs: https://snapshot.debian.org/archive/debian-security/20260713T000000Z|' \
             /etc/apt/sources.list.d/debian.sources
           echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
-          apt-get update
-          apt-get install --yes --no-install-recommends git=1:2.39.5-0+deb12u3
+          # The slim image has no system CA bundle. Use Node's bundled roots
+          # for this installation and leave APT's signature checks in force.
+          ca_bundle="$(mktemp)"
+          trap 'rm -f -- "$ca_bundle"' EXIT
+          node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
+          chmod 0644 "$ca_bundle"
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
 

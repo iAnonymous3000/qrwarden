@@ -26,7 +26,19 @@
       "noticeSha256": []
     },
     {
+      "purl": "pkg:npm/%40cloudflare/workerd-linux-arm64@1.20260811.1",
+      "licenseExpression": "Apache-2.0",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
       "purl": "pkg:npm/%40esbuild/darwin-arm64@0.28.1",
+      "licenseExpression": "MIT",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
+      "purl": "pkg:npm/%40esbuild/linux-arm64@0.28.1",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []
@@ -45,6 +57,12 @@
     },
     {
       "purl": "pkg:npm/%40img/sharp-libvips-darwin-arm64@1.3.1",
+      "licenseExpression": "LGPL-3.0-or-later",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
+      "purl": "pkg:npm/%40img/sharp-libvips-linux-arm64@1.3.1",
       "licenseExpression": "LGPL-3.0-or-later",
       "licenseTextSha256": [],
       "noticeSha256": []
@@ -74,6 +92,12 @@
       "noticeSha256": []
     },
     {
+      "purl": "pkg:npm/%40rolldown/binding-linux-arm64-gnu@1.2.5",
+      "licenseExpression": "MIT",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
       "purl": "pkg:npm/%40rolldown/binding-linux-x64-gnu@1.2.5",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
@@ -87,6 +111,12 @@
     },
     {
       "purl": "pkg:npm/%40rollup/rollup-darwin-arm64@4.62.2",
+      "licenseExpression": "MIT",
+      "licenseTextSha256": [],
+      "noticeSha256": []
+    },
+    {
+      "purl": "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.62.2",
       "licenseExpression": "MIT",
       "licenseTextSha256": [],
       "noticeSha256": []

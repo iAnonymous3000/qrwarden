@@ -183,6 +183,16 @@ export function validateReleaseWorkflow(text) {
   if (occurrences(text, "git=1:2.39.5-0+deb12u3") !== 3) {
     errors.push("all three release jobs must install the exact source-archive Git tool");
   }
+  for (const fragment of [
+    'require("node:tls").rootCertificates.join("\\n")',
+    'apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update',
+    'apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1',
+  ]) {
+    if (occurrences(text, fragment) !== 3) {
+      errors.push("all three slim jobs must bootstrap HTTPS with the bundled roots and pinned CA package");
+      break;
+    }
+  }
   requireText("snapshot.debian.org/archive/debian/20260713T000000Z", "Git must come from the timestamp-pinned Debian snapshot");
   requireText("GITHUB_REF_PROTECTED", "release preflight must enforce protected main");
   requireText("scripts/release/verify-release-context.mjs", "release GitHub context verification is missing");

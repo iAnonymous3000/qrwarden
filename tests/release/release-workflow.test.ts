@@ -81,6 +81,11 @@ describe("release workflow policy", () => {
     expect(release).not.toContain("verify-local-release-commit.mjs");
     expect(release).not.toContain("git verify-commit");
     expect(validateReleaseWorkflow(release)).toEqual([]);
+    for (const missing of ["rootCertificates", "APT::Update::Error-Mode=any", "ca-certificates=20230311+deb12u1"]) {
+      expect(validateReleaseWorkflow(release.replace(missing, ""))).toContain(
+        "all three slim jobs must bootstrap HTTPS with the bundled roots and pinned CA package",
+      );
+    }
   });
 
   it("rejects floating actions and weakened independent-build invariants", async () => {
