@@ -46,9 +46,9 @@ function assertBefore(deadline: number): void {
 
 async function readCaptured(
   imageData: ImageData,
-  source: "file" | "camera",
+  pass: "file" | "file-contrast" | "camera",
 ): Promise<ReturnType<typeof captureReaderResults>> {
-  const results: ReadResult[] = await readBarcodes(imageData, makeReaderOptions(source));
+  const results: ReadResult[] = await readBarcodes(imageData, makeReaderOptions(pass));
   return captureReaderResults(results);
 }
 
@@ -67,6 +67,8 @@ async function decodeImage(
   );
   assertBefore(deadline);
 
+  const sameRaster = resolved.opaque === true &&
+    Math.max(resolved.width, resolved.height) <= PASS_1_MAX_EDGE;
   const first = await withRasterizedFile(
     file,
     resolved,
@@ -74,12 +76,19 @@ async function decodeImage(
     PASS_1_MAX_EDGE * PASS_1_MAX_EDGE,
     async (imageData) => {
       assertBefore(deadline);
-      const results = await readCaptured(imageData, "file");
+      let results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      if (results.some(isValidSupportedSymbol)) {
-        return { done: true as const, outcome: buildWorkerOutcome(results, imageData) };
+      if (!results.some(isValidSupportedSymbol)) {
+        if (!sameRaster) return { done: false as const };
+        // At native size without transparency a redraw would repeat the exact
+        // same read. Spend the second attempt on a different threshold only
+        // after a clean miss. Never replace a detected but unsupported code.
+        if (results.length === 0) {
+          results = await readCaptured(imageData, "file-contrast");
+          assertBefore(deadline);
+        }
       }
-      return { done: false as const };
+      return { done: true as const, outcome: buildWorkerOutcome(results, imageData) };
     },
   );
   if (first.done) return first.outcome;

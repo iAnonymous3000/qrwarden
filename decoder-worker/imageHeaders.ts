@@ -34,6 +34,8 @@ export interface ImageHeader {
   readonly orientation: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** WebP only: an EXIF chunk is declared but sits past the bounded header read. */
   readonly orientationUnresolved?: true;
+  /** Set only when the validated format cannot vary with the background. */
+  readonly opaque?: true;
 }
 
 function fail(code: ImageHeaderErrorCode): never {
@@ -499,7 +501,7 @@ async function validatePngStructure(
   file: Blob,
   header: ImageHeader,
   checkDeadline: () => void,
-): Promise<void> {
+): Promise<ImageHeader> {
   const signature = await readAt(file, 0, 8);
   if (!equalPrefix(signature, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
     fail("malformed-structure");
@@ -510,6 +512,7 @@ async function validatePngStructure(
   let sawIdat = false;
   let idatEnded = false;
   let sawPlte = false;
+  let sawTransparency = false;
   let colorType: number | null = null;
 
   while (offset < file.size) {
@@ -531,6 +534,7 @@ async function validatePngStructure(
       fail("malformed-structure");
     }
     await assertChunkCrc(file, offset, length, checkDeadline);
+    if (type === "tRNS") sawTransparency = true;
 
     if (type === "IHDR") {
       const ihdr = await readAt(file, offset + 8, 13);
@@ -557,7 +561,12 @@ async function validatePngStructure(
       }
       if (colorType === 3 && !sawPlte) fail("malformed-structure");
       if ((colorType === 0 || colorType === 4) && sawPlte) fail("malformed-structure");
-      return;
+      // PNG §6.2: grayscale, RGB and indexed images can still be transparent
+      // through tRNS. Types 4 and 6 carry an alpha channel in their pixels.
+      if (!sawTransparency && (colorType === 0 || colorType === 2 || colorType === 3)) {
+        return { ...header, opaque: true };
+      }
+      return header;
     }
 
     offset = chunkEnd;
@@ -671,12 +680,14 @@ export async function validateStaticImageStructure(
   checkDeadline: () => void = () => undefined,
 ): Promise<ImageHeader> {
   if (header.format === "png") {
-    await validatePngStructure(file, header, checkDeadline);
+    return validatePngStructure(file, header, checkDeadline);
   }
   if (header.format === "webp") {
+    // WebP can carry embedded alpha. Keep the white-background retry.
     return validateWebpStructure(file, header, checkDeadline);
   }
-  return header;
+  // JPEG has no transparency.
+  return { ...header, opaque: true };
 }
 
 export function orientationCorrectedDimensions(header: ImageHeader): {

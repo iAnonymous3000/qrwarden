@@ -42,5 +42,10 @@ The encoder and compositor are not app or test dependencies.
   640 × 640 canvas. It uses a nominal 65° tilt about x, a 13° roll,
   a 340 px reference edge and 2 × 2 supersampling. The old reader missed
   this synthetic image. The nominal angle describes the projection only.
+* `perspective.png` contains `https://lot-3.example.org/X` at correction
+  level Q, projected onto a 484 × 484 opaque grayscale PNG. Its synthetic
+  perspective transformation uses a slope of 0.40, a 7 px module reference
+  and a −7° rotation. Reader 3.1.1 found this example. Version 3.1.9 needs
+  the second contrast method to retain that result.
 
 The link target tests stop at the navigation boundary. Never follow the links.

@@ -44,7 +44,11 @@ Single-code inputs keep the analyzer's original policy.
    view with no pending picker. See [the sharing limits](../PRIVACY.md#sharing-from-another-app).
 2. `src/decoder/workerClient.ts` separates worker startup from each
    decode deadline. `decoder-worker/` checks dimensions and format before
-   allocating pixels. It bounds raster sizes and retries. The adapter
+   allocating pixels. Files get at most two reads under one deadline.
+   When more detail or a white background could help, the second pass
+   redraws the file. For JPEGs and PNGs known to be opaque at full size,
+   a miss retries the same pixels with a global threshold. A detection
+   on those pixels ends the search, even for an unsupported symbol. The adapter
    validates the worker response before handing detections to the app.
    The camera matcher requires repeat observations.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,

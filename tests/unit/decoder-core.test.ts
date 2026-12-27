@@ -82,6 +82,9 @@ describe("locked reader contract", () => {
 
   it("searches additional scales only for files", () => {
     expect(makeReaderOptions("file")).toEqual({ ...readerOptions, tryDownscale: true });
+    expect(makeReaderOptions("file-contrast")).toEqual({
+      ...readerOptions, tryDownscale: true, binarizer: "GlobalHistogram",
+    });
     expect(makeReaderOptions("camera")).toEqual(readerOptions);
     expect(makeReaderOptions("smoke")).toEqual(readerOptions);
   });

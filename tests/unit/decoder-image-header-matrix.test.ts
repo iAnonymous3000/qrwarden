@@ -637,6 +637,22 @@ describe("complete static image structure matrix", () => {
     },
   );
 
+  it.each([
+    [0, false, true], [0, true, false], [2, false, true], [2, true, false],
+    [3, false, true], [3, true, false], [4, false, false], [6, false, false],
+  ] as const)("identifies opaque PNGs after CRC checks (color %d, tRNS %s)", async (color, trns, opaque) => {
+    const bytes = pngFromChunks([
+      pngIhdr(1, 1, 8, color),
+      ...(color === 3 ? [pngChunk("PLTE", [0, 0, 0])] : []),
+      ...(trns ? [pngChunk("tRNS", color === 3 ? [0] : color === 0 ? [0, 0] : [0, 0, 0, 0, 0, 0])] : []),
+      pngChunk("IDAT", [0]), pngChunk("IEND", []),
+    ]);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header.opaque).toBeUndefined();
+    const resolved = await validateStaticImageStructure(blobFrom(bytes), header);
+    expect(resolved.opaque === true).toBe(opaque);
+  });
+
   it("accepts a pristine PNG whose chunk CRCs all verify", async () => {
     const bytes = png();
     const header = parseImageHeaderBytes(bytes, bytes.length);

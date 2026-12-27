@@ -86,6 +86,14 @@ describe("bounded image headers", () => {
     ).rejects.toThrowError("animated-image");
   });
 
+  it("keeps the original JPEG orientation when establishing opacity", async () => {
+    const file = new Blob([jpeg(6)], { type: "image/jpeg" });
+    const header = await inspectImageHeader(file);
+    await expect(validateStaticImageStructure(file, header)).resolves.toEqual({
+      ...header, orientation: 6, opaque: true,
+    });
+  });
+
   it("walks complete PNG/WebP structures and enforces the file cap", async () => {
     const pngBytes = png();
     const pngBlob = new Blob([pngBytes], { type: "image/png" });

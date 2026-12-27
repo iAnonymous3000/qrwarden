@@ -48,23 +48,38 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
   }, [...await readFile(file)]);
 }
 
-test("a steeply angled code identifies the first site offline without opening it", async ({ page, context }) => {
-  await page.addInitScript(() => {
-    window.open = () => { document.body.dataset.opened = "yes"; return null; };
-    HTMLAnchorElement.prototype.click = () => { document.body.dataset.opened = "yes"; };
+for (const [file, expected] of [
+  ["steep-angle", "https://meter-23.example.org/p/2"],
+  ["perspective", "https://lot-3.example.org/X"],
+] as const) {
+  test(`an angled image (${file}) preserves the site and exact address offline`, async ({ page, context }) => {
+    await page.addInitScript(() => {
+      window.open = () => { document.body.dataset.opened = "yes"; return null; };
+      HTMLAnchorElement.prototype.click = () => { document.body.dataset.opened = "yes"; };
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async (value: string) => { document.body.dataset.copied = value; },
+      } });
+    });
+    await gotoControlled(page);
+    await context.setOffline(true);
+    await page.locator('input[type=file]').setInputFiles(
+      new URL(`./fixtures/${file}.png`, import.meta.url).pathname,
+    );
+    await expect(page.locator(".view-result, .view-error")).toBeVisible();
+    await expect(page.locator(".site-name")).toHaveText(new URL(expected).hostname);
+    await expect(page.locator(".site-facts")).toContainText("example.org");
+    const body = page.locator("body");
+    expect(await body.getAttribute("data-copied")).toBeNull();
+    const original = page.getByText("Show original address", { exact: true });
+    if (await original.isVisible()) await original.click();
+    await expect(page.locator("#field-value-original")).toHaveText(expected);
+    await page.getByRole("button", { name: /^Copy original/ }).first().click();
+    await expect(body).toHaveAttribute("data-copied", expected);
+    await expect(body).not.toHaveAttribute("data-opened", "yes");
+    await page.getByRole("button", { name: "Scan again" }).click();
+    await expect(page.locator(".view-home")).toBeVisible();
   });
-  await gotoControlled(page);
-  await context.setOffline(true);
-  await page.locator('input[type=file]').setInputFiles(
-    new URL("./fixtures/steep-angle.png", import.meta.url).pathname,
-  );
-  await expect(page.locator(".view-result, .view-error")).toBeVisible();
-  await expect(page.locator(".site-name")).toHaveText("meter-23.example.org");
-  await expect(page.locator(".site-facts")).toContainText("example.org");
-  await expect(page.locator("body")).not.toHaveAttribute("data-opened", "yes");
-  await page.getByRole("button", { name: "Scan again" }).click();
-  await expect(page.locator(".view-home")).toBeVisible();
-});
+}
 
 // Simulate the device only. Video capture, two-frame matching, the reader,
 // analysis, bitmap transfer and UI run through the production implementation.

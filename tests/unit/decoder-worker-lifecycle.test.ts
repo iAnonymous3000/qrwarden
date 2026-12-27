@@ -82,6 +82,62 @@ function fakeBitmap(): { readonly bitmap: ImageBitmap; readonly close: ReturnTyp
 }
 
 describe("decoder worker request lifecycle", () => {
+  it.each([
+    { name: "a full-size opaque file", width: 2048, opaque: true, redraw: false },
+    { name: "an image that can have alpha", width: 640, opaque: false, redraw: true },
+    { name: "a large opaque file", width: 2049, opaque: true, redraw: true },
+  ])("uses at most two reads on a miss for $name", async ({ width, opaque, redraw }) => {
+    const harness = await loadWorker();
+    const original = { width: Math.min(width, 2048), height: 400 };
+    const retry = { width, height: 400 };
+    workerMocks.validateStaticImageStructure.mockResolvedValue({ width, height: 400, opaque });
+    workerMocks.withRasterizedFile.mockImplementation((
+      _file, _header, edge, _pixels, consume: (image: typeof original) => Promise<unknown>,
+    ) => consume(edge === 2048 ? original : retry));
+    workerMocks.readBarcodes.mockResolvedValue([]);
+    harness.dispatch({ type: "decode-image", jobId: 7, epoch: 5, file: {} as File });
+    await vi.waitFor(() => expect(harness.messages).toContainEqual({
+      type: "result", jobId: 7, epoch: 5, outcome: { kind: "no-result" },
+    }));
+
+    expect(workerMocks.readBarcodes).toHaveBeenCalledTimes(2);
+    expect(workerMocks.readBarcodes.mock.calls[0]![0]).toBe(original);
+    expect(workerMocks.readBarcodes.mock.calls[1]![0]).toBe(redraw ? retry : original);
+    expect(workerMocks.readBarcodes.mock.calls[0]![1]).toMatchObject({ binarizer: "LocalAverage" });
+    expect(workerMocks.readBarcodes.mock.calls[1]![1]).toMatchObject({
+      binarizer: redraw ? "LocalAverage" : "GlobalHistogram",
+    });
+    expect(workerMocks.withRasterizedFile).toHaveBeenCalledTimes(redraw ? 2 : 1);
+    if (redraw) expect(workerMocks.withRasterizedFile.mock.calls[1]![5]).toBe("white");
+  });
+
+  it("does not replace an unsupported detection with a different contrast reading", async () => {
+    const harness = await loadWorker();
+    const size = { width: 640, height: 480 };
+    workerMocks.validateStaticImageStructure.mockResolvedValue({ ...size, opaque: true });
+    workerMocks.withRasterizedFile.mockImplementation((
+      _file, _header, _edge, _pixels, consume: (image: typeof size) => Promise<unknown>,
+    ) => consume(size));
+    workerMocks.readBarcodes.mockResolvedValue([{
+      isValid: true, error: "", format: "QRCode", symbology: "QRCode",
+      contentType: "Text", bytes: Uint8Array.of(65), bytesECI: Uint8Array.of(65),
+      symbologyIdentifier: "]Q1", hasECI: false, extra: '{"Version":"1"}',
+      sequenceSize: 2, sequenceIndex: 0, sequenceId: "AA",
+      position: {
+        topLeft: { x: 1, y: 1 }, topRight: { x: 60, y: 1 },
+        bottomLeft: { x: 1, y: 60 }, bottomRight: { x: 60, y: 60 },
+      },
+    }]);
+    harness.dispatch({ type: "decode-image", jobId: 8, epoch: 6, file: {} as File });
+    await vi.waitFor(() => expect(harness.messages.at(-1)).toMatchObject({
+      type: "result", outcome: { kind: "detections", detections: [
+        { kind: "unsupported", reason: "structured-append" },
+      ] },
+    }));
+    expect(workerMocks.readBarcodes).toHaveBeenCalledOnce();
+    expect(workerMocks.withRasterizedFile).toHaveBeenCalledOnce();
+  });
+
   it("closes a transferred camera bitmap exactly once when rejecting a busy request", async () => {
     let finishActiveRequest!: (value: {
       readonly done: true;
