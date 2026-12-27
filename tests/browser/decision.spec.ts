@@ -381,7 +381,11 @@ for (const [index, position, suffix, fixture] of [
     }
     await expect(dialog).toHaveCount(0);
     expect(requested).toEqual([]);
-    await review.click();
+    // On a fast foreground transition a second tap at the trigger's exact
+    // coordinates can still belong to the retired pointer sequence.
+    await expect(review).toBeEnabled();
+    if (index === 1) await review.press("Enter");
+    else await review.click();
     await expect(dialog).toContainText(label);
     await expect(dialog.getByRole("region")).toHaveText(target);
     const [opened] = await Promise.all([
