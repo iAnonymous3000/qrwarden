@@ -24,14 +24,14 @@ Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an
 ## What it does
 
 - **Scan or import.** Use the camera, choose a file, or paste or drop an image. If an older installation still appears in the [system share menu](PRIVACY.md#sharing-from-another-app), open QRWarden and use **Choose an image** instead. QRWarden reads QR, Micro QR, rMQR, Data Matrix and Aztec codes. When several appear, choose the matching number on the map or list. The map shows positions without displaying the image or scannable codes.
-- **Decide what to do.** Check the full first site against a source you trust. Sites under the same ending can have different owners. **Open link** hands the browser or app the full address, including hidden details. **Review link…** shows it first and offers Cancel. This extra step applies when you pick a link from multiple codes or the original address doesn’t fit in the preview. For a numbered choice, check that the same number appears on the result and confirmation. Some links and all non-web codes are for inspection only. The app gives no safety verdict.
+- **Decide what to do.** Check the full first site against a source you trust. Sites under the same ending can have different owners. **Open link** hands the browser or app the full address, including hidden details. **Review link…** shows it first and offers Cancel. This extra step applies when you pick a link from multiple codes or the original address doesn’t fit in the preview. For a numbered choice, match the number and position to your image. Two codes on the same site can have different paths, queries or fragments. Check the complete address in the confirmation. Some links and all non-web codes are for inspection only. The app gives no safety verdict.
 - **Choose what to copy.** Copy the original text when offered or a complete field as displayed, including visible escapes. The redacted summary omits private fields, embedded hosts, path segments and parameter names and values. Preview the summary first. It can still include identifying site names, with dots written as `[.]` to reduce automatic linking. Check before pasting.
 - **Work offline.** Wait for **Ready offline** in the tab or installed app you’ll use. Keep a private tab open. A new tab may need an internet connection. If the browser removes a required file, reload while online and scan again. After installation, the offline worker only attempts a repair when loading the app.
 
 <details>
 <summary>Image limits and text encoding</summary>
 
-Choose one still JPEG, PNG or WebP up to 25,000,000 bytes, 16,777,216 pixels and 8,192 pixels per side. For larger photos, crop around the whole code and leave a clear border. For files, QRWarden can retry at other scales or add a white background behind transparent pixels. Camera scanning has its own frame budget.
+Choose one still JPEG, PNG or WebP up to 25,000,000 bytes, 16,777,216 pixels and 8,192 pixels per side. Crop larger photos around the whole code and leave a clear border. For files, QRWarden can combine detections from two resolutions or two backgrounds. It can still miss a code. If two readings at one position conflict, try another image. Camera scanning uses separate, consecutive video frames.
 
 QRWarden checks encoding markers against the original bytes. QR Kanji requires a strict Shift JIS reading that agrees with the reader. Some unmarked bytes have several possible readings. When available, the alternative Japanese interpretation stays hidden until requested. Mixed encodings can remain undecodable.
 
@@ -47,7 +47,7 @@ The implementation uses a bounded decoder worker, an inert renderer, object-boun
 
 ### Current public build
 
-[qrwarden.pages.dev](https://qrwarden.pages.dev/) serves an unsigned development build. It can differ from `main`. To identify the installed build, open **About → Technical and release details** and compare the commit after `+` with the [commit history](https://github.com/iAnonymous3000/qrwarden/commits/main/). Cloudflare Pages publishes from `main` only after all GitHub push checks pass for that commit and its files match the distribution tested by CI. Automatic preview builds are disabled. Preview URLs require Cloudflare Access. See the [hosting notes](docs/DEPLOY_CLOUDFLARE.md).
+[qrwarden.pages.dev](https://qrwarden.pages.dev/) serves an unsigned development build. It can differ from `main`. In **About → Technical and release details**, compare the commit after `+` with the [commit history](https://github.com/iAnonymous3000/qrwarden/commits/main/). The [Pages gate](docs/DEPLOY_CLOUDFLARE.md#current-pages-project) checks push CI and the tested distribution. The [deployment check](https://github.com/iAnonymous3000/qrwarden/actions/workflows/pages-readback.yml) then compares the public files, headers, redirects and missing paths. A passing check shows what was served at that time. Account settings and deployment permissions require separate verification.
 
 On this site, browsers that support network error reporting can send Cloudflare the URL of a failed request. QRWarden keeps scan contents out of these URLs. See [what the host can observe](PRIVACY.md#network-traffic).
 
@@ -63,7 +63,7 @@ The first signed deployment is a beta or release rehearsal. The [stable v1 check
 
 ### Dated maintenance work
 
-The analyzer inputs were checked against upstream on 2026-12-26. The Public Suffix List is pinned to its December 23 snapshot. IPv4 and IPv6 registry update dates are tracked independently. All 18 pinned Unicode 17 inputs matched upstream byte for byte. This is a recheck of the pinned profile. A migration to Unicode 18 needs separate review.
+The Public Suffix List, IPv4 and IPv6 registries and all 18 pinned Unicode 17 inputs were checked on 2026-12-26. On 2026-12-27 the [IANA special-use domain registry](data-src/iana/special-use-provenance.json) was captured and the [22 shortener entries](data-src/qrwarden/REVIEW.md) were reviewed. These are offline classifications. They cannot establish whether a particular address redirects. The [Unicode 18 migration](DEPENDENCIES.md#unicode-profile-changes) requires a separate review.
 
 Run `npm run check:data-freshness` to check the 90-day release window. It warns 21 days ahead. Before refreshing, fetch and compare upstream bytes, review rule changes, update `data-src/*/provenance.json` and `release/data-status.json`, then run `npm run data:generate`. Check the generated differences and update the corresponding test expectations and release component hashes. A date change alone does not verify the data.
 

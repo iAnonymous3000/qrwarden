@@ -1,14 +1,20 @@
 # Security policy
 
-Last reviewed: 2026-07-18 · Applies to: v0.1.0 (pre-release)
+Reviewed 2026-12-27 (UTC) for v0.1.0 development builds.
 
 ## Private reporting
 
-Use GitHub's enabled private vulnerability reporting form: open the repository's **Security** tab, choose **Advisories**, then **Report a vulnerability**. Do not file a public issue or pull request. Repository administrators must keep private vulnerability reporting enabled, subscribe active maintainers to security-alert notifications, and periodically verify the form from a non-admin account.
+Sign in to GitHub and [report a vulnerability privately](https://github.com/iAnonymous3000/qrwarden/security/advisories/new). The repository’s **Security** tab also lists **Advisories → Report a vulnerability**. Follow [GitHub’s reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Never post the report in a public issue, pull request, discussion or commit.
 
-If the private form is unexpectedly unavailable, do not put vulnerability details in an issue, discussion, pull request, commit, or other public channel. A content-free public issue may ask administrators to restore the private route only when Issues are enabled. If Issues are disabled and the repository owner publishes no separate contact route, retain the report privately until the form is restored; the project does not claim an unconfigured fallback.
+Private reporting is enabled. Issues are disabled, and the project has no verified fallback mailbox. If the form is unavailable, keep the details private until a working private route is available. For harassment or abuse, use the [conduct reporting options](CODE_OF_CONDUCT.md#enforcement).
 
 Reports should contain affected revision/version, impact, minimal reproduction steps using synthetic data, and any suggested mitigation. Do not send secrets, signing material, personal data, production QR payloads, or unnecessary captured images.
+
+## Maintainer checks
+
+At the review date GitHub reported private reporting and secret scanning enabled. The private form redirected signed-out visitors to sign in. This checks routing only. Before a signed release, a non-admin and a receiving maintainer must independently confirm private delivery and notifications with a prearranged, content-free test. Verify and publish a separate fallback and escalation route, check [security.txt](public/.well-known/security.txt) before its expiry and repeat the check after any ownership or permission change.
+
+Review both dependency audits in CI. GitHub reported automatic Dependabot security updates disabled at review time. The [weekly version checks](.github/dependabot.yml) are separate. Keep alerts monitored, review exact pins and rerun both audits after an update.
 
 ## Response expectations
 

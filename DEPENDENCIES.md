@@ -77,6 +77,8 @@ The 2026-12-27 review traced the development advisories to three toolchains. QRW
 
 The license report runs the pinned npm client’s offline `query` command against the installed tree, reconciles each location, source URL, version and license with the lockfile, and rejects missing required packages. Identical copies share one package URL. The report still checks installed package metadata, SPDX expressions, license and notice files and the reviewed exceptions. Run `npm audit` on the complete lockfile as well as `npm audit --omit=dev` when reviewing an update.
 
+Both CI audits block high-severity advisories. On 2026-12-27 UTC the production and complete audits both returned zero advisories on the revised lockfile. On macOS, `npm audit signatures` verified registry signatures for all 215 installed packages and attestations for 98. The decoded, verified SLSA statement for `zxing-wasm@3.1.9` matched the pinned source commit and SHA-512. Repeat verification on the release platform and after dependency changes.
+
 ## TypeScript compatibility
 
 `typescript-eslint@8.77.0` supports TypeScript `>=4.8.4 <6.1.0`, so the implementation pins `typescript@6.0.3`. A clean install must resolve these peers without overrides or legacy peer resolution.

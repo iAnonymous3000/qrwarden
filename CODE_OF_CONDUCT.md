@@ -58,11 +58,17 @@ representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement via a direct
-message to the maintainer via GitHub ([@iAnonymous3000](https://github.com/iAnonymous3000)).
-A dedicated conduct contact will be published with the first release.
-All complaints will be reviewed and investigated promptly and fairly.
+For harassment or abuse on GitHub, use the content or profile menu to
+[report abuse to GitHub Support](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+Use this independent route if a project maintainer is involved. If GitHub
+offers **Report to repository admins**, you can also choose that route
+when you want the project administrators to review the incident.
+
+Keep personal details and evidence out of public threads. GitHub Support
+handles reports submitted to it under its own policies. The project has no
+dedicated private conduct mailbox yet. Before the first signed release,
+maintainers must publish and test a private contact and an independent
+escalation route for incidents outside GitHub.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.

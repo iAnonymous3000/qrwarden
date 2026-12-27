@@ -63,6 +63,8 @@ npm run test:browser
 
 `npm run test:browser` fails until the Playwright browsers are installed; the `npx playwright install` step is required once per machine (and after Playwright version bumps). CI instead runs these tests in the exact Playwright v1.66.1 Noble `linux/amd64` image pinned by digest and validates its expected installed revisions before testing. The local downloads and the CI image are test inputs, not shipped release bytes.
 
+For the long offline camera and image check, run `npm run test:endurance` separately. See [release acceptance](docs/RELEASE_ACCEPTANCE.md) for the recorded evidence and its limits. After editing `assets/icon-source.svg`, run `node scripts/render-maskable-icon.mjs` with the pinned Chromium installed and check the generated PNG. The manifest test measures the opaque background and safe circle in the served icon.
+
 `scripts/lint-source.mjs` enforces project-specific bans in `src/` and `decoder-worker/`: `innerHTML`-style sinks, inline `style` attributes and Preact style props, console output, `window.open`, dynamic `href`/`src` attribute bindings, and `javascript:` URLs. These are not style preferences; do not add suppressions.
 
 ## Repository layout

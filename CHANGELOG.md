@@ -6,6 +6,10 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Added
 
+- A development deployment check compares the public files and headers with the browser-tested build. It also checks permanent HTML redirects and missing resources.
+- The offline classifier now includes the pinned IANA special-use domain registry, separate private-use treatment for `.internal`, and dated review records for shortener domains.
+- Browser checks now cover same-host selection through actual navigation, a calibrated Chromium resolver observation, dark and enlarged interfaces, and camera recovery. An opt-in offline endurance run records decoder activity for 20 minutes and checks 100 sequential image scans.
+
 - A local release status command reports all pending checks in one run. Release preparation previews the files derived from the approved domain, public roster, public key and date. Each decision can be supplied separately.
 
 - Repository and exact-pinned toolchain, with privacy, threat-model, release, signing, manifest, and machine-readable release contracts.
@@ -48,6 +52,9 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Changed
 
+- Release approval requires the current protected main push, the exact successful browser-tested manifest and separate provenance and SBOM evidence from each replica. Ordinary signed sets use a pinned Minisign executable and exactly seven artifacts plus four signatures.
+- Simplified the Preact transform, precache generation and license inventory. Both CI dependency audits block high-severity advisories. Unicode 17 mark ranges are compacted without changing membership.
+
 - Upgraded Wrangler, ESLint and axe-core. CycloneDX now uses explicit JSON validators. Removing the unused XML tools eliminates a native installation step. The shipped dependency graph is unchanged.
 - Updated the development toolchain to Vite 8.4.6, Vitest 5.1.2, typescript-eslint 8.77.0 and spdx-license-ids 3.0.24. CI now pins setup-node 7.2.0, upload-artifact 7.0.2 and download-artifact 8.0.2 by commit.
 - Third-party actions are now checked against a reviewed allowlist rather than only for commit-SHA shape, so a correctly pinned but unreviewed or foreign action is rejected. `actions/setup-node` joined the allowlist and the two divergent `actions/upload-artifact` pins were reconciled.
@@ -71,6 +78,12 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Vite 8.2.1 and Wrangler 4.123.0 replace 8.1.4 and 4.111.0, clearing one high and two moderate advisories in build-only transitive packages (`sharp`, `undici`, `postcss`). `sharp` no longer declares an install script at this version, so it leaves the reviewed `allowScripts` allowlist entirely and the lifecycle-script surface drops from four packages to three. No runtime dependency changed; `npm audit --omit=dev` reported no vulnerabilities before or after.
 
 ### Fixed
+
+- Unknown paths serve an inert 404 page. Only published fingerprinted files get long-lived asset headers. A waiting update no longer hides a failed offline check or cancels an active scan. Legacy shares expire and have a recovery path.
+- Camera startup, early track termination, frame confirmation, device changes and zoom now have bounded recovery. Camera labels and keyboard focus survive delayed enumeration.
+- Image scans reconcile detections across resolutions and backgrounds. The picker distinguishes different addresses on the same host and retains the selected position through review.
+- Preserve leading UTF-8 byte order marks and rectangular QR Kanji. Mask ambiguous URI-like text, inspect embedded links in parameter names and message bodies, distinguish literal escape labels and disclose omitted structured fields.
+- Corrected iPad and Windows Firefox installation instructions, the development site's network-reporting disclosure and the maskable icon's safe area.
 
 - Builds and release checks now reject a public-key file that differs from the reviewed release identity. They also check the two-line file format used by Minisign 0.12. The missing-tool test works on machines with Minisign installed.
 
