@@ -47,8 +47,10 @@ Single-code inputs keep the analyzer's original policy.
    allocating pixels. Files get at most two reads under one deadline.
    When more detail or a white background could help, the second pass
    redraws the file. For JPEGs and PNGs known to be opaque at full size,
-   a miss retries the same pixels with a global threshold. A detection
-   on those pixels ends the search, even for an unsupported symbol. The adapter
+   only a clean miss can retry the same buffer. The worker converts it to
+   grayscale, skips nearly uniform images (less than eight levels of range)
+   and centers one-sided tones around the reader’s fixed threshold. A
+   detection ends this search, even for an unsupported symbol. The adapter
    validates the worker response before handing detections to the app.
    The camera matcher requires repeat observations.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,

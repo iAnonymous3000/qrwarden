@@ -35,7 +35,7 @@ export function makeReaderOptions(
     // Additional scales help on noisy photos. Keep the live camera loop
     // and the startup check at their existing cost.
     tryDownscale: pass === "file" || pass === "file-contrast",
-    binarizer: pass === "file-contrast" ? "GlobalHistogram" : readerOptions.binarizer,
+    binarizer: pass === "file-contrast" ? "FixedThreshold" : readerOptions.binarizer,
     formats: [...readerOptions.formats] as NonNullable<ReaderOptions["formats"]>,
   };
 }

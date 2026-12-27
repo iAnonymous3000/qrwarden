@@ -47,5 +47,13 @@ The encoder and compositor are not app or test dependencies.
   perspective transformation uses a slope of 0.40, a 7 px module reference
   and a −7° rotation. Reader 3.1.1 found this example. Version 3.1.9 needs
   the second contrast method to retain that result.
+* `angled-photo.jpg` is a synthetic 540 × 424 projection of a 33-module
+  Q-level code for `https://zone-74.example.org/aisle/6A?demo=005`.
+  The 248 px reference square is compressed vertically to 62%, projected
+  with slope −0.54, rotated −8° and encoded as JPEG at quality 0.78.
+  Safari and Playwright WebKit missed it with the histogram retry.
+* `faint.png` encodes `https://lot-3.example.org/X` in an inverted Q-level
+  code with 7 px modules on a 484 × 484 grayscale PNG. The intensities
+  are 64 and 76. The usual local and histogram thresholds both missed it.
 
 The link target tests stop at the navigation boundary. Never follow the links.

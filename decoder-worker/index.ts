@@ -12,6 +12,7 @@ import type {
   DecoderResponse,
   WorkerDecoderOutcome,
 } from "../src/decoder/workerProtocol";
+import { prepareContrastRetry } from "./contrast";
 import { captureReaderResults, buildWorkerOutcome } from "./decode";
 import {
   ImageHeaderError,
@@ -78,12 +79,16 @@ async function decodeImage(
       assertBefore(deadline);
       let results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      if (!results.some(isValidSupportedSymbol)) {
-        if (!sameRaster) return { done: false as const };
-        // At native size without transparency a redraw would repeat the exact
-        // same read. Spend the second attempt on a different threshold only
-        // after a clean miss. Never replace a detected but unsupported code.
-        if (results.length === 0) {
+      if (!sameRaster && !results.some(isValidSupportedSymbol)) {
+        return { done: false as const };
+      }
+      // A redraw at native size without transparency would repeat the
+      // same read. Only adjust contrast after a clean miss. A detected
+      // but unsupported code must still reach the user.
+      if (sameRaster && results.length === 0) {
+        const retry = prepareContrastRetry(imageData.data);
+        assertBefore(deadline);
+        if (retry) {
           results = await readCaptured(imageData, "file-contrast");
           assertBefore(deadline);
         }

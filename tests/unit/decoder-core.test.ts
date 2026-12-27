@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { prepareContrastRetry } from "../../decoder-worker/contrast";
 import { buildWorkerOutcome } from "../../decoder-worker/decode";
 import { decodeCapturedPayload } from "../../decoder-worker/eci";
 import { createStrictLocateFile } from "../../decoder-worker/locateFile";
@@ -80,10 +81,33 @@ describe("locked reader contract", () => {
     });
   });
 
+  it.each([[64, 76], [220, 228], [0, 255]])(
+    "keeps lighter and darker samples distinct on the retry (%i, %i)",
+    (a, b) => {
+      const pixels = new Uint8ClampedArray([b, b, b, 255, a, a, a, 255]);
+      expect(prepareContrastRetry(pixels)).toBe(true);
+      expect(pixels[0]).toBeGreaterThanOrEqual(128);
+      expect(pixels[4]).toBeLessThan(128);
+      expect(pixels[0]! - pixels[4]!).toBe(b - a);
+      expect([pixels[3], pixels[7]]).toEqual([255, 255]);
+    },
+  );
+
+  it("retains contrast between colors with the same green component", () => {
+    const pixels = new Uint8ClampedArray([0, 100, 0, 255, 240, 100, 240, 255]);
+    expect(prepareContrastRetry(pixels)).toBe(true);
+    expect(pixels[1]).toBeLessThan(128);
+    expect(pixels[5]).toBeGreaterThanOrEqual(128);
+  });
+
+  it("skips nearly uniform pixels even when their original values cross the threshold", () => {
+    expect(prepareContrastRetry(new Uint8ClampedArray([124, 124, 124, 255, 131, 131, 131, 255]))).toBe(false);
+  });
+
   it("searches additional scales only for files", () => {
     expect(makeReaderOptions("file")).toEqual({ ...readerOptions, tryDownscale: true });
     expect(makeReaderOptions("file-contrast")).toEqual({
-      ...readerOptions, tryDownscale: true, binarizer: "GlobalHistogram",
+      ...readerOptions, tryDownscale: true, binarizer: "FixedThreshold",
     });
     expect(makeReaderOptions("camera")).toEqual(readerOptions);
     expect(makeReaderOptions("smoke")).toEqual(readerOptions);

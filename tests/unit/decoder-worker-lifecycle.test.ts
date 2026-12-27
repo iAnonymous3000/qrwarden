@@ -88,8 +88,11 @@ describe("decoder worker request lifecycle", () => {
     { name: "a large opaque file", width: 2049, opaque: true, redraw: true },
   ])("uses at most two reads on a miss for $name", async ({ width, opaque, redraw }) => {
     const harness = await loadWorker();
-    const original = { width: Math.min(width, 2048), height: 400 };
-    const retry = { width, height: 400 };
+    const original = {
+      width: Math.min(width, 2048), height: 400,
+      data: new Uint8ClampedArray([64, 64, 64, 255, 80, 80, 80, 255]),
+    };
+    const retry = { ...original, width, data: original.data.slice() };
     workerMocks.validateStaticImageStructure.mockResolvedValue({ width, height: 400, opaque });
     workerMocks.withRasterizedFile.mockImplementation((
       _file, _header, edge, _pixels, consume: (image: typeof original) => Promise<unknown>,
@@ -105,10 +108,32 @@ describe("decoder worker request lifecycle", () => {
     expect(workerMocks.readBarcodes.mock.calls[1]![0]).toBe(redraw ? retry : original);
     expect(workerMocks.readBarcodes.mock.calls[0]![1]).toMatchObject({ binarizer: "LocalAverage" });
     expect(workerMocks.readBarcodes.mock.calls[1]![1]).toMatchObject({
-      binarizer: redraw ? "LocalAverage" : "GlobalHistogram",
+      binarizer: redraw ? "LocalAverage" : "FixedThreshold",
     });
     expect(workerMocks.withRasterizedFile).toHaveBeenCalledTimes(redraw ? 2 : 1);
-    if (redraw) expect(workerMocks.withRasterizedFile.mock.calls[1]![5]).toBe("white");
+    if (redraw) {
+      expect(workerMocks.withRasterizedFile.mock.calls[1]![5]).toBe("white");
+      expect(original.data).toEqual(retry.data);
+    } else {
+      expect(original.data[0]).toBeLessThan(128);
+      expect(original.data[4]).toBeGreaterThanOrEqual(128);
+    }
+  });
+
+  it("finishes after one miss on a nearly uniform opaque image", async () => {
+    const harness = await loadWorker();
+    const size = { width: 2, height: 1 };
+    workerMocks.validateStaticImageStructure.mockResolvedValue({ ...size, opaque: true });
+    workerMocks.withRasterizedFile.mockImplementation((
+      _file, _header, _edge, _pixels, consume: (image: typeof size & { data: Uint8ClampedArray }) => Promise<unknown>,
+    ) => consume({ ...size, data: new Uint8ClampedArray([126, 126, 126, 255, 129, 129, 129, 255]) }));
+    workerMocks.readBarcodes.mockResolvedValue([]);
+    harness.dispatch({ type: "decode-image", jobId: 9, epoch: 3, file: {} as File });
+    await vi.waitFor(() => expect(harness.messages).toContainEqual({
+      type: "result", jobId: 9, epoch: 3, outcome: { kind: "no-result" },
+    }));
+    expect(workerMocks.readBarcodes).toHaveBeenCalledOnce();
+    expect(workerMocks.withRasterizedFile).toHaveBeenCalledOnce();
   });
 
   it("does not replace an unsupported detection with a different contrast reading", async () => {

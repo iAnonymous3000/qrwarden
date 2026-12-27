@@ -49,10 +49,12 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
 }
 
 for (const [file, expected] of [
-  ["steep-angle", "https://meter-23.example.org/p/2"],
-  ["perspective", "https://lot-3.example.org/X"],
+  ["steep-angle.png", "https://meter-23.example.org/p/2"],
+  ["perspective.png", "https://lot-3.example.org/X"],
+  ["angled-photo.jpg", "https://zone-74.example.org/aisle/6A?demo=005"],
+  ["faint.png", "https://lot-3.example.org/X"],
 ] as const) {
-  test(`an angled image (${file}) preserves the site and exact address offline`, async ({ page, context }) => {
+  test(`a difficult image (${file}) preserves the site and exact address offline`, async ({ page, context }) => {
     await page.addInitScript(() => {
       window.open = () => { document.body.dataset.opened = "yes"; return null; };
       HTMLAnchorElement.prototype.click = () => { document.body.dataset.opened = "yes"; };
@@ -63,7 +65,7 @@ for (const [file, expected] of [
     await gotoControlled(page);
     await context.setOffline(true);
     await page.locator('input[type=file]').setInputFiles(
-      new URL(`./fixtures/${file}.png`, import.meta.url).pathname,
+      new URL(`./fixtures/${file}`, import.meta.url).pathname,
     );
     await expect(page.locator(".view-result, .view-error")).toBeVisible();
     await expect(page.locator(".site-name")).toHaveText(new URL(expected).hostname);
