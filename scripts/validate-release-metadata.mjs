@@ -58,13 +58,11 @@ if (packageJson) {
     "@cyclonedx/cyclonedx-npm": "7.0.1",
     "@cyclonedx/cyclonedx-library": "10.5.1",
     "@playwright/test": "1.66.1",
-    "@preact/preset-vite": "2.10.6",
     "@types/node": "24.19.5",
     ajv: "8.21.0",
     "ajv-formats": "3.0.1",
     "ajv-formats-draft2019": "1.6.1",
     eslint: "10.17.0",
-    "license-checker-rseidelsohn": "5.0.1",
     "spdx-exceptions": "2.5.0",
     "spdx-expression-parse": "4.0.0",
     "spdx-license-ids": "3.0.24",
@@ -72,7 +70,6 @@ if (packageJson) {
     "typescript-eslint": "8.77.0",
     vite: "8.4.6",
     vitest: "5.1.2",
-    "workbox-build": "7.4.1",
     wrangler: "4.177.0"
   };
   equal(packageJson.dependencies, expectedDependencies, "runtime dependency pins");

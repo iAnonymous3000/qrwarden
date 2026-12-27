@@ -599,7 +599,7 @@ describe("license report", () => {
         commit,
         projectRoot: root,
       }),
-    ).rejects.toThrow("license-checker and package.json disagree");
+    ).rejects.toThrow("license inventory and package.json disagree");
   });
 
   it("sorts commutative SPDX operands without changing mixed grouping", () => {

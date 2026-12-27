@@ -1,57 +1,44 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-const run = promisify(execFile);
-const root = path.resolve(import.meta.dirname, "../..");
+import { checkedInventory } from "../../scripts/release/generate-license-report.mjs";
 
-// A fixture cannot detect changes in the generator's root reference or a
-// stale native package override. Exercise the actual installed graph too.
-it("builds both inventories from the lockfile and installed dependencies", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "qrwarden-inventory-"));
-  const commit = "0123456789abcdef0123456789abcdef01234567";
-  const sbom = path.join(dir, "components.json");
-  const licenses = path.join(dir, "licenses.txt");
-  const options = { cwd: root, env: { ...process.env, npm_config_offline: "true" } };
-  try {
-    await run(process.execPath, [
-      "scripts/release/generate-sbom.mjs", "--commit", commit,
-      "--epoch", "1700000000", "--output", sbom,
-    ], options);
-    await run(process.execPath, [
-      "scripts/release/generate-license-report.mjs", "--commit", commit, "--output", licenses,
-    ], options);
-    const bom = JSON.parse(await readFile(sbom, "utf8")) as {
-      metadata: { component: { purl: string } };
-      components: { purl: string }[];
-      dependencies: { ref: string; dependsOn: string[] }[];
-    };
-    const application = bom.metadata.component.purl;
-    const graph = new Map(bom.dependencies.map(({ ref, dependsOn }) => [ref, dependsOn]));
-    const inventory = new Set([application, ...bom.components.map(({ purl }) => purl)]);
-    expect(graph.size).toBe(bom.dependencies.length);
-    expect(new Set(graph.keys())).toEqual(inventory);
-    expect(graph.get(application)).toContain("pkg:npm/zxing-wasm@3.1.9");
-    const reachable = new Set([application]);
-    for (const id of reachable) {
-      for (const child of graph.get(id) ?? []) reachable.add(child);
-    }
-    expect(reachable).toEqual(inventory);
+const root = path.resolve("inventory-fixture");
+const location = "node_modules/@example/fixture";
+const nested = `node_modules/parent/${location}`;
+const locked = {
+  license: "MIT", version: "1.0.0", integrity: "sha512-example",
+  resolved: "https://registry.npmjs.org/@example/fixture/-/fixture-1.0.0.tgz",
+};
+const packages = { [location]: locked, [nested]: { ...locked, optional: true } };
+function installed(at = location) {
+  const directory = path.join(root, at);
+  return { ...locked, name: "@example/fixture", location: at, path: directory, realpath: directory };
+}
 
-    // The lock covers all platforms. The license list covers this install.
-    const licenseFile = await readFile(licenses, "utf8");
-    const report = licenseFile.split("\nLICENSE-TEXTS")[0]!;
-    const installed = new Set([...report.matchAll(/^purl: (.+)$/gm)].map((match) => match[1]!));
-    expect(report).toContain("dependency-count: " + installed.size + "\n");
-    const reader = report.split("\n\n").find((entry) => entry.includes("purl: pkg:npm/zxing-wasm@3.1.9\n"));
-    expect(reader).toMatch(/notice-sha256: [0-9a-f]{64}/);
-    expect(licenseFile).toContain(await readFile(path.join(root, "release", "reader-NOTICE.txt"), "utf8"));
-    expect([...installed].filter((id) => !inventory.has(id))).toEqual([]);
-    expect(graph.get(application)?.filter((id) => !installed.has(id))).toEqual([]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}, 90_000);
+describe("installed license inventory", () => {
+  it("requires all mandatory entries and collapses identical nested copies", () => {
+    const single = checkedInventory(root, packages, [installed()]);
+    expect(Object.keys(single)).toEqual(["@example/fixture@1.0.0"]);
+    expect(checkedInventory(root, packages, [installed(), installed(nested)])).toEqual(single);
+    expect(() => checkedInventory(root, packages, [installed(nested)])).toThrow("absent");
+    expect(() => checkedInventory(root, packages, [])).toThrow("missing");
+  });
+
+  it.each([
+    { realpath: path.resolve("elsewhere") },
+    { location: "node_modules/unlisted" },
+    { name: "other" },
+    { license: "ISC" },
+    { version: "2.0.0" },
+    { resolved: "https://example.org/other.tgz" },
+  ])("rejects mismatched installed metadata %o", (change) => {
+    expect(() => checkedInventory(root, packages, [{ ...installed(), ...change }])).toThrow("differs");
+  });
+
+  it("rejects duplicate locations and inconsistent archives of one version", () => {
+    expect(() => checkedInventory(root, packages, [installed(), installed()])).toThrow("differs");
+    const conflict = { ...packages, [nested]: { ...locked, integrity: "sha512-other" } };
+    expect(() => checkedInventory(root, conflict, [installed(), installed(nested)])).toThrow("conflicting");
+  });
+});

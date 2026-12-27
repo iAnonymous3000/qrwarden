@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
 import {
-  copyFile,
   readFile,
   readdir,
-  rm,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { gzipSync } from "node:zlib";
-import { injectManifest } from "workbox-build";
 
+import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
 import { checkKeyFile } from "./release/release-identity.mjs";
 import { documentPolicyMeta, expectedCspForClass } from "./release/header-rules.mjs";
 
@@ -71,94 +69,54 @@ await writeFile(indexFile, html.replace("<head>", () =>
 ));
 
 const builtServiceWorker = path.join(DIST, "sw.js");
-const serviceWorkerSource = path.join(DIST, "sw-source.js");
-await copyFile(builtServiceWorker, serviceWorkerSource);
-await rm(builtServiceWorker);
-let sizeManifest = [];
+// Only the closed artifact contract chooses precache inputs. The build
+// already walks every file and computes all metadata locally, so it needs
+// neither a second glob allowlist nor a general-purpose bundler injector.
+const manifest = [];
 let compressedPrecacheBytes = 0;
-
-const { count, size, warnings } = await injectManifest({
-  swSrc: serviceWorkerSource,
-  swDest: builtServiceWorker,
-  globDirectory: DIST,
-  globPatterns: [
-    "index.html",
-    "app.webmanifest",
-    "decoder-worker.js",
-    "assets/**/*.{js,css,wasm}",
-    "icons/*.png",
-    ".well-known/qrwarden-release-key.pub",
-  ],
-  globIgnores: ["**/*.map", "sw.js", "sw-source.js", "_headers"],
-  maximumFileSizeToCacheInBytes: MAX_COMPRESSED_PRECACHE_BYTES,
-  manifestTransforms: [
-    async (entries) => {
-      const manifest = [];
-      for (const entry of entries) {
-        const relative = entry.url.replace(/^\/+/, "");
-        const bytes = await readFile(path.join(DIST, relative));
-        const matches = distRules.filter((rule) => rule.pattern.test(relative));
-        if (
-          matches.length !== 1 ||
-          matches[0].precache !== true ||
-          typeof matches[0].mediaType !== "string"
-        ) {
-          throw new Error(`invalid precache contract mapping for ${relative}`);
-        }
-        compressedPrecacheBytes += gzipSync(bytes, { level: 9 }).byteLength;
-        manifest.push({
-          url: relative === "index.html" ? "/" : `/${relative}`,
-          revision: digest("sha256", bytes),
-          integrity: `sha384-${digest("sha384", bytes, "base64")}`,
-          size: bytes.byteLength,
-          mediaType: matches[0].mediaType,
-        });
-      }
-      manifest.sort((left, right) =>
-        Buffer.from(left.url).compare(Buffer.from(right.url)),
-      );
-      sizeManifest = manifest.map(({ url, size: entrySize, mediaType }) => ({
-        url,
-        size: entrySize,
-        mediaType,
-      }));
-      return { manifest, warnings: [] };
-    },
-  ],
-});
-await rm(serviceWorkerSource);
-if (warnings.length > 0) {
-  throw new Error(`service-worker injection warnings: ${warnings.join("; ")}`);
+let size = 0;
+for (const relative of await walkFiles(DIST)) {
+  const matches = distRules.filter((rule) => rule.pattern.test(relative));
+  if (matches.length !== 1) throw new Error(`invalid dist contract mapping for ${relative}`);
+  const [rule] = matches;
+  if (!rule.precache) continue;
+  const url = publicUrl(relative, rule.canonicalUrlRule);
+  if (url === null || typeof rule.mediaType !== "string") {
+    throw new Error(`invalid precache contract mapping for ${relative}`);
+  }
+  const bytes = await readFile(path.join(DIST, relative));
+  if (bytes.byteLength > MAX_COMPRESSED_PRECACHE_BYTES) {
+    throw new Error(`individual precache file exceeds 2 MiB: ${relative}`);
+  }
+  size += bytes.byteLength;
+  compressedPrecacheBytes += gzipSync(bytes, { level: 9 }).byteLength;
+  manifest.push({
+    url,
+    revision: digest("sha256", bytes),
+    integrity: `sha384-${digest("sha384", bytes, "base64")}`,
+    size: bytes.byteLength,
+    mediaType: rule.mediaType,
+  });
 }
 if (compressedPrecacheBytes > MAX_COMPRESSED_PRECACHE_BYTES) {
-  throw new Error(
-    `compressed precache exceeds 2 MiB (${compressedPrecacheBytes} bytes)`,
-  );
+  throw new Error(`compressed precache exceeds 2 MiB (${compressedPrecacheBytes} bytes)`);
 }
-const expectedPrecache = (await walkFiles(DIST))
-  .filter((file) => {
-    const matches = distRules.filter((rule) => rule.pattern.test(file));
-    return matches.length === 1 && matches[0].precache === true;
-  })
-  .sort((left, right) => Buffer.from(left).compare(Buffer.from(right)));
-const actualPrecache = sizeManifest
-  .map(({ url }) => (url === "/" ? "index.html" : url.replace(/^\//, "")))
-  .sort((left, right) => Buffer.from(left).compare(Buffer.from(right)));
-if (JSON.stringify(actualPrecache) !== JSON.stringify(expectedPrecache)) {
-  throw new Error("precache entries differ from artifact-contract eligibility");
+manifest.sort((a, b) => Buffer.from(a.url).compare(Buffer.from(b.url)));
+if (manifest.length === 0 || new Set(manifest.map(({ url }) => url)).size !== manifest.length) {
+  throw new Error("precache manifest must contain unique routes");
 }
-const injectedServiceWorker = await readFile(builtServiceWorker, "utf8");
-if (!injectedServiceWorker.includes("__QRWARDEN_SIZE_MANIFEST__")) {
-  throw new Error("service-worker size-manifest placeholder is missing");
+
+const worker = await readFile(builtServiceWorker, "utf8");
+const sizeManifest = manifest.map(({ url, size, mediaType }) => ({ url, size, mediaType }));
+const workbox = manifest.map(({ url, revision, integrity }) => ({ url, revision, integrity }));
+function injectOnce(source, token, entries) {
+  if (source.split(token).length !== 2) {
+    throw new Error(`expected one service-worker placeholder for ${token}`);
+  }
+  return source.replace(token, () => JSON.stringify(entries));
 }
-await writeFile(
-  builtServiceWorker,
-  injectedServiceWorker.replace(
-    /\b__QRWARDEN_SIZE_MANIFEST__\b/g,
-    JSON.stringify(sizeManifest),
-  ),
-  "utf8",
-);
+const injected = injectOnce(worker, "self.__WB_MANIFEST", workbox);
+await writeFile(builtServiceWorker, injectOnce(injected, "__QRWARDEN_SIZE_MANIFEST__", sizeManifest));
 
 const permissionRegistry = JSON.parse(
   await readFile(path.resolve("release/permissions-policy.json"), "utf8"),
@@ -247,5 +205,5 @@ if (digest("sha256", emittedWasm) !== EXPECTED_WASM_SHA256) {
 }
 
 process.stdout.write(
-  `injected ${count} verified precache entries (${size} bytes; ${compressedPrecacheBytes} gzip bytes) and generated _headers\n`,
+  `injected ${manifest.length} verified precache entries (${size} bytes; ${compressedPrecacheBytes} gzip bytes) and generated _headers\n`,
 );

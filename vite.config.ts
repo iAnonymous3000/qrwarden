@@ -1,4 +1,3 @@
-import preact from "@preact/preset-vite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -51,7 +50,10 @@ const sourceRepository =
     : null;
 
 export default defineConfig({
-  plugins: [preact(), devDecoderWorkerEndpoint()],
+  // The application imports Preact directly. Vite can compile its automatic
+  // JSX runtime without a prerender plugin or React compatibility aliases.
+  oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
+  plugins: [devDecoderWorkerEndpoint()],
   publicDir: "public",
   define: {
     __QRWARDEN_RELEASE_ID__: JSON.stringify(releaseId),

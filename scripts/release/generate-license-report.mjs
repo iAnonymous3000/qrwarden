@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
@@ -28,7 +27,6 @@ const parseSpdx = require("spdx-expression-parse");
 const spdxIds = require("spdx-license-ids");
 const spdxExceptions = require("spdx-exceptions");
 const execFileAsync = promisify(execFile);
-const LICENSE_CHECKER_VERSION = "5.0.1";
 // The npm tarball ships a compiled reader but includes only the wrapper’s
 // MIT license at its root. Keep the additional notices tied to this build.
 const READER_PURL = "pkg:npm/zxing-wasm@3.1.9";
@@ -108,7 +106,7 @@ export function canonicalSpdx(expression) {
 function parseInventoryKey(key) {
   const separator = key.lastIndexOf("@");
   if (separator <= 0 || separator === key.length - 1) {
-    throw new Error(`invalid license-checker package key: ${key}`);
+    throw new Error(`invalid inventory package key: ${key}`);
   }
   return { name: key.slice(0, separator), version: key.slice(separator + 1) };
 }
@@ -262,11 +260,11 @@ export async function generateLicenseReport({
       declared = canonicalSpdx(entry.licenses);
       const packageDeclared = canonicalSpdx(packageMetadata.license);
       if (declared !== packageDeclared) {
-        throw new Error(`license-checker and package.json disagree for ${purl}`);
+        throw new Error(`license inventory and package.json disagree for ${purl}`);
       }
     } else {
       // An exact-purl, reviewed override is the only escape hatch for legacy
-      // arrays/objects, unknown identifiers, or checker/package disagreement.
+      // arrays/objects, unknown identifiers, or inventory/package disagreement.
       declared = override.expression;
     }
 
@@ -412,27 +410,59 @@ export async function generateLicenseReport({
   return `${lines.join("\n").replace(/\n*$/u, "")}\n`;
 }
 
-async function generateInventory(root, outputFile) {
-  const checkerRoot = path.join(root, "node_modules/license-checker-rseidelsohn");
-  const checkerPackage = JSON.parse(
-    await readFile(path.join(checkerRoot, "package.json"), "utf8"),
-  );
-  if (checkerPackage.version !== LICENSE_CHECKER_VERSION) {
-    throw new Error(`installed license-checker-rseidelsohn must be ${LICENSE_CHECKER_VERSION}`);
+// npm query enumerates the actual installation. Check the independent lock
+// graph in both directions before reducing duplicate installs to one purl.
+// An OS-specific optional package can legitimately be absent on this runner.
+export function checkedInventory(root, packages, installed) {
+  const seen = new Set();
+  const inventory = Object.create(null);
+  const integrity = new Map();
+  if (!Array.isArray(installed) || installed.length === 0) {
+    throw new Error("missing installed package inventory");
   }
-  const binaryEntry = checkerPackage.bin?.["license-checker-rseidelsohn"];
-  if (typeof binaryEntry !== "string" || path.isAbsolute(binaryEntry)) {
-    throw new Error("license-checker-rseidelsohn package exposes no safe named binary");
+  for (const item of installed) {
+    const location = item.location;
+    if (location === "") continue;
+    assertSafeRelativePath(location);
+    const locked = packages[location];
+    const name = location.slice(location.lastIndexOf("node_modules/") + "node_modules/".length);
+    const expectedPath = path.join(root, location);
+    if (
+      !location.startsWith("node_modules/") ||
+      !Object.hasOwn(packages, location) ||
+      seen.has(location) ||
+      item.path !== expectedPath || item.realpath !== expectedPath ||
+      item.name !== name || item.version !== locked.version ||
+      item.resolved !== locked.resolved || item.license !== locked.license ||
+      typeof locked.integrity !== "string"
+    ) {
+      throw new Error(`installed package differs from the lockfile: ${location}`);
+    }
+    seen.add(location);
+    const key = `${name}@${locked.version}`;
+    if (integrity.has(key) && integrity.get(key) !== locked.integrity) {
+      throw new Error(`conflicting locked package copies: ${key}`);
+    }
+    integrity.set(key, locked.integrity);
+    inventory[key] ??= { path: expectedPath, licenses: locked.license };
   }
-  const binary = path.resolve(checkerRoot, binaryEntry);
-  if (!binary.startsWith(`${checkerRoot}${path.sep}`)) {
-    throw new Error("license-checker-rseidelsohn binary escapes its package root");
+  for (const [location, locked] of Object.entries(packages)) {
+    if (location !== "" && !seen.has(location) && locked.optional !== true) {
+      throw new Error(`required package absent from the installation: ${location}`);
+    }
   }
-  await execFileAsync(process.execPath, [binary, "--json", "--start", root, "--out", outputFile], {
+  if (seen.size === 0) throw new Error("empty installed package inventory");
+  return inventory;
+}
+
+async function generateInventory(root) {
+  const lockfile = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
+  const { stdout } = await execFileAsync("npm", ["query", "*", "--offline", "--ignore-scripts"], {
     cwd: root,
     env: { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" },
     maxBuffer: 16 * 1024 * 1024,
   });
+  return checkedInventory(root, lockfile.packages, JSON.parse(stdout));
 }
 
 async function main() {
@@ -440,7 +470,7 @@ async function main() {
   const packageMetadata = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const options = optionsFromArgs(
     process.argv.slice(2),
-    new Set(["--commit", "--output", "--inventory", "--overrides"]),
+    new Set(["--commit", "--output", "--overrides"]),
   );
   const version = assertReleaseVersion(packageMetadata.version);
   const commit = assertCommit(options["--commit"] ?? "");
@@ -448,31 +478,22 @@ async function main() {
     root,
     options["--output"] ?? `release-output/qrwarden-${version}-licenses.txt`,
   );
-  const temporary = await mkdtemp(path.join(os.tmpdir(), "qrwarden-licenses-"));
-  try {
-    const inventoryFile = options["--inventory"]
-      ? path.resolve(root, options["--inventory"])
-      : path.join(temporary, "inventory.json");
-    if (!options["--inventory"]) await generateInventory(root, inventoryFile);
-    const inventory = JSON.parse(await readFile(inventoryFile, "utf8"));
-    const overrides = JSON.parse(
-      await readFile(path.resolve(root, options["--overrides"] ?? "release/license-overrides.json"), "utf8"),
-    );
-    const dataComponents = await loadAnalyzerDataComponents(root);
-    const output = await generateLicenseReport({
-      inventory,
-      overrides,
-      dataComponents,
-      version,
-      commit,
-      projectRoot: root,
-    });
-    await mkdir(path.dirname(outputFile), { recursive: true });
-    await writeFile(outputFile, output, { encoding: "utf8", mode: 0o644 });
-    process.stdout.write(`${path.relative(root, outputFile)}\n`);
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-  }
+  const inventory = await generateInventory(root);
+  const overrides = JSON.parse(
+    await readFile(path.resolve(root, options["--overrides"] ?? "release/license-overrides.json"), "utf8"),
+  );
+  const dataComponents = await loadAnalyzerDataComponents(root);
+  const output = await generateLicenseReport({
+    inventory,
+    overrides,
+    dataComponents,
+    version,
+    commit,
+    projectRoot: root,
+  });
+  await mkdir(path.dirname(outputFile), { recursive: true });
+  await writeFile(outputFile, output, { encoding: "utf8", mode: 0o644 });
+  process.stdout.write(`${path.relative(root, outputFile)}\n`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

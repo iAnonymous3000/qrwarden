@@ -86,56 +86,8 @@
       "noticeSha256": []
     },
     {
-      "purl": "pkg:npm/%40npmcli/agent@4.0.2",
-      "licenseExpression": "ISC",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40rollup/pluginutils@4.2.1",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/%40sigstore/verify@3.1.1",
-      "licenseExpression": "Apache-2.0",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/boolbase@1.0.0",
-      "licenseExpression": "ISC",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/filelist@1.0.6",
-      "licenseExpression": "Apache-2.0",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
       "purl": "pkg:npm/imurmurhash@0.1.4",
       "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/is-module@1.0.0",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/is-regexp@1.0.0",
-      "licenseExpression": "MIT",
-      "licenseTextSha256": [],
-      "noticeSha256": []
-    },
-    {
-      "purl": "pkg:npm/jake@10.9.4",
-      "licenseExpression": "Apache-2.0",
       "licenseTextSha256": [],
       "noticeSha256": []
     },
