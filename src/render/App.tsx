@@ -1288,7 +1288,7 @@ export function App(props: AppProps) {
             }}
             onOpen={(event) => {
               if (!ownsReview()) return;
-              // A direct launch can leave the same Open button in place.
+              // Retire this click before closing the dialog.
               pointer.retire();
               navigation.openReviewedLink(event, view.active, confirmation);
               setConfirmation(null);
