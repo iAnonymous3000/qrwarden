@@ -1072,7 +1072,10 @@ self.addEventListener("fetch", (event) => {
     event.request.method === "GET" &&
     event.request.mode === "navigate" &&
     url.origin === self.location.origin &&
-    url.pathname !== "/"
+    url.pathname !== "/" &&
+    // Workbox owns exact precached routes, including the offline notices.
+    // Never race its response with a second, network-only navigation.
+    precache.getCacheKeyForURL(url.href) === undefined
   ) {
     event.respondWith(
       fetch(event.request).catch(

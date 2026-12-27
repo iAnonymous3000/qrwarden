@@ -1006,6 +1006,66 @@ describe("service-worker release gate races", () => {
     }
   });
 
+  it.each(["matching", "mismatch", "reader failure", "no reply"] as const)(
+    "verifies a delayed first claim after the activation timeout (%s)",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const worker = new FakeWorker(null);
+      worker.state = "installing";
+      const harness = installHarness(null);
+      harness.registration.installing = worker;
+      const onLockChange = vi.fn();
+      const onState = vi.fn();
+      const dropReport = vi.fn();
+      const reload = vi.fn();
+      const decoderSmoke = vi.fn(async () => outcome !== "reader failure");
+      const client = createClient({
+        isIdle: () => false, onLockChange, onState, dropReport, reload, decoderSmoke,
+      });
+      await expect(client.gate()).resolves.toEqual({ controlsEnabled: true, offlineState: "preparing" });
+      onLockChange.mockClear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onState).toHaveBeenLastCalledWith("incomplete", false);
+      expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+      expect(vi.getTimerCount()).toBe(0);
+
+      harness.registration.installing = null;
+      harness.registration.active = worker;
+      harness.serviceWorkers.controller = worker;
+      worker.responseDelayMs = 100;
+      if (outcome !== "no reply") worker.response = outcome === "mismatch" ? waitingState() : readyState();
+      worker.transition("activated");
+      harness.workerHandlers.get("controllerchange")!({});
+      expect(onLockChange).toHaveBeenLastCalledWith(true, true, false);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(onLockChange).toHaveBeenLastCalledWith(true, true, false);
+      expect(reload).not.toHaveBeenCalled();
+      expect(dropReport).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(8_000);
+      if (outcome === "matching") {
+        expect(onState).toHaveBeenLastCalledWith("ready", false);
+        expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+        expect(onLockChange).not.toHaveBeenCalledWith(true, false, false);
+        expect(decoderSmoke).toHaveBeenCalledOnce();
+        expect(reload).not.toHaveBeenCalled();
+        expect(dropReport).not.toHaveBeenCalled();
+        // This exception expires with the first claim, even on the same release.
+        harness.workerHandlers.get("controllerchange")!({});
+        expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+        await vi.advanceTimersByTimeAsync(100);
+      } else {
+        expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+        expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+        expect(dropReport).toHaveBeenCalledOnce();
+        expect(reload).toHaveBeenCalledTimes(outcome === "mismatch" ? 1 : 0);
+        if (outcome === "mismatch") {
+          expect(harness.storage.get("qrwarden-update-check")).toBe(waitingState().releaseId);
+        }
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it("publishes first-install readiness after the non-blocking preparing result", async () => {
     const installing = new FakeWorker(null);
     installing.state = "installing";

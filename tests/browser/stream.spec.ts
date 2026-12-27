@@ -1,112 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { startPairStream, supplyFrames } from "./cameraPreview";
 import { gotoControlled, installCanvasStream, watchSelectionTransfers } from "./support";
 
 const pair = new URL("../corpus/multi-selection.png", import.meta.url);
 const unsupportedPair = new URL("./fixtures/unsupported-pair.png", import.meta.url);
-
-// In Linux WebKit even a plain <video> sometimes stalls after the first
-// canvas presentation. Keep the code out of the scene until the native
-// player has shown motion. Other engines exercise immediate acquisition.
-function needsPreview(page: Page): boolean {
-  return process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit";
-}
-
-async function supplyFrames(page: Page, file: URL): Promise<void> {
-  await installCanvasStream(page);
-  await page.addInitScript(({ png, preview }) => {
-    // A denied optional haptic must never strand an accepted frame.
-    Object.defineProperty(navigator, "vibrate", {
-      value: () => { throw new DOMException("Blocked", "NotAllowedError"); },
-    });
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        enumerateDevices: async () => [],
-        getUserMedia: async () => {
-          const canvas = document.createElement("canvas");
-          canvas.width = 960;
-          canvas.height = 720;
-          const context = canvas.getContext("2d", { alpha: false })!;
-          const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: "image/png" }));
-          const scale = Math.min(780 / bitmap.width, 560 / bitmap.height, 2);
-          const width = Math.round(bitmap.width * scale);
-          const height = Math.round(bitmap.height * scale);
-          const showCodes = () => {
-            context.imageSmoothingEnabled = false;
-            context.drawImage(bitmap, Math.floor((960 - width) / 2), Math.floor((720 - height) / 2), width, height);
-            bitmap.close();
-          };
-          if (!preview) {
-            const stream = window.qrwardenTestStream(canvas, 12);
-            showCodes();
-            return stream;
-          }
-
-          const video = document.querySelector("video")!;
-          const log = document.body.dataset;
-          return new Promise<MediaStream>((resolve) => {
-            let stalled = false;
-            let shown = false;
-            const onStall = () => { stalled = true; };
-            video.addEventListener("stalled", onStall, { once: true });
-            const stream = window.qrwardenTestStream(canvas, 12, {
-              draw(draws) {
-                // Hand over a running camera after ~0.8 seconds of motion.
-                // Only native player observations can authorize the image.
-                if (draws === 10) resolve(stream);
-                if (shown || video.srcObject !== stream || video.paused) return;
-                const { totalVideoFrames: total, droppedVideoFrames: dropped } = video.getVideoPlaybackQuality();
-                if (total - dropped >= 3) {
-                  showCodes();
-                  shown = true;
-                  log.preview = "ready";
-                } else if (stalled && video.currentTime >= 3 && total > 0 &&
-                    dropped === 0 && !stream.getVideoTracks()[0]!.muted) {
-                  log.preview = "stalled";
-                }
-              },
-              stop() {
-                video.removeEventListener("stalled", onStall);
-                if (!shown) bitmap.close();
-              },
-            });
-          });
-        },
-      },
-    });
-  }, { png: [...await readFile(file)], preview: needsPreview(page) });
-}
-
-async function startPairStream(page: Page, resume = false): Promise<void> {
-  const body = page.locator("body");
-  const checkPreview = needsPreview(page);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const before = await body.evaluate(({ dataset }) => {
-      delete dataset.preview;
-      return { misses: Number(dataset.misses ?? 0), selections: dataset.selections };
-    });
-    if (resume || attempt) await page.getByRole("button", { name: "Resume scanning" }).press("Enter");
-    else await page.locator(".source-camera").click();
-    if (!checkPreview) return;
-
-    await expect(body).toHaveAttribute("data-preview", /^(ready|stalled)$/u, { timeout: 15_000 });
-    if (await body.getAttribute("data-preview") === "ready") return;
-
-    // Only the independently witnessed blank-preview stall is recoverable.
-    // Never retry a code read, reader failure, or missing presentation check.
-    await expect(page.getByRole("heading", { name: "Camera stopped." })).toBeFocused({ timeout: 8_000 });
-    await expect(body).toHaveAttribute("data-camera", "stopped");
-    await expect(body).toHaveAttribute("data-preview", "stalled");
-    await expect(body).toHaveAttribute("data-misses", String(before.misses + 1));
-    expect(await body.getAttribute("data-selections")).toBe(before.selections ?? null);
-    expect(Number(await body.getAttribute("data-camera-draws"))).toBeGreaterThan(30);
-    await expect(page.locator(".view-selection, .view-result, main video")).toHaveCount(0);
-    if (attempt === 2) break;
-    process.stdout.write("Linux WebKit stalled before the code appeared. Using Resume scanning.\n");
-  }
-  throw new Error("Linux WebKit could not present the moving blank preview");
-}
 
 for (const [file, expected] of [
   ["steep-angle.png", "https://meter-23.example.org/p/2"],
@@ -233,7 +130,16 @@ test("repeated presentation counts cannot confirm a camera result", async ({ pag
 test("a stalled presentation discards the first read and resumes on a fresh stream", async ({ page }) => {
   await startWithHeldPresentation(page);
   const body = page.locator("body");
-  await expect(page.getByRole("heading", { name: "Camera stopped." })).toBeFocused({ timeout: 10_000 });
+  // Repeated layout notifications must neither confirm this frozen frame
+  // nor extend the original five-second wait for a new presentation.
+  const resize = await page.evaluate(() => window.setInterval(() => {
+    window.dispatchEvent(new Event("resize"));
+  }, 300));
+  try {
+    await expect(page.getByRole("heading", { name: "Camera stopped." })).toBeFocused({ timeout: 10_000 });
+  } finally {
+    await page.evaluate((timer) => window.clearInterval(timer), resize);
+  }
   await expect(body).toHaveAttribute("data-camera", "stopped");
   await expect(body).toHaveAttribute("data-selections", "1");
   await expect(page.locator(".view-selection, .view-result, main video")).toHaveCount(0);

@@ -3,8 +3,11 @@
 ## Minimum supported engines
 
 The Vite build target is `safari16.4` (see `build.target` in
-`vite.config.ts`). The decoder also requires `OffscreenCanvas` in a
-worker. A successful compilation does not establish device compatibility.
+`vite.config.ts`). The decoder requires a named module worker with
+`OffscreenCanvas`, `createImageBitmap` and WebAssembly. The worker route
+allows `script-src 'self' 'wasm-unsafe-eval'`. If the worker name or ready
+reply fails to identify this build, scanning stops before any image or
+frame can be sent. A successful compilation does not establish device compatibility.
 Check the browser and engine on each device. Apple permits
 [alternative browser engines](https://developer.apple.com/support/alternative-browser-engines/)
 in eligible iOS and iPadOS apps in the EU.
@@ -31,9 +34,20 @@ For a desktop Safari browser string, more than one reported touch point
 suggests an iPad. This hint affects Home Screen instructions and Brave
 camera help only. An installed window takes precedence over install steps.
 
-The decoder also requires WebAssembly (the worker route is served with
-`script-src 'self' 'wasm-unsafe-eval'`); every engine at or above the floor
-supports it.
+## Camera and photo compatibility
+
+The camera needs a secure context, permission and evidence of new video
+frames. QRWarden uses cancellable video frame callbacks or polls playback
+quality counters. If neither advances, scanning stops. Resizing the page
+cannot extend a frozen preview's wait.
+
+The file picker requests JPEG, PNG and WebP. What matters is the file the
+browser actually supplies. A picker may filter or convert a photo before
+the app receives it. QRWarden has no HEIC decoder. Try a screenshot or
+export a supported format. Keep within 25 MB, 8,192 pixels per side and
+16,777,216 pixels total. Even a small compressed file can exceed the pixel
+limit. Crop around one code with a clear border if the scan times out or
+misses a code. See the [physical picker checks](RELEASE_ACCEPTANCE.md#physical-photo-checks).
 
 ## JavaScript is required
 
@@ -75,6 +89,7 @@ including tab and installed modes where listed. Record exact build numbers when 
 
 Automated CI separately exercises the Chromium, Firefox, and WebKit revisions
 locked in `release/playwright-runtime.json` inside its digest-pinned
-`linux/amd64` Playwright image. The Android and iOS Playwright projects are
-desktop-engine emulations for responsive and interaction regressions; they do
-not replace the physical-platform release matrix above.
+`linux/amd64` Playwright image. The Android and iOS Playwright projects use
+desktop engines to check layout and interactions. Native pickers, camera
+hardware, memory pressure and installed behavior still need the physical
+checks above.

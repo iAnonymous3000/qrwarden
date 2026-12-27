@@ -1,9 +1,4 @@
-import {
-  escapeCodePoint,
-  forbiddenCharacters,
-  hasAsciiConfusableLabel,
-  writingSystemIssue,
-} from "./characters";
+import { forbiddenCharacters, hasAsciiConfusableLabel, writingSystemIssue } from "./characters";
 import { classifyIp, classifyLocalHostname } from "./ip";
 import { toAsciiDomain, toUnicodeDomain } from "./idna";
 import { ANALYZER_LIMITS, type FieldOptions, ReportFields } from "./limits";
@@ -16,22 +11,25 @@ interface LexicalAuthority {
   readonly prefix: string;
   readonly rawAuthority: string;
   readonly suffix: string;
-  readonly boundary: string;
 }
 
 function lexicalAuthority(original: string): LexicalAuthority | null {
-  const prefix = /^(?:https?):\/\//i.exec(original)?.[0];
+  // Browsers skip the entire initial slash and backslash run in a special
+  // URL. Stopping at two can mistake the actual host for a path. If the
+  // browser must remove controls to assemble the separator, we cannot use
+  // that boundary to locate them in the unmodified source.
+  const prefix = /^https?:[\\/]{2,}/i.exec(original)?.[0];
   if (prefix === undefined) return null;
   const rest = original.slice(prefix.length);
+  if (/^[\t\n\r]+[\\/]/u.test(rest)) return null;
   const boundaryIndex = rest.search(/[\\/?#]/);
   if (boundaryIndex < 0) {
-    return { prefix, rawAuthority: rest, suffix: "", boundary: "" };
+    return { prefix, rawAuthority: rest, suffix: "" };
   }
   return {
     prefix,
     rawAuthority: rest.slice(0, boundaryIndex),
     suffix: rest.slice(boundaryIndex),
-    boundary: rest[boundaryIndex] ?? "",
   };
 }
 
@@ -112,7 +110,7 @@ function materialBrowserRewrite(
   lexical: LexicalAuthority | null,
   pinnedSuppliedHostname: string | null,
 ): boolean {
-  if (lexical === null) return true;
+  if (lexical === null || !/^https?:\/\/$/i.test(lexical.prefix)) return true;
   if (/^[\u0000-\u0020]|[\u0000-\u0020]$/.test(original)) return true;
   if (/[\t\n\r\\]/.test(original)) return true;
   if ((lexical.rawAuthority.match(/@/g)?.length ?? 0) > 1) return true;
@@ -190,10 +188,39 @@ function safeNameAggregate(summary: NameSummary, emptyValue: string): string {
   return summary.count === 0 ? emptyValue : `Count: ${summary.count}`;
 }
 
+// Character codes belong to the revealable original. Signal explanations
+// also appear in copied summaries, including for private paths and logins.
+function recordControls(
+  signals: AnalysisSignal[],
+  original: string,
+  lexical: LexicalAuthority | null,
+): boolean {
+  const hidden = forbiddenCharacters(lexical?.suffix ?? original).length > 0;
+  if (hidden) {
+    signals.push(signal(
+      "hidden-character",
+      "review",
+      "Hidden or control character",
+      lexical === null
+        ? "The original contains hidden or control characters. Opening is disabled because QRWarden cannot tell whether they fall inside the destination authority."
+        : "The original contains hidden or control characters outside the destination authority.",
+    ));
+  }
+  if (lexical === null) return hidden;
+  if (forbiddenCharacters(lexical.rawAuthority).length === 0) return false;
+  signals.push(signal(
+    "forbidden-authority-character",
+    "review",
+    "Forbidden character in the address authority",
+    "Opening is disabled because a hidden or control character occurs in the login, site name or port.",
+  ));
+  return true;
+}
+
 function malformedUrlReport(
   original: string,
   lexical: LexicalAuthority | null,
-  parsed: URL | null,
+  rawUserinfo: boolean,
 ): AnalysisReport {
   const fields = new ReportFields();
   const signals: AnalysisSignal[] = [];
@@ -205,30 +232,14 @@ function malformedUrlReport(
     collapsed: true,
   });
 
-  const authorityControls =
-    lexical === null ? forbiddenCharacters(original) : forbiddenCharacters(lexical.rawAuthority);
-  if (authorityControls.length > 0) {
-    signals.push(
-      signal(
-        "forbidden-authority-character",
-        "review",
-        "Forbidden character in the address authority",
-        `Opening is disabled because the authority contains ${authorityControls
-          .map(escapeCodePoint)
-          .join(", ")}.`,
-      ),
-    );
-  }
-  if (lexical?.rawAuthority.includes("@") || parsed?.username || parsed?.password) {
-    const host = parsed?.hostname || "an unavailable host";
-    signals.push(
-      signal(
-        "userinfo",
-        "review",
-        "Text before @ is not the destination",
-        `Text before @ is not the destination. The actual host is ${host}.`,
-      ),
-    );
+  recordControls(signals, original, lexical);
+  if (rawUserinfo) {
+    signals.push(signal(
+      "userinfo",
+      "review",
+      "Text before @ is not the destination",
+      "The address appears to contain login text, but QRWarden could not identify a destination.",
+    ));
   }
   signals.push(
     signal(
@@ -254,17 +265,21 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
   } catch {
     // An explicit HTTP(S) scheme still gets a web report explaining the failure.
   }
-  const webShaped = /^(?:https?):/i.test(original) ||
-    parsed?.protocol === "http:" || parsed?.protocol === "https:";
-  if (!webShaped) return null;
+  // Match the URL parser's treatment of leading C0/space and ASCII tabs
+  // and newlines, even when the remaining address is malformed. Only the
+  // untouched input can tell us where any removed controls were written.
+  const normalized = original.replace(/^[\u0000-\u0020]+/u, "").replace(/[\t\n\r]/gu, "");
+  if (!/^https?:/i.test(normalized)) return null;
 
   const lexical = lexicalAuthority(original);
+  // Empty login text can disappear from the parsed address.
+  const rawUserinfo = lexical?.rawAuthority.includes("@") ?? /^https?:[\\/]*[^\\/?#]*@/i.test(normalized);
   if (
     parsed === null ||
     (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
     parsed.hostname === ""
   ) {
-    return malformedUrlReport(original, lexical, parsed);
+    return malformedUrlReport(original, lexical, rawUserinfo);
   }
 
   const fields = new ReportFields();
@@ -531,13 +546,13 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     signals.push(
       signal(
         "mixed-scripts",
-        "review",
+        scriptIssue === "across" ? "context" : "review",
         "Writing systems in the host",
         scriptIssue === "character"
           ? "The host contains a character outside the Unicode profile used for this check."
           : scriptIssue === "within"
             ? "Writing systems mix within one part of the host. Compare the spelling carefully."
-            : "Writing systems differ across the dots. Each part passes the writing-system check on its own.",
+            : "Different parts of the name use different writing systems. Each part passes this check on its own.",
       ),
     );
   }
@@ -552,31 +567,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     );
   }
 
-  // Without a "//" the authority has no lexical boundary, so the payload
-  // cannot be split into authority and remainder. Scanning the whole original
-  // for "authority" characters blamed a soft hyphen in the path on the
-  // destination authority — false, and it suppressed the truthful signal.
-  // Report what can be shown: which characters are present, and that their
-  // position is what could not be established.
-  const locatedControls =
-    lexical === null ? forbiddenCharacters(original) : forbiddenCharacters(lexical.suffix);
-  if (locatedControls.length > 0) {
-    const found = locatedControls.map(escapeCodePoint).join(", ");
-    signals.push(
-      signal(
-        "hidden-character",
-        "review",
-        "Hidden or control character",
-        lexical === null
-          ? `The original contains ${found}. Opening is disabled because the address has no "//" separator, so QRWarden cannot tell whether they fall inside the destination authority.`
-          : `Outside the authority, the original contains ${found}.`,
-      ),
-    );
-  }
-
-  const authorityControls =
-    lexical === null ? [] : forbiddenCharacters(lexical.rawAuthority);
-  const rawUserinfo = lexical?.rawAuthority.includes("@") ?? false;
+  const blockedByControls = recordControls(signals, original, lexical);
   const parsedUserinfo = parsed.username !== "" || parsed.password !== "";
   if (rawUserinfo || parsedUserinfo) {
     signals.push(
@@ -585,18 +576,6 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
         "review",
         "Text before @ is not the destination",
         `Text before @ is not the destination. The actual host is ${asciiHostname}.`,
-      ),
-    );
-  }
-  if (authorityControls.length > 0) {
-    signals.push(
-      signal(
-        "forbidden-authority-character",
-        "review",
-        "Forbidden character in the address authority",
-        `Opening is disabled because the authority contains ${authorityControls
-          .map(escapeCodePoint)
-          .join(", ")}.`,
       ),
     );
   }
@@ -625,14 +604,13 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
   const inspectOnly =
     rawUserinfo ||
     parsedUserinfo ||
-    authorityControls.length > 0 ||
+    blockedByControls ||
     // A report that could not carry every row it derived must not offer an
     // action: the rows most likely to be missing are the ones added last.
     !complete ||
     // The look-alike checks did not run, so the opening posture stays exactly
     // as closed as it was when this path returned a malformed report.
-    !hostFormVerified ||
-    (lexical === null && forbiddenCharacters(original).length > 0);
+    !hostFormVerified;
   // Flag an incomplete preview even though every eligible destination
   // will be shown in full before opening.
   if (!inspectOnly && fields.value.some((item) => item.id === "original" && item.truncated)) {

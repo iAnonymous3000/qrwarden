@@ -68,6 +68,8 @@ per module and a four-module margin.
 * `reference.png` contains `Invoice-7614:JK321`.
 * `known-app.png` contains `tg://resolve?domain=JordanSecret`.
 * `mail-fragment.png` contains `mailto:alice%23demo@example.org?subject=PRIVATE%23NOTE&X-Custom=secret#x&bcc=bogus@example.org`.
+* `mail-private.png` contains `mailto:demo@example.org?subject=PRIVATE-SUBJECT&bcc=hidden@example.org`.
+* `geo-private.png` contains the synthetic coordinates `geo:12.345678,98.765432`.
 * `wifi-extra.png` contains `WIFI:S:PRIVATE;T:WPA;X-Custom:secret;;`.
 * `parameter-url.png` contains `https://outer.pages.dev/?https://inner.example.org/path?value=secret`.
 
@@ -88,5 +90,19 @@ module at (840, 384) and (3250, 384).
   is black on white in the larger layout. `mixed-alpha.png` is white and
   black on transparent in the smaller layout. `mixed-size-alpha.png` is
   black and white on transparent in the larger layout.
+
+## Repeated private fields
+
+`repeated-contact.png` is a synthetic vCard encoded by Segno 1.6.6 in QR
+byte mode (UTF-8, no ECI, error correction M without boosting, scale 8,
+border 4). Join the following lines with CRLF, with no final line break.
+
+```text
+BEGIN:VCARD
+VERSION:4.0
+FN;LANGUAGE=en:Alice
+FN;LANGUAGE=fr:Alicia
+END:VCARD
+```
 
 The link target tests stop at the navigation boundary. Never follow the links.

@@ -31,6 +31,7 @@ import { CameraController, type CameraProblem } from "../camera/controller";
 import { CameraDecoderAdapter, acceptedCameraOutcome } from "../camera/decoderAdapter";
 import { COPY } from "../copy";
 import type {
+  DecodeResult,
   DecoderOutcome,
   DetectionResult,
 } from "../decoder";
@@ -53,6 +54,11 @@ import {
   presentUpdateInstall,
   type UpdateActivationFeedback,
 } from "./updateInstallPresentation";
+
+// Keep only the source category for guidance, never the original image.
+function reviewReport(result: DecodeResult): ReviewReport {
+  return Object.freeze({ ...analyzeDecodeResult(result), source: result.source });
+}
 
 export interface RuntimeBridge {
   isIdle: () => boolean;
@@ -398,7 +404,7 @@ export function App(props: AppProps) {
         transitionView({ kind: "error", problem: "unsupported" });
         return;
       case "single":
-        showReport(analyzeDecodeResult(outcome.result));
+        showReport(reviewReport(outcome.result));
         return;
       case "multiple":
         // Preserve unreadable positions when there is at least one real choice.
@@ -414,7 +420,7 @@ export function App(props: AppProps) {
               position: detection.kind === "supported" ? detection.result.position : detection.position,
               report:
                 detection.kind === "supported"
-                  ? analyzeDecodeResult(detection.result)
+                  ? reviewReport(detection.result)
                   : null,
             })),
           ),
@@ -1051,7 +1057,11 @@ export function App(props: AppProps) {
                 </label>
               </div>
               <p class="microcopy intake-hint">{COPY.pasteHint}</p>
-              <p id="image-types" class="microcopy image-types">{COPY.imageTypes}</p>
+              <p id="image-types" class="microcopy image-types">
+                <span>{COPY.imageTypes}</span>
+                <span>{COPY.imageDimensions}</span>
+                <span>{COPY.imageSizeHelp}</span>
+              </p>
             </div>
             <div class="privacy-promise">
               <span class="lock-glyph" aria-hidden="true" />

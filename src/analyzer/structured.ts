@@ -9,6 +9,9 @@ interface ParsedField {
 
 type EscapeMode = "backslash-newline" | "wifi";
 
+// Keep personal highlights behind the same explicit reveal as their source.
+const PRIVATE_FIELD = { sensitive: true, masked: true } as const;
+
 function utf8Length(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
@@ -65,13 +68,13 @@ function splitEscaped(
   return fields.length > ANALYZER_LIMITS.logicalFields ? null : fields;
 }
 
-/** First colon outside double quotes, so quoted parameter values stay intact. */
-function unquotedColonIndex(value: string): number {
+/** Quoted parameters can contain literal colons and semicolons. */
+function unquotedIndex(value: string, separator: ":" | ";"): number {
   let quoted = false;
   let index = 0;
   for (const character of value) {
     if (character === '"') quoted = !quoted;
-    else if (character === ":" && !quoted) return index;
+    else if (character === separator && !quoted) return index;
     index += character.length;
   }
   return -1;
@@ -86,7 +89,7 @@ function parseDelimitedFields(
   const result: ParsedField[] = [];
   for (const piece of pieces) {
     if (piece === "") continue;
-    const colon = unquotedColonIndex(piece);
+    const colon = unquotedIndex(piece, ":");
     if (colon <= 0) return null;
     result.push({ key: piece.slice(0, colon).toUpperCase(), value: piece.slice(colon + 1) });
   }
@@ -228,9 +231,7 @@ function parseWifi(text: string): AnalysisReport | null {
   const add = (...args: Parameters<ReportFields["add"]>): void => {
     if (!fields.add(...args)) complete = false;
   };
-  // The SSID is identifying personal context, so the copied report keeps only
-  // its label while the on-screen row still shows the value.
-  add("ssid", "Network name (SSID)", ssid);
+  add("ssid", "Network name (SSID)", ssid, PRIVATE_FIELD);
   // T and H are interoperable but not uniformly validated across scanner
   // ecosystems. Keep them visible for local inspection, while the whole-report
   // export fails closed instead of treating attacker-provided text as safe.
@@ -254,19 +255,13 @@ function parseWifi(text: string): AnalysisReport | null {
     );
   }
   if (anonymousIdentity !== undefined && anonymousIdentity !== "") {
-    add("anonymous-identity", "Anonymous identity", anonymousIdentity, {
-      sensitive: true,
-      masked: true,
-    });
+    add("anonymous-identity", "Anonymous identity", anonymousIdentity, PRIVATE_FIELD);
   }
   if (identity !== undefined && identity !== "") {
-    add("identity", "Identity", identity, {
-      sensitive: true,
-      masked: true,
-    });
+    add("identity", "Identity", identity, PRIVATE_FIELD);
   }
   if (password !== undefined) {
-    add("password", "Password", password, { sensitive: true, masked: true });
+    add("password", "Password", password, PRIVATE_FIELD);
   }
   // Each row represents one input field, except the synthetic security
   // default when T is absent. Include skipped empty fields in the count.
@@ -501,8 +496,23 @@ function selectiveStructuredReport(
     omittedCount: Math.max(0, totalProperties - retained.length),
     reportPolicy: "safe",
   });
+  // Distinguish repeated *masked* fields before revealing any of their values.
+  // Count only labels the reviewer can actually reach within the field budget.
+  const groups = new Map<string, { total: number; position: number }>();
+  for (const { label } of retained) {
+    const group = groups.get(label);
+    if (group) group.total += 1;
+    else groups.set(label, { total: 1, position: 0 });
+  }
   for (const candidate of retained) {
-    fields.add(candidate.id, candidate.label, candidate.value, {
+    const group = groups.get(candidate.label);
+    let label = candidate.label;
+    if (group && group.total > 1) {
+      group.position += 1;
+      label = `${label} (${group.position} of ${group.total})`;
+    }
+    fields.add(candidate.id, label, candidate.value, {
+      ...PRIVATE_FIELD,
       collapsed: candidate.collapsed ?? false,
     });
   }
@@ -511,16 +521,42 @@ function selectiveStructuredReport(
 
 const CARD_LINK_PROPERTIES = new Set(["URL", "SOURCE", "PHOTO", "LOGO", "SOUND"]);
 
-function cardTextValue(property: string, encoded: string): string | null {
-  const quotedPrintable = /(?:^|;)ENCODING=(?:QUOTED-PRINTABLE|"QUOTED-PRINTABLE")(?:;|$)/i.test(property);
+function cardPropertyParts(property: string): string[] {
+  const parts: string[] = [];
+  let remaining = property;
+  let end: number;
+  while ((end = unquotedIndex(remaining, ";")) >= 0) {
+    parts.push(remaining.slice(0, end));
+    remaining = remaining.slice(end + 1);
+  }
+  parts.push(remaining);
+  return parts;
+}
+
+// Only interpret whole, unambiguous parameters. In particular, an extension
+// such as X-NOTE="a;ENCODING=QUOTED-PRINTABLE;b" is just one parameter.
+function cardParameter(parameters: readonly string[], name: string): string | null | undefined {
+  let result: string | undefined;
+  for (const parameter of parameters) {
+    const equals = parameter.indexOf("=");
+    if (equals < 0 || parameter.slice(0, equals).toUpperCase() !== name) continue;
+    const value = parameter.slice(equals + 1);
+    if (result !== undefined || !/^(?:"[^"]+"|[^"]+)$/u.test(value)) return null;
+    result = value.replace(/^"|"$/gu, "").toUpperCase();
+  }
+  return result;
+}
+
+function cardTextValue(parameters: readonly string[], encoding: string | undefined, encoded: string): string | null {
+  const quotedPrintable = encoding === "QUOTED-PRINTABLE";
   let asciiOnly = false;
   if (quotedPrintable) {
     // A declared legacy charset changes how the quoted-printable bytes
     // read; this decoder speaks only UTF-8, so decline rather than show
     // text a conforming importer would read differently.
-    const charset = /(?:^|;)CHARSET="?([^;"]*)"?(?:;|$)/i.exec(property)?.[1];
-    if (charset !== undefined && !/^(?:utf-8|us-ascii)$/i.test(charset)) return null;
-    asciiOnly = charset?.toLowerCase() === "us-ascii";
+    const charset = cardParameter(parameters, "CHARSET");
+    if (charset !== undefined && charset !== "UTF-8" && charset !== "US-ASCII") return null;
+    asciiOnly = charset === "US-ASCII";
   }
   const raw = quotedPrintable
     ? decodeQuotedPrintable(encoded, asciiOnly)
@@ -549,30 +585,24 @@ function parseCardLines(text: string): StructuredContent | null {
   let expandedTotal = 0;
   for (const [index, line] of lines.slice(1, -1).entries()) {
     if (/^(?:BEGIN|END):/iu.test(line)) return null;
-    const colon = unquotedColonIndex(line);
+    const colon = unquotedIndex(line, ":");
     if (colon <= 0) return null;
     totalProperties += 1;
     // An RFC 6350 group prefix such as "item1." never changes the property.
     const property = line.slice(0, colon).replace(/^[A-Za-z0-9-]+\./, "");
-    const key = property.split(";", 1)[0]?.toUpperCase() ?? "";
+    const [name, ...parameters] = cardPropertyParts(property);
+    const key = name?.toUpperCase() ?? "";
+    const encoding = cardParameter(parameters, "ENCODING");
     if (key === "VERSION") {
       if (version !== undefined) return null;
-      let valueParameterCount = 0;
-      for (const parameter of property.split(";").slice(1)) {
-        const equals = parameter.indexOf("=");
-        if (equals <= 0 || equals === parameter.length - 1) return null;
-        if (parameter.slice(0, equals).toUpperCase() !== "VALUE") continue;
-        valueParameterCount += 1;
-        const parameterValue = parameter.slice(equals + 1).replace(/^"|"$/g, "");
-        if (valueParameterCount > 1 || parameterValue.toLowerCase() !== "text") {
-          return null;
-        }
-      }
+      if (parameters.some((parameter) => !/^[^=]+=.+$/su.test(parameter))) return null;
+      const valueType = cardParameter(parameters, "VALUE");
+      if (valueType !== undefined && valueType !== "TEXT") return null;
       const decodedVersion = decodeBackslashValue(line.slice(colon + 1));
       if (
         decodedVersion === null ||
         !/^(?:2\.1|3\.0|4\.0)$/u.test(decodedVersion) ||
-        /(?:^|;)ENCODING=/iu.test(property)
+        encoding !== undefined
       ) {
         return null;
       }
@@ -586,8 +616,8 @@ function parseCardLines(text: string): StructuredContent | null {
     // Decode them by the same rules as notes. A skipped property never makes
     // an otherwise valid card fail, nor is its raw spelling used as a URL.
     if (label === undefined && !CARD_LINK_PROPERTIES.has(key)) continue;
-    if (/(?:^|;)ENCODING=(?:B|BASE64|"B"|"BASE64")(?:;|$)/i.test(property)) continue;
-    const value = cardTextValue(property, line.slice(colon + 1));
+    if (encoding === "B" || encoding === "BASE64") continue;
+    const value = encoding === null ? null : cardTextValue(parameters, encoding, line.slice(colon + 1));
     if (label === undefined) {
       if (value !== null) addressSources.push(value);
       continue;
@@ -728,7 +758,7 @@ function parseCalendar(text: string): StructuredContent | null {
     // A content line outside every component belongs to no iCalendar object
     // (RFC 5545 section 3.4), so fail closed rather than display it.
     if (openComponents.length === 0) return null;
-    const colon = unquotedColonIndex(line);
+    const colon = unquotedIndex(line, ":");
     if (colon <= 0) return null;
     totalProperties += 1;
     const inReviewedEvent =
@@ -970,21 +1000,19 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     // an empty recipient row as if the message had no recipient.
     const recipients = [address, to ?? ""].filter((value) => value !== "").join(", ");
     if (recipients !== "") {
-      fields.add("recipient", "Email recipient", recipients);
+      fields.add("recipient", "Email recipient", recipients, PRIVATE_FIELD);
     }
     if (cc !== undefined) {
-      fields.add("cc", "Email CC", cc);
+      fields.add("cc", "Email CC", cc, PRIVATE_FIELD);
     }
     if (bcc !== undefined) {
-      fields.add("bcc", "Email BCC", bcc);
+      fields.add("bcc", "Email BCC", bcc, PRIVATE_FIELD);
     }
     if (subject !== undefined) {
-      fields.add("subject", "Email subject", subject);
+      fields.add("subject", "Email subject", subject, PRIVATE_FIELD);
     }
     if (body !== undefined) {
-      fields.add("body", "Email body", body, {
-        collapsed: true,
-      });
+      fields.add("body", "Email body", body, { ...PRIVATE_FIELD, collapsed: true });
     }
     if (fragment >= 0) {
       fields.add("fragment", "Fragment", "Excluded from email fields", { reportPolicy: "safe" });
@@ -1004,18 +1032,18 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     // SMSTO/MMSTO are legacy colon-form conventions rather than RFC 5724
     // query URIs. Preserve every character after the recipient delimiter as
     // the message body, including literal question marks.
-    const question = colonForm ? -1 : rest.indexOf("?");
-    const target = question < 0 ? rest : rest.slice(0, question);
-    const messageQuery = question < 0 ? "" : rest.slice(question + 1);
+    const fragment = colonForm ? -1 : rest.indexOf("#");
+    const message = fragment < 0 ? rest : rest.slice(0, fragment);
+    const question = colonForm ? -1 : message.indexOf("?");
+    const target = question < 0 ? message : message.slice(0, question);
+    const messageQuery = question < 0 ? "" : message.slice(question + 1);
     const colon = colonForm ? target.indexOf(":") : -1;
     if (!colonForm && target.includes(":")) return null;
     const rawRecipient = colon === -1 ? target : target.slice(0, colon);
     if (hasEncodedPartitionDelimiter(rawRecipient)) return null;
     // RFC 5724 destinations may carry ;phone-context and comma-separated
     // extra recipients; show the complete telephone-subscriber list.
-    const recipient = boundedPercentDecode(
-      rawRecipient,
-    );
+    const recipient = colonForm ? rawRecipient : boundedPercentDecode(rawRecipient);
     if (
       recipient === null ||
       !structuredValueFits(recipient) ||
@@ -1023,22 +1051,20 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     ) {
       return null;
     }
-    // The SMSTO:number:message convention prefills the text after a second
-    // colon; the handler app will send it, so the summary must show it.
-    const colonBody =
-      colon === -1 ? undefined : boundedPercentDecode(target.slice(colon + 1));
-    if (colonBody === null) return null;
+    // In the legacy form even a well-formed %XX escape is literal text.
+    const colonBody = colon === -1 ? undefined : target.slice(colon + 1);
     if (colonBody !== undefined && !structuredValueFits(colonBody)) return null;
     const params = queryFields(messageQuery, ["body"]);
     if (params === null) return null;
     const body = colonBody ?? params.values.get("body");
     if (recipient !== "") {
-      fields.add("recipient", "Message recipient", recipient);
+      fields.add("recipient", "Message recipient", recipient, PRIVATE_FIELD);
     }
     if (body !== undefined) {
-      fields.add("body", "Message body", body, {
-        collapsed: true,
-      });
+      fields.add("body", "Message body", body, { ...PRIVATE_FIELD, collapsed: true });
+    }
+    if (fragment >= 0) {
+      fields.add("fragment", "Fragment", "Excluded from message fields", { reportPolicy: "safe" });
     }
     fields.add("summary", "Action", "Message details (inspect only)", {
       kind: "count",
@@ -1058,7 +1084,7 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     ) {
       return null;
     }
-    fields.add("number", "Telephone number", number);
+    fields.add("number", "Telephone number", number, PRIVATE_FIELD);
     return inertReport("telephone", fields);
   }
   if (scheme === "geo") {
@@ -1071,7 +1097,7 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     ) {
       return null;
     }
-    fields.add("coordinates", "Coordinates", coordinates);
+    fields.add("coordinates", "Coordinates", coordinates, PRIVATE_FIELD);
     return inertReport("geo", fields);
   }
 
@@ -1143,8 +1169,14 @@ export function analyzeStructuredText(text: string): StructuredContent | null {
     return /^(?:sms|smsto|mms|mmsto|mailto|tel|geo):/i.test(text) ? privateContent() : null;
   }
   if (report.kind === "sms" || report.kind === "email") {
-    const body = report.displayFields.find((field) => field.id === "body" && !field.sensitive);
-    return { report, addressSources: body === undefined ? [] : [body.actionValue] };
+    const body = report.displayFields.find((field) => field.id === "body")?.actionValue;
+    if (body === undefined) return privateContent(report);
+    // A legacy body can itself wrap an encoded address. This hint never
+    // changes the displayed text or the authority of a literal address.
+    const hint = /^(?:smsto|mmsto):/iu.test(text) && !/\bhttps?:\/\//iu.test(body)
+      ? boundedPercentDecode(body) ?? body
+      : body;
+    return { report, addressSources: [hint] };
   }
   if (report.kind === "custom-uri" && /^MEBKM:/iu.test(text)) {
     const fields = parseDelimitedFields(text.slice(6));

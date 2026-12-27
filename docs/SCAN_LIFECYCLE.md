@@ -40,14 +40,26 @@ the map nor any neighboring report is kept on the active report.
 
 ## Follow the data
 
-1. `src/image/policy.ts` limits intake to one supported file of at most
-   25,000,000 bytes. A file drop cannot navigate away. Paste and drop
+1. `src/image/policy.ts` limits intake to one JPEG, PNG or WebP of at
+   most 25,000,000 bytes. The worker checks the encoded format, any
+   supplied MIME type, 8,192 pixels per side and 16,777,216 total pixels
+   before rasterization. A unique, correctly typed JPEG orientation tag
+   of zero counts as upright. PNG and WebP require 1–8 for a declared
+   orientation. PNG allows one `eXIf` chunk before image data. When WebP
+   declares EXIF in `VP8X`, QRWarden requires exactly one EXIF chunk,
+   even if it falls outside the initial header read.
+   A file drop cannot navigate away. Paste and drop
    need the same available image choice as the picker. [Shares from older
    installations](#shares-from-older-installations) have a separate queue.
 2. `src/decoder/workerClient.ts` allows 45 seconds for reader startup
-   and 5 seconds per decode or smoke test. `decoder-worker/` checks dimensions
-   and format before allocating pixels. Files get at most two reads under
-   one deadline.
+   and 5 seconds per decode or smoke test. The document names the worker
+   with the release ID and a digest of decoder inputs. The worker checks
+   that name before loading the reader or accepting jobs. The client
+   checks the identity in the ready reply before sending a file or frame.
+   Missing or mismatched identities stop the reader even during first
+   install. This compatibility check is separate from file verification.
+
+   Files get at most two reads under one deadline.
    When more detail or a white background could help, the second pass
    redraws the file even if the first pass found a code. Opaque images
    start at a maximum edge of 2,048 pixels. When transparency is possible,
@@ -65,6 +77,19 @@ the map nor any neighboring report is kept on the active report.
    detection ends this search, even for an unsupported symbol. The adapter
    validates the worker response before handing detections to the app.
    The [camera matcher](#camera-observations) requires repeat observations.
+
+   Without ECI, QR byte and Kanji segments can yield identical raw bytes.
+   A confirmed Kanji reading requires strict Shift JIS decoding of every
+   pair and any surrounding ASCII, plus exact agreement with the reader.
+   Only byte-derived text reaches a report. Without an ECI marker,
+   confirmed or possible Shift JIS readings remain inspect-only. When a
+   possible Kanji pair is present and neither whole reading agrees, the
+   report offers raw bytes. With ECI 20, unambiguous addresses can reach
+   confirmation. QRWarden refuses disputed punctuation and control bytes,
+   Windows extensions and private-use mappings. The [web decoder](https://encoding.spec.whatwg.org/#shift_jis-decoder)
+   can otherwise produce a different path from another Shift JIS reader.
+   An image report retains its source category
+   so it can warn that other codes may have been missed.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
@@ -100,11 +125,13 @@ at 1920 × 1080. It targets six samples per second with one decode in flight.
 `presentation.ts` requires an advancing `presentedFrames` count. Without
 cancellable video frame callbacks it polls total video frames minus dropped
 frames. Without either source of evidence the camera stops. Paused and
-muted previews cannot qualify. Mute, resize, orientation
-or device changes and adjustments discard the previous match. Only a new
-stream starts a fresh frame count.
+muted previews cannot qualify. Mute, resize, orientation or device changes
+and adjustments discard the previous match. A resize while waiting for
+the next presentation keeps that wait's original deadline. Repeated resize
+events cannot keep a frozen preview alive. Only a new stream starts a
+fresh frame count.
 
-Inputs are capped at 8,192 pixels per axis and 25 million pixels total,
+Camera inputs are capped at 8,192 pixels per axis and 25 million pixels total,
 captures at 2,048 pixels per axis. `matcher.ts` requires two consecutive
 samples of equal dimensions with a unique pairing of all 1–8 detections.
 Fingerprints and interpretations must agree, including text and encoding
@@ -147,7 +174,7 @@ The development server skips the service worker gate.
 | Check in `src/sw/client.ts` | Outcome |
 | --- | --- |
 | Registration and release | Lookup and registration get 10 seconds each. Parallel state queries get 2 seconds per worker. Missing active or controller replies get up to three attempts with 500 ms between attempts. A waiting worker's reply is optional. An unverified controller blocks scanning. An uncontrolled page can continue with incomplete offline setup. |
-| First install | Scanning can start during the 30-second activation wait. First claim locks actions but preserves work during verification. If a matching worker activates without claiming the page, the fallback reload waits for idle, checking every 500 ms. |
+| First install | Scanning can start during the 30-second activation wait. A timeout leaves offline setup incomplete. Even a late first claim locks actions and preserves the local scan while the release is checked. A mismatch or subsequent controller change can discard it. If activation is observed without a claim, the fallback reload waits for idle, checking every 500 ms. |
 | Offline readiness | A matching existing release can scan during a pending cache check, retried after 2 seconds, or with incomplete files. **Ready offline** requires verified files and a decoder smoke test even with a waiting update. Reader failure drops the report and locks scanning. A waiting update can still offer recovery. |
 
 ## Updating across tabs

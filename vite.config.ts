@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { globSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
@@ -29,10 +30,20 @@ if (!/^[0-9a-f]{40}$/.test(commit)) {
     "QRWARDEN_COMMIT must be exactly 40 lowercase hexadecimal characters",
   );
 }
-const version = process.env.npm_package_version ?? "0.1.0";
-const releaseId = `v${version}+${commit}`;
 const root = (relative: string): string =>
   fileURLToPath(new URL(relative, import.meta.url));
+const { version } = JSON.parse(readFileSync(root("./package.json"), "utf8")) as { version: string };
+const releaseId = `v${version}+${commit}`;
+
+// Self-hosted builds can share the all-zero development revision. Include
+// the decoder inputs too, so a changed reader cannot claim the old identity.
+const decoderInputs = globSync(["decoder-worker/**/*.ts", "src/decoder/**/*.ts", "src/image/policy.ts"],
+  { cwd: root(".") }).map((file) => file.replaceAll("\\", "/")).sort();
+const decoderHash = createHash("sha256");
+for (const file of ["package-lock.json", "vite.config.ts", ...decoderInputs]) {
+  decoderHash.update(file).update("\0").update(createHash("sha256").update(readFileSync(root(file))).digest());
+}
+const decoderIdentity = `qrwarden-decoder:${releaseId}:${decoderHash.digest("hex")}`;
 const releaseConstants = JSON.parse(
   readFileSync(root("./release/constants.json"), "utf8"),
 ) as {
@@ -57,6 +68,7 @@ export default defineConfig({
   publicDir: "public",
   define: {
     __QRWARDEN_RELEASE_ID__: JSON.stringify(releaseId),
+    __QRWARDEN_DECODER_ID__: JSON.stringify(decoderIdentity),
     __QRWARDEN_PREVIOUS_CACHE__: JSON.stringify(
       process.env.QRWARDEN_PREVIOUS_CACHE ?? null,
     ),
@@ -78,8 +90,8 @@ export default defineConfig({
     modulePreload: false,
     reportCompressedSize: false,
     sourcemap: false,
-    // iOS browsers all use WebKit. This matches the first WebKit release with
-    // the worker OffscreenCanvas support required by the decoder.
+    // The WebKit baseline includes worker OffscreenCanvas. Browser eligibility
+    // also depends on the engine's actual capabilities.
     target: "safari16.4",
     rollupOptions: {
       input: {

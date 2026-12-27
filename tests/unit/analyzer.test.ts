@@ -582,6 +582,53 @@ describe("ordered payload classification", () => {
     expect(relative.actionPolicy).toBe("inspect-only");
   });
 
+  it.each([
+    "https:///ord\tinary-site.org/",
+    "https:////ord\ninary-site.org:8443/path",
+    "https://\\ord\rinary-site.org/",
+    "https:\\\\ord\tinary-site.org/",
+    "https:///ordinary-site.org:8\t443/",
+  ])("keeps the browser host while refusing removed controls in %j", (source) => {
+    const report = analyzeText(source);
+    expect(field(report, "ascii-hostname").value).toBe("ordinary-site.org");
+    expect(report.canonicalHref).toBe(new URL(source).href);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.signals.map(({ code }) => code)).toContain("forbidden-authority-character");
+    expect(report.signals.map(({ code }) => code)).not.toContain("hidden-character");
+  });
+
+  it.each([
+    ["https://\t/ordinary-site.org/", true],
+    ["h\tttps://ordinary-site.org/", true],
+    ["https:/ordinary-site.org/\u00ad", true],
+    ["https:bad host/\u00ad", false],
+    [" \tht\ntps://[invalid", false],
+    ["https:///bad host/path\u200b", false],
+  ] as const)("avoids an unsupported authority claim for %j", (source, parsed) => {
+    const report = analyzeText(source);
+    expect(report.kind).toBe("web-url");
+    expect(report.canonicalHref !== undefined).toBe(parsed);
+    expect(report.actionPolicy).toBe("inspect-only");
+    const codes = report.signals.map(({ code }) => code);
+    expect(codes).toContain("hidden-character");
+    expect(codes).not.toContain("forbidden-authority-character");
+    expect(codes.includes("malformed-web-url")).toBe(!parsed);
+  });
+
+  it("keeps rewrites distinct from login text and controls after the host", () => {
+    const rewritten = analyzeText("https:///ordinary-site.org:443/path\t@other");
+    expect(rewritten.actionPolicy).toBe("confirm-web");
+    expect(rewritten.signals.map(({ code }) => code)).toEqual(["hidden-character", "material-browser-rewrite"]);
+    expect(field(rewritten, "port").value).toBe("443 (explicit)");
+    expect(analyzeText("https:///ordinary-site.org/").signals.map(({ code }) => code))
+      .toEqual(["material-browser-rewrite"]);
+    for (const source of ["https:///@ordinary-site.org", "https:@ordinary-site.org", " https://@ordinary-site.org"]) {
+      const report = analyzeText(source);
+      expect(report.actionPolicy).toBe("inspect-only");
+      expect(report.signals.map(({ code }) => code)).toContain("userinfo");
+    }
+  });
+
   it("calls a written port explicit even without a // separator", () => {
     // Both forms carry a written 8443. Reporting the scheme-relative one as
     // "(effective)" contradicted the non-default-port signal beside it.
@@ -733,6 +780,32 @@ describe("ordered payload classification", () => {
     );
     expect(report.kind).toBe("contact");
     expect(field(report, "tel-0").value).toBe("+15551234567");
+  });
+
+  it.each([
+    ['FN;X-NOTE="a;ENCODING=QUOTED-PRINTABLE;b":A=42', "A=42"],
+    ['FN;X-NOTE="a;ENCODING=BASE64;b":A=42', "A=42"],
+    ['FN;X-NOTE="a;CHARSET=OTHER;b";ENCODING="quoted-printable":A=42', "AB"],
+    ['FN;ENCODING=QUOTED-PRINTABLE;X-NOTE="a;test:b;c";CHARSET="UTF-8":A=42', "AB"],
+  ])("reads vCard metadata only at actual parameter boundaries in %s", (line, expected) => {
+    const source = [
+      "BEGIN:VCARD", 'VERSION;X-ID=abc=;X-NOTE="a;VALUE=uri;b";VALUE="text":4.0', line, "END:VCARD",
+    ].join("\r\n");
+    const report = analyzeText(source);
+    expect(report.kind).toBe("contact");
+    expect(field(report, "fn-0")).toMatchObject({ actionValue: expected, sensitive: true, masked: true });
+    expect(field(report, "original").actionValue).toBe(source);
+  });
+
+  it.each([
+    'FN;X-NOTE="a;ENCODING=QUOTED-PRINTABLE;b:A=42',
+    "FN;ENCODING=QUOTED-PRINTABLE;ENCODING=8BIT:A=42",
+    "FN;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8;CHARSET=US-ASCII:A=42",
+  ])("declines ambiguous vCard encoding in %s", (line) => {
+    const source = ["BEGIN:VCARD", "VERSION:4.0", line, "END:VCARD"].join("\n");
+    const report = analyzeText(source);
+    expect(report.kind).toBe("text");
+    expect(field(report, "text")).toMatchObject({ actionValue: source, sensitive: true, masked: true });
   });
 
   it("strips an RFC 6350 group prefix before the property lookup", () => {
@@ -949,6 +1022,37 @@ describe("ordered payload classification", () => {
     });
   });
 
+  it.each(["SMSTO", "MMSTO"])("keeps %s bodies literal and private", (scheme) => {
+    for (const body of ["Get 50% off", "50%25", "Bad %ZZ and %2", "a?body=1#two:three", "%23"]) {
+      const source = `${scheme}:+15551234567:${body}`;
+      const report = analyzeText(source);
+      expect(report.kind).toBe("sms");
+      expect(field(report, "recipient").actionValue).toBe("+15551234567");
+      expect(field(report, "body")).toMatchObject({ value: body, actionValue: body, sensitive: true, masked: true });
+      expect(report.displayFields.some(({ id }) => id === "fragment")).toBe(false);
+      expect(field(report, "original").actionValue).toBe(source);
+    }
+  });
+
+  it.each(["sms", "mms"])("separates %s fragments before decoding query fields", (scheme) => {
+    for (const [suffix, expected] of [
+      ["?body=Hi#note", "Hi"],
+      ["?body=Hi%23note#part&body=Later", "Hi#note"],
+      ["?extra=1#part&body=Later", undefined],
+      ["#part?body=Later", undefined],
+    ]) {
+      const source = `${scheme}:+15551234${suffix}`;
+      const report = analyzeText(source);
+      expect(report.kind).toBe("sms");
+      expect(report.displayFields.find(({ id }) => id === "body")?.actionValue).toBe(expected);
+      expect(field(report, "fragment").value).toBe("Excluded from message fields");
+      expect(field(report, "original").actionValue).toBe(source);
+    }
+    const escaped = analyzeText(`${scheme}:+15551234?body=Hi%23note`);
+    expect(field(escaped, "body").actionValue).toBe("Hi#note");
+    expect(escaped.displayFields.some(({ id }) => id === "fragment")).toBe(false);
+  });
+
   it("shows mailto to, cc, and bcc addresses instead of an empty recipient", () => {
     const mail = analyzeText(
       "mailto:?to=alice@example.test&cc=bob@example.test&bcc=carol@example.test",
@@ -1148,8 +1252,8 @@ describe("ordered payload classification", () => {
       ].join("\r\n"),
     );
     expect(report.kind).toBe("contact");
-    expect(field(report, "fn-0").value).toBe("Alice");
-    expect(field(report, "fn-1").value).toBe("Alicia");
+    expect(field(report, "fn-0")).toMatchObject({ label: "Name (1 of 2)", value: "Alice", masked: true });
+    expect(field(report, "fn-1")).toMatchObject({ label: "Name (2 of 2)", value: "Alicia", masked: true });
   });
 
   it("accepts a bounded vCard value folded across more than four physical lines", () => {

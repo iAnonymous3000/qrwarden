@@ -889,6 +889,72 @@ describe("CameraController presentation stability", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(["callback", "poll"] as const)(
+    "keeps the original %s deadline during repeated geometry changes",
+    async (mode) => {
+      const harness = createHarness();
+      const frames = mode === "callback" ? installFrameCallbacks(harness.video) : null;
+      harness.video.getVideoPlaybackQuality.mockReturnValue({ totalVideoFrames: 0, droppedVideoFrames: 0 });
+      await harness.controller.start();
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        harness.controller.orientationChanged();
+      }
+      await vi.advanceTimersByTimeAsync(999);
+      harness.controller.orientationChanged();
+      expect(harness.controller.active).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-stopped");
+      expect(harness.track.stop).toHaveBeenCalledOnce();
+      expect(harness.video.srcObject).toBeNull();
+      expect(harness.decoder.decodeCameraFrame).not.toHaveBeenCalled();
+      expect(harness.decoder.restart).not.toHaveBeenCalled();
+      expect(frames?.pending() ?? 0).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("renews the wait on a real frame but clears the previous match on resize", async () => {
+    const harness = createHarness();
+    returnStableSymbol(harness);
+    const frames = installFrameCallbacks(harness.video);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(4_800);
+    frames.present(7);
+    await vi.advanceTimersByTimeAsync(2_000);
+    harness.controller.orientationChanged();
+    await vi.advanceTimersByTimeAsync(2_800);
+    frames.present(7);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    frames.present(8);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(harness.onAccepted).not.toHaveBeenCalled();
+    frames.present(9);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledTimes(3);
+    expect(harness.onAccepted).toHaveBeenCalledOnce();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts a new wait after a deliberate camera adjustment", async () => {
+    const harness = createHarness();
+    const frames = installFrameCallbacks(harness.video);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(4_800);
+    await harness.controller.setZoom(2);
+    await vi.advanceTimersByTimeAsync(4_800);
+    expect(harness.controller.active).toBe(true);
+    frames.present(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    harness.controller.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("ignores elapsed playback time and dropped frames when callbacks are unavailable", async () => {
     const harness = createHarness();
     returnStableSymbol(harness);

@@ -2,7 +2,9 @@
 
 QRWarden's original source code and documentation are licensed under AGPL-3.0-or-later except where a file says otherwise. Third-party packages and analyzer data retain their upstream copyright and license terms. [DEPENDENCIES.md](DEPENDENCIES.md) records their versions, sources, and provenance.
 
-This repository notice is an index, not the normative release license report. Before any public artifact is released, the pinned license generator must enumerate the installed lockfile graph and every bundled non-npm data component, normalize and hash the selected `LICENSE*`, `COPYING*`, and `NOTICE*` texts, and emit the deterministic full-text `qrwarden-X.Y.Z-licenses.txt`. Missing, ambiguous, non-UTF-8, incompatible, or forbidden licensing blocks release unless an exact reviewed entry in `release/license-overrides.json` resolves an npm-package anomaly. An empty selected-text list is permitted only when that exact published package contains no eligible root text; optional native-package overrides must still match the authoritative lockfile.
+Each production build serves `/notices.txt` from its own origin and caches it for offline use. **About → Source code and licenses** points to it. It contains the project license, the non-development lockfile closure, the native reader notices, and the data licenses. For revisioned builds it identifies the exact source tree and source archive. A development build without a revision labels that limitation.
+
+The separate release report also covers build and test packages. Before any public artifact is released, the pinned license generator must enumerate the installed lockfile graph and every bundled non-npm data component, normalize and hash the selected `LICENSE*`, `COPYING*`, and `NOTICE*` texts, and emit the deterministic full-text `qrwarden-X.Y.Z-licenses.txt`. Missing, ambiguous, non-UTF-8, incompatible, or forbidden licensing blocks release unless an exact reviewed entry in `release/license-overrides.json` resolves an npm-package anomaly. An empty selected-text list is permitted only when that exact published package contains no eligible root text; optional native-package overrides must still match the authoritative lockfile.
 
 Source URLs, versions, and declared licenses for direct dependencies are recorded in `DEPENDENCIES.md`. Eligible package-root and bundled-data license texts are reproduced in the generated release license report; exact npm-package omissions are recorded by reviewed override.
 
@@ -18,7 +20,7 @@ and review the supplemental file and its digest with the new binary.
 
 ## Public Suffix List
 
-The vendored Public Suffix List and its generated analyzer snapshot derive from the `publicsuffix/list` project. The source file carries the project's notice and remains subject to the Mozilla Public License 2.0. A verified offline copy is stored at [data-src/psl/LICENSE](data-src/psl/LICENSE); the [upstream MPL 2.0 page](https://www.mozilla.org/MPL/2.0/) is a secondary reference. QRWarden's AGPL license does not replace those terms.
+The vendored Public Suffix List and its generated analyzer snapshot derive from the `publicsuffix/list` project. The source file carries the project's notice and remains subject to the Mozilla Public License 2.0. The [complete versioned input](data-src/psl/public_suffix_list.dat) accompanies the source. A verified offline copy of the license is stored at [data-src/psl/LICENSE](data-src/psl/LICENSE); the [upstream MPL 2.0 page](https://www.mozilla.org/MPL/2.0/) is a secondary reference. QRWarden's AGPL license does not replace those terms.
 
 ## IANA protocol registries
 

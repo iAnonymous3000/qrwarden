@@ -6,6 +6,7 @@ import {
   type ReadResult,
 } from "zxing-wasm/reader";
 import readerWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+import { decoderWorkerIdentity } from "../src/decoder/workerProtocol";
 import type {
   DecoderFailureCode,
   DecoderRequest,
@@ -238,7 +239,7 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
   }
 }
 
-workerScope.addEventListener("message", (event: MessageEvent<DecoderRequest>) => {
+function receiveRequest(event: MessageEvent<DecoderRequest>): void {
   const request = event.data;
   if (
     request?.type !== "decode-image" &&
@@ -248,17 +249,24 @@ workerScope.addEventListener("message", (event: MessageEvent<DecoderRequest>) =>
     return;
   }
   void handleRequest(request);
-});
+}
 
-const wasmHref = new URL(readerWasmUrl, workerScope.location.origin).href;
-Promise.resolve(
-  prepareZXingModule({
+async function start(): Promise<void> {
+  // Reject even legacy documents, which would accept an unrecognized
+  // identity in a ready reply. Never open the request channel on mismatch.
+  const identity = decoderWorkerIdentity();
+  if (workerScope.name !== identity) throw new Error("Decoder build mismatch");
+  const wasmHref = new URL(readerWasmUrl, workerScope.location.origin).href;
+  await prepareZXingModule({
     overrides: {
       locateFile: createStrictLocateFile(wasmHref, workerScope.location.origin),
     },
     fireImmediately: true,
-  }),
-).then(
-  () => workerScope.postMessage({ type: "ready" } satisfies DecoderResponse),
-  () => workerScope.postMessage({ type: "fatal", code: "reader-stopped" } satisfies DecoderResponse),
-);
+  });
+  workerScope.addEventListener("message", receiveRequest);
+  workerScope.postMessage({ type: "ready", identity } satisfies DecoderResponse);
+}
+
+void start().catch(() => {
+  workerScope.postMessage({ type: "fatal", code: "reader-stopped" } satisfies DecoderResponse);
+});

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_DECODE_TIMEOUT_MS,
@@ -8,6 +8,11 @@ import {
 } from "../../src/decoder";
 import { CameraDecoderAdapter } from "../../src/camera/decoderAdapter";
 import type { DecoderResponse, WorkerDetection } from "../../src/decoder/workerProtocol";
+
+const identity = "qrwarden-decoder:test";
+beforeEach(() => {
+  vi.stubGlobal("__QRWARDEN_DECODER_ID__", identity);
+});
 
 class FakeDecoderWorker extends EventTarget {
   readonly postMessage = vi.fn();
@@ -23,6 +28,28 @@ afterEach(() => {
 });
 
 describe("decoder worker client startup deadline", () => {
+  it.each([
+    { type: "ready" },
+    { type: "ready", identity: "qrwarden-decoder:different" },
+  ])("rejects an incompatible worker before sending any data ($identity)", async (reply) => {
+    const worker = new FakeDecoderWorker();
+    const client = new DecoderWorkerClient(() => worker as unknown as Worker);
+    const close = vi.fn();
+    const requests = [
+      client.start(),
+      client.smoke(0),
+      client.decodeCamera({ close } as unknown as ImageBitmap, 1),
+      client.decodeImage(new File(["private"], "photo.png"), 2),
+    ];
+    worker.dispatchEvent(new MessageEvent("message", { data: reply }));
+    worker.emit({ type: "ready", identity });
+    await Promise.all(requests.map((request) =>
+      expect(request).rejects.toMatchObject({ code: "reader-stopped" })));
+    expect(worker.postMessage).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("rejects every waiting caller at the deadline when the worker stays silent", async () => {
     vi.useFakeTimers();
     const worker = new FakeDecoderWorker();
@@ -58,7 +85,7 @@ describe("decoder worker client startup deadline", () => {
     const worker = new FakeDecoderWorker();
     const client = new DecoderWorkerClient(() => worker as unknown as Worker);
     const started = client.start();
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", identity });
     await expect(started).resolves.toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(STARTUP_TIMEOUT_MS);
@@ -149,7 +176,7 @@ describe("multi-code worker geometry", () => {
     "rejects a %s × %s selection containing %s codes", async (width, height, count) => {
       const worker = new FakeDecoderWorker();
       const client = new DecoderWorkerClient(() => worker as unknown as Worker);
-      worker.emit({ type: "ready" });
+      worker.emit({ type: "ready", identity });
       await client.start();
       const decoded = client.decodeImage(new File(["x"], "codes.png"), 4);
       await Promise.resolve();
@@ -166,7 +193,7 @@ describe("multi-code worker geometry", () => {
   it("does not place codes from one frame on a differently sized camera frame", async () => {
     const worker = new FakeDecoderWorker();
     const adapter = new CameraDecoderAdapter(() => worker as unknown as Worker);
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", identity });
     await adapter.ready();
     const decoded = adapter.decodeCameraFrame({} as ImageBitmap, { width: 640, height: 480, epoch: 4 });
     await Promise.resolve();
@@ -184,7 +211,7 @@ describe("decoder worker client request deadline", () => {
     vi.useFakeTimers();
     const worker = new FakeDecoderWorker();
     const client = new DecoderWorkerClient(() => worker as unknown as Worker);
-    worker.emit({ type: "ready" });
+    worker.emit({ type: "ready", identity });
     await expect(client.start()).resolves.toBeUndefined();
 
     const file = new File(["hostile"], "hostile.png", { type: "image/png" });

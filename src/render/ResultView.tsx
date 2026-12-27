@@ -293,6 +293,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
             <span class="sensitive-chip">{COPY.sensitiveChip}</span>
             <button type="button" class="text-button" disabled={locked}
               aria-controls={valueId} aria-expanded={expanded}
+              aria-describedby="reveal-warning"
               aria-label={`${expanded ? COPY.mask : COPY.reveal} ${sentence}`}
               onClick={() => onToggle(field.id)}>
               {expanded ? COPY.mask : COPY.reveal}
@@ -321,7 +322,6 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
       )}
       {loginHost && <p class="microcopy" id="login-warning">{COPY.loginWarning}</p>}
       {notices}
-      {field.sensitive && <p class="microcopy">{COPY.revealWarning}</p>}
     </div>
   );
 }
@@ -359,6 +359,8 @@ export function ResultView(props: ResultProps) {
   const sitesByReason = status.primary === "embedded-address";
   const description = site ? "result-kind recipient result-reason caution"
     : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
+  const fromImage = report.source === "image";
+  const revealWarning = <p id="reveal-warning" class="microcopy">{COPY.revealWarning}</p>;
   const signals = orderedSignals.length > 0 ? (
     <section aria-labelledby="signals-title">
       <h2 id="signals-title">
@@ -451,7 +453,7 @@ export function ResultView(props: ResultProps) {
               )}
               <div>
                 <h1 id="result-title" ref={headingRef} tabIndex={-1}
-                  aria-describedby={description}>
+                  aria-describedby={fromImage ? description + " image-result-note" : description}>
                   {typeHeading ? kindLabel(report) : status.heading}
                 </h1>
                 <p id="result-reason">{status.body}</p>
@@ -460,6 +462,7 @@ export function ResultView(props: ResultProps) {
                 )}
               </div>
             </div>
+            {original?.sensitive && revealWarning}
             {original && <EvidenceRow field={original} address loginHost={login ? site.host : null} {...controls} />}
             {embedded && (
               <div class="embedded-note">
@@ -482,6 +485,7 @@ export function ResultView(props: ResultProps) {
           {policy === "confirm-web" && (
             <p class="open-notice" id="action-notice">{COPY.reviewNotice}</p>
           )}
+          {fromImage && <p class="open-notice" id="image-result-note">{COPY.missedCodes}</p>}
           {policy === "confirm-web" && props.confirming && address && (
             <ConfirmationDialog
               choiceLabel={choiceLabel}
@@ -512,6 +516,7 @@ export function ResultView(props: ResultProps) {
               {summaryTools}
             </div>
           ) : web && summaryTools}
+          {!original?.sensitive && fields.some((field) => field.sensitive) && revealWarning}
           <div class="field-list">
             {fields.map((field) => (
               <EvidenceRow key={field.id} field={field} {...controls} />

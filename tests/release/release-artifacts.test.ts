@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { generateArchiveManifest, ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
 import { isGnuGzipVersion, isGnuTarVersion, normalizedTarArguments, parseGitTree } from "../../scripts/release/generate-archives.mjs";
 import { generateDistFilesManifest } from "../../scripts/release/generate-dist-files-manifest.mjs";
-import { canonicalSpdx, generateLicenseReport } from "../../scripts/release/generate-license-report.mjs";
+import { canonicalSpdx, generateLicenseReport, runtimeNotices } from "../../scripts/release/generate-license-report.mjs";
 import { normalizeCycloneDx, validateCycloneDxJson } from "../../scripts/release/generate-sbom.mjs";
 import { loadAnalyzerDataComponents } from "../../scripts/release/analyzer-data-components.mjs";
 import { parseHashManifest, sha256, uuidV5 } from "../../scripts/release/release-contract.mjs";
@@ -60,6 +60,46 @@ async function analyzerDataFixture(): Promise<string> {
   }
   return root;
 }
+
+describe("offline license and source offer", () => {
+  it("covers the runtime closure, native reader and all data, with the exact source revision", async () => {
+    const notices = await runtimeNotices(projectRoot, commit);
+    expect(await runtimeNotices(projectRoot, commit)).toBe(notices);
+    expect(notices).toContain(`https://github.com/iAnonymous3000/qrwarden/tree/${commit}\n`);
+    expect(notices).toContain(`https://github.com/iAnonymous3000/qrwarden/archive/${commit}.tar.gz\n`);
+    expect(notices).toContain(await readFile(path.join(projectRoot, "LICENSE"), "utf8"));
+    expect(notices).toContain(await readFile(path.join(projectRoot, "release/reader-NOTICE.txt"), "utf8"));
+    expect(notices).toContain("data-src/psl/public_suffix_list.dat");
+    expect(notices).toContain("dependency-count: 11\n");
+    expect(notices.match(/^purl: pkg:generic\//gmu)).toHaveLength(4);
+    expect(notices.match(/^purl: pkg:npm\/.+$/gmu)).toEqual([
+      "%40types/emscripten@1.41.5", "preact@10.29.7", "workbox-core@7.4.1",
+      "workbox-precaching@7.4.1", "workbox-routing@7.4.1", "workbox-strategies@7.4.1", "zxing-wasm@3.1.9",
+    ].map((name) => "purl: pkg:npm/" + name));
+    expect(notices).not.toContain(projectRoot);
+    const development = await runtimeNotices(projectRoot, "0".repeat(40));
+    expect(development).toContain("without a recorded revision");
+    expect(development).not.toContain("/tree/" + "0".repeat(40));
+    expect(development).not.toContain("/archive/" + "0".repeat(40));
+  });
+
+  it("fails on a changed first-party license, changed reader notice or missing package", async () => {
+    const root = await analyzerDataFixture();
+    await mkdir(path.join(root, "release"));
+    for (const name of ["package.json", "package-lock.json", "release/constants.json", "release/reader-NOTICE.txt"]) {
+      await copyFile(path.join(projectRoot, name), path.join(root, name));
+    }
+    await symlink(path.join(projectRoot, "node_modules"), path.join(root, "node_modules"), "dir");
+    await writeFile(path.join(root, "LICENSE"), "truncated\n");
+    await expect(runtimeNotices(root, commit)).rejects.toThrow("AGPL text");
+    await writeFile(path.join(root, "release/reader-NOTICE.txt"), "truncated\n");
+    await expect(runtimeNotices(root, commit)).rejects.toThrow("reader notice hash");
+    const lock = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
+    delete lock.packages["node_modules/preact"];
+    await writeFile(path.join(root, "package-lock.json"), JSON.stringify(lock));
+    await expect(runtimeNotices(root, commit)).rejects.toThrow("missing runtime license");
+  });
+});
 
 describe("analyzer data release components", () => {
   it("loads exactly the four hash-pinned third-party data components in canonical order", async () => {

@@ -456,6 +456,61 @@ export function checkedInventory(root, packages, installed) {
   return inventory;
 }
 
+// Ship the licenses for the entire non-development lockfile closure. This
+// deliberately includes transitive packages and type-only dependencies.
+// The separate release report also covers build and test tools.
+export async function runtimeNotices(projectRoot, commit) {
+  assertCommit(commit);
+  const root = path.resolve(projectRoot);
+  const load = async (relative) => JSON.parse(await readFile(path.join(root, relative), "utf8"));
+  const { version, dependencies } = await load("package.json");
+  const { packages } = await load("package-lock.json");
+  const { github } = await load("release/constants.json");
+  const inventory = Object.create(null);
+  for (const [location, entry] of Object.entries(packages)) {
+    if (location === "" || entry.dev === true) continue;
+    assertSafeRelativePath(location);
+    if (!location.startsWith("node_modules/")) throw new Error("invalid runtime package location");
+    const name = location.slice(location.lastIndexOf("node_modules/") + "node_modules/".length);
+    const key = `${name}@${entry.version}`;
+    if (inventory[key]) throw new Error(`duplicate runtime package requires review: ${key}`);
+    inventory[key] = { path: path.join(root, location), licenses: entry.license };
+  }
+  for (const [name, pin] of Object.entries(dependencies)) {
+    if (!inventory[`${name}@${pin}`]) throw new Error(`missing runtime license for ${name}`);
+  }
+  const report = await generateLicenseReport({
+    inventory,
+    overrides: { schemaVersion: 1, overrides: [] },
+    dataComponents: await loadAnalyzerDataComponents(root),
+    version,
+    commit,
+    projectRoot: root,
+  });
+  const repository = `https://github.com/${github.owner}/${github.repository}`;
+  const source = commit === "0".repeat(40)
+    ? [`Development build without a recorded revision. Project repository: ${repository}`]
+    : [`Source tree: ${repository}/tree/${commit}`,
+       `Source archive: ${repository}/archive/${commit}.tar.gz`];
+  const licensePath = path.join(root, "LICENSE");
+  if (!(await lstat(licensePath)).isFile()) throw new Error("expected a regular QRWarden license");
+  const license = normalizeUtf8Text(await readFile(licensePath), "QRWarden license");
+  if (sha256(license) !== "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0") {
+    throw new Error("QRWarden license differs from the reviewed AGPL text");
+  }
+  return [
+    `QRWarden v${version} — source code, licenses and notices`,
+    ...source,
+    "See REPRODUCIBLE_BUILDS.md for build instructions and DEPENDENCIES.md for upstream sources.",
+    "The Public Suffix List source is in data-src/psl/public_suffix_list.dat under MPL-2.0.",
+    "",
+    "First-party software and documentation (AGPL-3.0-or-later)",
+    license,
+    "Third-party runtime packages, reader components and data",
+    report,
+  ].join("\n");
+}
+
 async function generateInventory(root) {
   const lockfile = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
   const { stdout } = await execFileAsync("npm", ["query", "*", "--offline", "--ignore-scripts"], {

@@ -42,6 +42,7 @@ export function ProblemView({
     <>
       <button
         type="button"
+        aria-describedby="retry-image-types"
         class={`${hasCameraAction ? "secondary-button" : "primary-button"}${dragging ? " drag-target" : ""}`}
         disabled={locked}
         onClick={() => imageInputRef.current?.click()}
@@ -73,7 +74,12 @@ export function ProblemView({
         {canResumeCamera ? "↻" : isRecovery ? "i" : "!"}
       </span>
       <h1 ref={headingRef} tabIndex={-1}>{problem.heading}</h1>
-      <p>{offerReload ? COPY.offlineIncompleteBody : problem.body}</p>
+      <p id={problemCode === "image-too-large" ? "retry-image-types" : undefined}>
+        {offerReload ? COPY.offlineIncompleteBody : problem.body}
+      </p>
+      {canChooseImage && problemCode !== "image-too-large" && (
+        <p id="retry-image-types" class="microcopy">{COPY.imageTypes}. {COPY.imageDimensions}</p>
+      )}
       {problemCode === "camera-access-needed" && braveIos ? (
         <p>{COPY.braveIosCameraBody}</p>
       ) : null}

@@ -680,10 +680,13 @@ export class ServiceWorkerClient {
         return;
       }
       this.#handleControllerChange();
-    } catch {
+    } catch (error) {
       if (!this.#firstInstall || this.#registration !== registration) return;
-      this.#firstInstall = false;
-      if (navigator.serviceWorker.controller !== null) this.#regateFromLifecycle();
+      // The activation deadline bounds this wait, not the browser's install.
+      // A late first claim still locks actions and verifies the live release
+      // before deciding whether to discard the user's controller-free scan.
+      this.#firstInstall = error instanceof DOMException && error.name === "TimeoutError";
+      if (navigator.serviceWorker.controller !== null) this.#handleControllerChange();
       else this.#applyGateResult(true, "incomplete");
     }
   }

@@ -16,14 +16,16 @@ function addressContainer(value: string): string {
   }
 }
 
-// In #url=https://site.test&lang=en the wrapper field would become part
-// of the hostname. Only detach a named field after the last possible login
-// separator in this literal authority. Leave paths and encoded data intact.
+// Detach named wrapper fields after a literal host. In a fragment like
+// #url=https://one.test&email=a@two.test the second field could also be
+// login text ending at @. Don't present either guess as the inner host.
 function literalFragment(value: string): string {
-  const authority = /\bhttps?:\/\/[^\\/?#]*/iu.exec(value);
+  const authority = /\bhttps?:\/\/[\\/]*[^\\/?#]*/iu.exec(value);
   if (authority === null) return value;
-  const boundary = authority[0].indexOf("&", authority[0].lastIndexOf("@") + 1);
-  if (boundary < 0 || !/^&[^&=]+=/u.test(authority[0].slice(boundary))) return value;
+  const boundary = authority[0].indexOf("&");
+  if (boundary < 0) return value;
+  const tail = authority[0].slice(boundary);
+  if (tail.includes("@") || !/^&[^&=]+=/u.test(tail)) return "";
   return value.slice(0, authority.index + boundary);
 }
 
@@ -56,49 +58,62 @@ function* webSources(url: URL): Iterable<string> {
   if (literal !== null) yield literalFragment(literal);
 }
 
-// One pass over explicit web addresses. Do not infer schemes, recursively
-// decode parameters, resolve destinations, or turn a candidate into an action.
+function possibleAddress(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+// In a URL component, even spaces can belong to login text before @.
+// In prose, separate neighboring links and trim common closing punctuation.
+function collectHosts(hosts: string[], source: string, mode: "component" | "prose"): void {
+  const addresses = mode === "component"
+    ? /\bhttps?:\/\/.*?(?=\shttps?:\/\/|$)/gisu
+    : /\bhttps?:\/\/\S+?(?=\s|[,;]https?:\/\/|$)/giu;
+  for (const match of source.matchAll(addresses)) {
+    const candidate = mode === "component" ? match[0] : match[0].replace(/[)"'’”>,.;!?]+$/u, "");
+    const host = possibleAddress(candidate)?.hostname;
+    // Keep only a bounded ASCII hostname. Never retain credentials, ports,
+    // paths, queries or fragments from an embedded address.
+    if (host && host.length <= 253 && /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[\da-f:]+\])$/u.test(host)) {
+      hosts.push(host);
+    }
+  }
+}
+
+// Do not infer schemes, recursively decode parameters, resolve destinations,
+// or turn a candidate into an action.
 function candidateHosts(
   report: AnalysisReport,
   text: string,
   addressSources: readonly string[],
 ): string[] {
   if (text.length > ANALYZER_LIMITS.expandedBytes) return [];
-  const trimmed = text.trimStart();
-  const outer = report.kind === "web-url" ? report.canonicalHref : undefined;
-  let sources: Iterable<string>;
-  if (outer !== undefined) {
-    const next = trimmed.search(/\shttps?:\/\//iu);
-    sources = next < 0 ? webSources(new URL(outer)) : [trimmed.slice(next)];
-  } else if (report.kind === "web-url" && /\shttps?:\/\//iu.test(trimmed)) {
-    // Multiple addresses separated by spaces can fail to parse as one URL.
-    // Keep the inspection-only decision and show possible hosts separately.
-    sources = [text];
-  } else {
-    sources = addressSources;
+  const hosts: string[] = [];
+  if (report.kind !== "web-url") {
+    for (const source of addressSources) collectHosts(hosts, source, "prose");
+    return hosts;
   }
 
-  // In a decoded URL component even spaces and punctuation can be part of
-  // login text before @. Keep the whole candidate until the next address.
-  // In prose, accept whitespace-separated links and closing quotation marks.
-  const component = outer !== undefined;
-  const addresses = component ? /\bhttps?:\/\/.*?(?=\shttps?:\/\/|$)/gisu : /\bhttps?:\/\/\S+/giu;
-  const hosts: string[] = [];
-  for (const source of sources) {
-    for (const match of source.matchAll(addresses)) {
-      try {
-        const candidate = component ? match[0] : match[0].replace(/[>"']$/u, "");
-        const host = new URL(candidate).hostname;
-        // Keep only a bounded ASCII hostname, with no credentials, path,
-        // port, query or fragment. Ambiguous punctuation stays in the source.
-        if (host.length <= 253 && /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[\da-f:]+\])$/u.test(host)) {
-          hosts.push(host);
-        }
-      } catch {
-        // Prose can contain URL-like fragments that do not name a host.
-      }
-    }
+  const trimmed = text.trimStart();
+  const next = trimmed.search(/\shttps?:\/\//iu);
+  if (report.canonicalHref === undefined) {
+    // Several space-separated links can fail to parse as a single address.
+    if (next >= 0) collectHosts(hosts, text, "prose");
+    return hosts;
   }
+
+  // A later literal link must not replace earlier hints in the first URL.
+  // Scan its components only if the prefix names the same first site. The
+  // actual destination always comes from parsing the complete original.
+  const outer = new URL(report.canonicalHref);
+  const first = next < 0 ? outer : possibleAddress(trimmed.slice(0, next));
+  if (first?.origin === outer.origin) {
+    for (const source of webSources(first)) collectHosts(hosts, source, "component");
+  }
+  if (next >= 0) collectHosts(hosts, trimmed.slice(next), "prose");
   return hosts;
 }
 

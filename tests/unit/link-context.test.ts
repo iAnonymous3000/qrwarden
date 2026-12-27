@@ -75,10 +75,8 @@ describe("context without implicit actions", () => {
   it.each([
     "a=https://books.example.org&lang=en",
     "a=https://books.example.org:8443&lang=en&theme=dark",
-    "a=https://provider.test&id@books.example.org&lang=en",
-    "a=https://provider.test&id=user@books.example.org&lang=en",
-    "a=https://provider.test&id=user@books.example.org/start&lang=en",
-    "a=https://provider.test%2Fname&id=user@books.example.org?tag=private&lang=en",
+    "a=https://provider.test%26id@books.example.org&lang=en",
+    "a=https://user@books.example.org/start&email=name@private.example.org",
   ])("keeps the complete recipient before fragment wrapper fields in %s", (fragment) => {
     const outer = "https://outer.net/#" + fragment;
     const report = analyzeText(outer);
@@ -92,9 +90,23 @@ describe("context without implicit actions", () => {
     "a=https://provider.test&extra",
     "a=https://provider.test&extra=user@",
     "a=https://provider.test%26lang=en",
+    "a=https://provider.test&id@books.example.org&lang=en",
+    "a=https:///provider.test&email=user@private.example.org",
+    "a=https://provider.test&id=user@books.example.org&lang=en",
+    "a=https://provider.test&id=user@books.example.org/start&lang=en",
+    "a=https://provider.test%2Fname&id=user@books.example.org?tag=private&lang=en",
+    "a=https://provider.test&lang=en&email=user@private.example.org",
   ])("does not invent a host from an ambiguous or incomplete authority in %s", (fragment) => {
     const report = analyzeText("https://outer.net/#" + fragment);
     expect(report.signals.some((signal) => signal.code === "embedded-address")).toBe(false);
+    expect(summary(report)).not.toMatch(/provider|books|private|user@/iu);
+  });
+
+  it("discards only the ambiguous fragment hint, leaving unrelated addresses in order", () => {
+    const report = analyzeText("https://outer.net/#a=https://one.example.org&b=https://books.example.org" +
+      "&email=user@private.example.org&c=https%3A%2F%2Ftwo.example.org");
+    expect(report.signals[0]?.privateHosts).toEqual(["one.example.org", "two.example.org"]);
+    expect(summary(report)).not.toMatch(/one\.|two\.|books|private|user@/iu);
   });
 
   it.each([
@@ -114,6 +126,9 @@ describe("context without implicit actions", () => {
   it.each([
     "sms:+15551234?body=" + encodeURIComponent(encodeURIComponent(address)),
     "sms:+15551234?body=one&body=" + encodeURIComponent(address),
+    "sms:+15551234?extra=1#part&body=" + encodeURIComponent(address),
+    "mms:+15551234?body=No#body=" + encodeURIComponent(address),
+    "SMSTO:+15551234:" + encodeURIComponent(encodeURIComponent(address)),
     "mailto:alice@example.org?x-private=" + encodeURIComponent(address),
     "mailto:alice@example.org?body=No#body=" + encodeURIComponent(address),
     "tg://login?token=" + address,
@@ -212,7 +227,7 @@ describe("context without implicit actions", () => {
   it.each([
     "See <https://books.example.org>",
     'Read "https://books.example.org"',
-    "https://outer.net/#https://provider.test&id@books.example.org/start",
+    "https://outer.net/#https://provider.test%26id@books.example.org/start",
     "https://outer.net/?next=" + encodeURIComponent("https://provider.test id@books.example.org/start"),
   ])("uses the full possible authority in %s", (value) => {
     expect(analyzeText(value).signals[0]?.privateHosts).toEqual(["books.example.org"]);
@@ -221,6 +236,30 @@ describe("context without implicit actions", () => {
   it("does not turn an encoded slash in a literal authority into the start of its path", () => {
     const report = analyzeText("https://outer.net/#https://provider.test%2Fcode@books.example.org/start");
     expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+  });
+
+  it.each([
+    "See (https://one.example.org), then https://two.example.org!",
+    "See ‘https://one.example.org’ or “https://two.example.org”.",
+    "Read https://one.example.org,https://two.example.org",
+    "Read https://id,friend@one.example.org and <https://two.example.org>.",
+  ])("recognizes explicit addresses in prose without disclosing hosts in %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.signals[0]?.privateHosts).toEqual(["one.example.org", "two.example.org"]);
+    expect(summary(report)).not.toMatch(/example|friend/iu);
+  });
+
+  it.each([
+    "https://outer.net/path?next=https%3A%2F%2Fone.example.org https://two.example.org",
+    "https://outer.net/path?next=https://one.example.org\nhttps://two.example.org",
+    "https://outer.net/#next=https://one.example.org https://two.example.org",
+    "https://outer.net/https%3A%2F%2Fone.example.org https://two.example.org",
+  ])("keeps an earlier hint when another link follows in %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.canonicalHref).toBe(new URL(source).href);
+    expect(report.signals[0]?.privateHosts).toEqual(["one.example.org", "two.example.org"]);
+    expect(summary(report)).not.toMatch(/example|one\[|two\[/iu);
   });
 
   it("caps the preview at three hosts and explains omissions", () => {

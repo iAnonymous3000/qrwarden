@@ -318,6 +318,7 @@ export class CameraController<Result> {
   #streamAbort: AbortController | null = null;
   #enumerationAbort: AbortController | null = null;
   #frameAbort: AbortController | null = null;
+  #awaitingPresentation = false;
   #presentedFrames = 0;
   #pendingFrame: DetectionFrame | null = null;
   #suspended = false;
@@ -490,6 +491,13 @@ export class CameraController<Result> {
     // abort that startup wait; doing so would make the original start stale and
     // leave the camera view mounted without a live stream or an error.
     if (this.#startupAbort !== null) {
+      return;
+    }
+    // Before the draw there are no sampled pixels to discard. Keep this
+    // stream's pending presentation and its original stall deadline, even
+    // during a continuous resize. A new frame must start a new match.
+    if (this.#awaitingPresentation) {
+      this.#pendingFrame = null;
       return;
     }
     this.#advanceEpoch();
@@ -759,6 +767,7 @@ export class CameraController<Result> {
       // one drawn below. A frozen preview is a camera failure, not a reason
       // to keep reading the same bitmap or restart a healthy worker.
       let presented: number;
+      this.#awaitingPresentation = true;
       try {
         presented = await withCancellableTimeout(
           (signal) => nextPresentation(this.#video, track, this.#presentedFrames, FRAME_INTERVAL_MS, signal),
@@ -768,6 +777,8 @@ export class CameraController<Result> {
       } catch {
         if (!this.#isStale(epoch)) this.#cameraStopped();
         return;
+      } finally {
+        this.#awaitingPresentation = false;
       }
       if (this.#isStale(epoch)) return;
       this.#presentedFrames = presented;

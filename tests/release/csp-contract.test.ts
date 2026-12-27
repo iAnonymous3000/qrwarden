@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { runtimeNotices } from "../../scripts/release/generate-license-report.mjs";
 
 import {
   assertExactCspForPath,
@@ -22,6 +23,7 @@ import {
 } from "../../scripts/release/header-rules.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "../..");
+const fixtureNotices = await runtimeNotices(projectRoot, "0".repeat(40));
 const verifyDist = path.join(projectRoot, "scripts/verify-dist.mjs");
 const contract = JSON.parse(
   await readFile(path.join(projectRoot, "release/artifact-contract.json"), "utf8"),
@@ -66,6 +68,7 @@ async function createDistFixture(): Promise<string> {
     writeFile(path.join(dist, "index.html"), generatedIndex),
     copyFile(path.join(projectRoot, "public/404.html"), path.join(dist, "404.html")),
     writeFile(path.join(dist, "app.webmanifest"), "{}\n"),
+    writeFile(path.join(dist, "notices.txt"), fixtureNotices),
     writeFile(path.join(dist, "decoder-worker.js"), "export {};\n"),
     // Replaced below with a manifest carrying real digests: the dist verifier
     // recomputes them, so a placeholder no longer satisfies it.
@@ -82,30 +85,26 @@ async function createDistFixture(): Promise<string> {
   return root;
 }
 
-/**
- * Mirrors the shape finalize-dist injects: one entry per precached file with
- * the sha256 revision and sha384 integrity the dist verifier recomputes.
- */
+// Recompute both arrays from the test distribution, independently of the
+// finalizer, so mutations below can preserve individual strings and digests.
 async function precacheManifestSource(dist: string): Promise<string> {
-  const contract = JSON.parse(
-    await readFile(path.join(projectRoot, "release/artifact-contract.json"), "utf8"),
-  ) as { entries: readonly { sourcePattern: string; precache?: boolean }[] };
-  const precacheRules = contract.entries
-    .filter((entry) => entry.precache === true)
-    .map((entry) => new RegExp(entry.sourcePattern));
-  const entries: string[] = [];
+  const rules = contract.entries as readonly { sourcePattern: string; precache?: boolean; mediaType: string }[];
+  const digests: { url: string; revision: string; integrity: string }[] = [];
+  const sizes: { url: string; size: number; mediaType: string }[] = [];
   for (const relative of await distFiles(dist)) {
-    if (!precacheRules.some((pattern) => pattern.test(relative))) continue;
+    const rule = rules.find((entry) => entry.precache && new RegExp(entry.sourcePattern).test(relative));
+    if (!rule) continue;
     const bytes = await readFile(path.join(dist, relative));
-    entries.push(
-      JSON.stringify({
-        url: relative === "index.html" ? "/" : `/${relative}`,
-        revision: createHash("sha256").update(bytes).digest("hex"),
-        integrity: `sha384-${createHash("sha384").update(bytes).digest("base64")}`,
-      }),
-    );
+    const url = relative === "index.html" ? "/" : `/${relative}`;
+    digests.push({
+      url,
+      revision: createHash("sha256").update(bytes).digest("hex"),
+      integrity: `sha384-${createHash("sha384").update(bytes).digest("base64")}`,
+    });
+    sizes.push({ url, size: bytes.byteLength, mediaType: rule.mediaType });
   }
-  return `precacheAndRoute([${entries.join(",")}]);\n`;
+  const sort = (a: { url: string }, b: { url: string }) => Buffer.from(a.url).compare(Buffer.from(b.url));
+  return `precacheAndRoute(${JSON.stringify(digests.sort(sort))});\nconst sizes=${JSON.stringify(sizes.sort(sort))};\n`;
 }
 
 async function distFiles(directory: string, prefix = ""): Promise<string[]> {
@@ -124,6 +123,7 @@ async function distFiles(directory: string, prefix = ""): Promise<string[]> {
 function runVerifyDist(root: string): ReturnType<typeof spawnSync> {
   return spawnSync(process.execPath, [verifyDist], {
     cwd: root,
+    env: { ...process.env, QRWARDEN_COMMIT: "0".repeat(40) },
     encoding: "utf8",
   });
 }
@@ -139,6 +139,7 @@ describe("exact CSP release contract", () => {
       ["/decoder-worker.js", "decoder-worker"],
       ["/sw.js", "service-worker"],
       ["/app.webmanifest", "none"],
+      ["/notices.txt", "none"],
       ["/assets/app-abcdefgh.js", "none"],
     ]) {
       assertExactCspForPath({
@@ -163,6 +164,43 @@ describe("exact CSP release contract", () => {
     );
   });
 
+  it("rejects changed notices even with matching cache metadata", async () => {
+    const root = await createDistFixture();
+    try {
+      const dist = path.join(root, "dist");
+      await writeFile(path.join(dist, "notices.txt"), "Shortened notice\n");
+      await writeFile(path.join(dist, "sw.js"), await precacheManifestSource(dist));
+      const result = runVerifyDist(root);
+      expect(result.status).not.toBe(0);
+      expect(String(result.stderr)).toContain("runtime notices differ");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects permuted digests, extra entries and incorrect sizes or media types", async () => {
+    const root = await createDistFixture();
+    try {
+      const file = path.join(root, "dist/sw.js");
+      const sw = await readFile(file, "utf8");
+      for (const [changed, manifest] of [
+        [sw.replace(/("revision":")([^"]+)(".*?"revision":")([^"]+)/u, "$1$4$3$2"), "integrity"],
+        [sw.replace(/("integrity":")([^"]+)(".*?"integrity":")([^"]+)/u, "$1$4$3$2"), "integrity"],
+        [sw.replace("}]", '},{"url":"/extra"}]'), "integrity"],
+        [sw.replace(/"size":\d+/u, '"size":0'), "size"],
+        [sw.replace(/"mediaType":"[^"]+"/u, '"mediaType":"image/svg+xml"'), "size"],
+      ] as const) {
+        expect(changed).not.toBe(sw);
+        await writeFile(file, changed);
+        const result = runVerifyDist(root);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`precache ${manifest} manifest differs`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a precache entry whose integrity does not match its bytes", async () => {
     // The verifier used to test the worker for a "sha384-" substring, which
     // the worker's own source template supplies unconditionally, so the check
@@ -177,7 +215,7 @@ describe("exact CSP release contract", () => {
       );
       const result = runVerifyDist(root);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("precache integrity missing for");
+      expect(result.stderr).toContain("precache integrity manifest differs");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

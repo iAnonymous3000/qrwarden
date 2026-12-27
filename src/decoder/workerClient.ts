@@ -5,6 +5,7 @@ import {
 } from "./frozenBytes";
 import {
   DecoderFailure,
+  decoderWorkerIdentity,
   supportedDetectionToWorkerResult,
   type DecoderOutcome,
   type DecoderRequest,
@@ -299,6 +300,12 @@ export class DecoderWorkerClient {
     const message = event.data;
     if (message?.type === "ready") {
       if (this.#isReady || this.#disposed) return;
+      // No request (including a camera bitmap transfer) may precede this
+      // check. An older worker can still send an unversioned ready message.
+      if (message.identity !== decoderWorkerIdentity()) {
+        this.dispose("reader-stopped");
+        return;
+      }
       this.#isReady = true;
       clearTimeout(this.#startupTimer);
       this.#resolveReady();

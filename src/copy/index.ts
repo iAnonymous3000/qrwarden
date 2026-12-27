@@ -26,7 +26,7 @@ export const COPY = Object.freeze({
   exampleNote: "This site name is reserved for examples. Check why it’s here.",
   loopbackNote: "This link points back to this device. It could reach a service running here.",
   reviewReasons: Object.freeze({
-    "forbidden-authority-character": "The site name or login contains a hidden or forbidden character.",
+    "forbidden-authority-character": "The site name, login or port contains a hidden or control character.",
     "malformed-web-url": "This looks like a web link, but QRWarden couldn’t read a complete address.",
     "partial-address": "This link is too long for the preview.",
     "incomplete-report": "Some details didn’t fit in this report. You can’t review the entire link.",
@@ -36,7 +36,7 @@ export const COPY = Object.freeze({
     "material-browser-rewrite": "Your browser would change the address in the code. Check the full address before opening.",
     "hidden-character": "The code contains characters you might not see. Check how the address would open.",
     "link-shortener": "This site has been used for short links. The code doesn’t tell us where you’ll end up.",
-    "embedded-address": "This link includes another address.",
+    "embedded-address": "This link may contain another address.",
     "http": "This link uses HTTP. Someone on the network could read or change what you receive.",
     "local-or-special-destination": "This address is reserved for special use or a local network. Check why it’s here.",
     "ip-address": "The code gives a network address instead of a site name. Check that you recognize it.",
@@ -64,7 +64,7 @@ export const COPY = Object.freeze({
   emptyHeading: "Empty QR code.",
   emptyBody: "This QR code does not contain any data.",
   launchNotice: "Opening sends the full address to your browser or another app.",
-  offlineLimitations: "QRWarden hasn’t checked the site, its owner, its certificate or where it may redirect you.",
+  offlineLimitations: "QRWarden hasn’t checked the site, its owner, its certificate or where it may redirect you. The look-alike check skips names written entirely in ASCII. Check for substitutions like 0 in place of o.",
   openLink: "Open link",
   continueToLink: "Review link…",
   confirmHeading: "Open this link?",
@@ -213,6 +213,9 @@ export const COPY = Object.freeze({
   summaryPreviewLabel: "Text to copy",
   summaryNote: "Includes the type of code and review details. Private fields stay hidden even after you reveal them.",
   imageTypes: "JPEG, PNG or WebP · Up to 25 MB",
+  imageDimensions: "Up to 16,777,216 pixels total and 8,192 pixels per side.",
+  imageSizeHelp: "Crop larger photos around one code and leave a clear border.",
+  missedCodes: "Other codes can be missed. Crop around one code to check it.",
   versionFailed:
     "Scanning is paused. Reload online to check the app files. If that fails, try another browser.",
   awaitingCamera: "Allow camera access when prompted.",
@@ -358,7 +361,10 @@ export const COPY = Object.freeze({
   aboutFingerprintLabel: "Release key fingerprint",
   aboutPublicKeyLabel: "Release public key",
   aboutDnsAnchorLabel: "DNS trust anchor",
-  aboutSourceLabel: "Source",
+  aboutSourceLabel: "Source code and licenses",
+  aboutSourceDirections: "Copy this address into a browser to see the source for this build on GitHub.",
+  aboutDevSource: "This build has no recorded revision. The project repository is on GitHub.",
+  aboutNotices: "Licenses and notices (text file, opens in a new tab)",
   notConfiguredValue: "Not configured in this development build",
   glossaryEyebrow: "Signal glossary",
   glossaryTitle: "What each signal means",
@@ -450,17 +456,17 @@ export const COPY = Object.freeze({
     "mixed-scripts": {
       title: "Writing systems in the host",
       explanation:
-        "Names in different languages can be legitimate. Compare the spelling on each side of every dot with an address you know. Similar-looking letters can belong to different writing systems.",
+        "Different writing systems on opposite sides of a dot are common in multilingual names. A mix within one part deserves a closer look. Compare the spelling with an address you trust.",
     },
     "confusable-label": {
       title: "ASCII-like internationalized label",
       explanation:
-        "Part of the host is written with non-ASCII characters that look like an ordinary ASCII name. A name that reads like a brand you know may be a different domain entirely.",
+        "Some non-ASCII characters resemble ordinary ASCII letters or numbers. This check skips parts written entirely in ASCII, so it won’t flag a zero used in place of the letter o.",
     },
     "hidden-character": {
       title: "Hidden or control character",
       explanation:
-        "The code contains invisible or control characters outside the address authority. Hidden characters can make text read differently than it behaves.",
+        "Hidden characters can change how an address reads. If QRWarden can’t tell whether they affect the login, site name or port, it disables opening. The displayed original marks these characters with codes in brackets.",
     },
     "material-browser-rewrite": {
       title: "Material browser rewrite",
@@ -475,7 +481,7 @@ export const COPY = Object.freeze({
     "forbidden-authority-character": {
       title: "Forbidden character in the address authority",
       explanation:
-        "The part of the address that decides the destination contains characters that are never valid there. QRWarden disables opening because the destination cannot be shown faithfully.",
+        "QRWarden found a hidden or control character in the login, site name or port. Browsers can remove some of these characters. QRWarden disables opening even if a browser accepts the address.",
     },
     "malformed-web-url": {
       title: "Web address cannot be opened",

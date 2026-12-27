@@ -6,6 +6,13 @@ import type {
   TextDecoding,
 } from "./types";
 
+declare const __QRWARDEN_DECODER_ID__: string;
+
+/** Public build identity, independent of the scan or user. */
+export function decoderWorkerIdentity(): string {
+  return __QRWARDEN_DECODER_ID__;
+}
+
 export type DecoderFailureCode =
   | "image-too-large"
   | "unsupported-image-type"
@@ -81,7 +88,7 @@ export type WorkerDecoderOutcome =
     };
 
 export type DecoderResponse =
-  | { readonly type: "ready" }
+  | { readonly type: "ready"; readonly identity: string }
   | {
       readonly type: "smoke-ok";
       readonly jobId: number;

@@ -38,6 +38,7 @@ let fixture = "";
 let server: Server | undefined;
 let deploymentOrigin: string;
 let buildB = "";
+let differentRelease = "";
 let scriptA = "";
 let scriptB = "";
 let siblingOnlyAsset = "";
@@ -176,7 +177,8 @@ test.beforeAll(async () => {
   fixture = path.join(workspace, "source");
   await mkdir(fixture);
   for (const name of await readdir(repositoryRoot)) {
-    if (["src", "public", "decoder-worker", "release", "scripts", "index.html", "package.json",
+    if (["src", "public", "decoder-worker", "release", "scripts", "index.html", "package.json", "package-lock.json",
+      "data-src", "LICENSE",
       "vite.config.ts", "vitest.config.ts", "playwright.config.ts"].includes(name) ||
       /^tsconfig.*\.json$/u.test(name)) {
       await cp(path.join(repositoryRoot, name), path.join(fixture, name), { recursive: true });
@@ -388,6 +390,46 @@ test("activates the sibling deployment and prunes build A once every tab closes"
   expect(precached.paths).not.toContain(scriptA);
 });
 
+async function buildDifferentRelease(): Promise<string> {
+  if (differentRelease !== "") return differentRelease;
+  const candidate = "a".repeat(40);
+  const next = process.env.QRWARDEN_COMMIT === candidate ? "b".repeat(40) : candidate;
+  await runCommand("npm", ["run", "build"], {
+    cwd: fixture, env: { ...process.env, QRWARDEN_COMMIT: next },
+  });
+  differentRelease = path.join(fixture, "dist");
+  return differentRelease;
+}
+
+test("an uncontrolled tab never sends a photo to another release's decoder", async ({ page }) => {
+  const next = await buildDifferentRelease();
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args) {
+      document.body.dataset.sent = "yes";
+      return Reflect.apply(original, this, args);
+    };
+  });
+  const picker = page.locator('input[type="file"]');
+  const image = new URL("../corpus/tenant.png", import.meta.url).pathname;
+  for (const [current, other] of [[buildA, next], [next, buildA]] as const) {
+    await deploy(current);
+    await page.goto(deploymentOrigin);
+    expect(await page.evaluate(() => "serviceWorker" in navigator)).toBe(false);
+    await expect(picker).toBeEnabled();
+    await deploy(other);
+    await picker.setInputFiles(image);
+    await expect(page.getByRole("heading", { name: COPY.readerStoppedHeading })).toBeVisible();
+    expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
+    await expect(page.locator("#result-title")).toHaveCount(0);
+    await page.goto(deploymentOrigin);
+    await picker.setInputFiles(image);
+    await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
+    await expect(page.locator("body")).toHaveAttribute("data-sent", "yes");
+  }
+});
+
 test("a second tab can defer a real update without losing the code picker", async ({
   context,
   page,
@@ -396,12 +438,7 @@ test("a second tab can defer a real update without losing the code picker", asyn
   await expectOfflineReady(page);
   // Exercise the cross-release protocol. Build a genuinely different release
   // locally, keeping the original running in two controlled tabs.
-  const candidate = "a".repeat(40);
-  const next = process.env.QRWARDEN_COMMIT === candidate ? "b".repeat(40) : candidate;
-  await runCommand("npm", ["run", "build"], {
-    cwd: fixture, env: { ...process.env, QRWARDEN_COMMIT: next },
-  });
-  await deploy(path.join(fixture, "dist"));
+  await deploy(await buildDifferentRelease());
   const scriptNext = await moduleScript(distDirectory);
   expect(scriptNext).not.toBe(scriptA);
   // A system picker has claimed the next scan even though no file has

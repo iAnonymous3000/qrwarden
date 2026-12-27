@@ -66,6 +66,10 @@ export function AboutView({
   const guidance = detectInstallGuidance(
     navigator.userAgent, isInstalledWindow(), navigator.maxTouchPoints,
   );
+  const revision = release.releaseId.split("+")[1];
+  const pinned = revision !== DEVELOPMENT_COMMIT && /^[0-9a-f]{40}$/u.test(revision ?? "");
+  const source = release.sourceRepository === null ? null :
+    pinned ? `${release.sourceRepository}/tree/${revision}` : release.sourceRepository;
 
   return (
     <article class="prose-card">
@@ -103,6 +107,24 @@ export function AboutView({
           {followsSystemTheme ? COPY.usingDeviceSetting : COPY.useDeviceSetting}
         </button>
       </section>
+      <section class="source-repository">
+        <h2>{COPY.aboutSourceLabel}</h2>
+        {source === null ? COPY.notConfiguredValue : (
+          <>
+            <p>{pinned ? COPY.aboutSourceDirections : COPY.aboutDevSource}</p>
+            <bdi dir="ltr">
+              {sourceRepositorySegments(source).map((segment, index) => (
+                <span class="repository-segment" key={index}>{segment}<wbr /></span>
+              ))}
+            </bdi>
+          </>
+        )}
+        {import.meta.env.PROD && (
+          <a class="text-button" href="/notices.txt" target="_blank" rel="noopener noreferrer">
+            {COPY.aboutNotices}
+          </a>
+        )}
+      </section>
       <details class="technical-details">
         <summary>{COPY.technicalDetails}</summary>
         <dl class="about-grid">
@@ -118,22 +140,6 @@ export function AboutView({
           <div><dt>{COPY.aboutFingerprintLabel}</dt><dd><bdi>{releaseValue(release.signingFingerprint)}</bdi></dd></div>
           <div><dt>{COPY.aboutPublicKeyLabel}</dt><dd><bdi>{releaseValue(release.signingPublicKey)}</bdi></dd></div>
           <div><dt>{COPY.aboutDnsAnchorLabel}</dt><dd><bdi>{releaseValue(release.dnsKeyOwner)}</bdi></dd></div>
-          <div>
-            <dt>{COPY.aboutSourceLabel}</dt>
-            <dd class="source-repository">
-              {release.sourceRepository === null ? (
-                COPY.notConfiguredValue
-              ) : (
-                <bdi>
-                  {sourceRepositorySegments(release.sourceRepository).map((segment) => (
-                    <span class="repository-segment" key={segment}>
-                      {segment}<wbr />
-                    </span>
-                  ))}
-                </bdi>
-              )}
-            </dd>
-          </div>
         </dl>
       </details>
       <button type="button" class="primary-button" onClick={onBack}>{backLabel}</button>

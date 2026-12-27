@@ -1,3 +1,5 @@
+import { decoderWorkerIdentity } from "../decoder/workerProtocol";
+
 export interface QrwardenTrustedScriptURL {
   readonly __qrwardenTrustedScriptURL: never;
 }
@@ -92,6 +94,6 @@ export function createQrwardenModuleWorker(
   ) => Worker;
   return new TrustedWorker(scriptURL, {
     type: "module",
-    name: "qrwarden-decoder",
+    name: decoderWorkerIdentity(),
   });
 }

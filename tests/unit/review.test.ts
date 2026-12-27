@@ -101,7 +101,26 @@ describe("the decision shown before acting", () => {
     expect(loginSeparator("https://" + host + "/?email=demo@" + host, host)).toBeNull();
     expect(loginSeparator(prefix + "@different.example.org", host)).toBeNull();
     expect(loginSeparator("https:demo@" + host, host)).toBeNull();
+    expect(loginSeparator("https:///demo@" + host, host)).toBe("https:///demo".length);
+    expect(loginSeparator("https:///" + host + "/path@" + host, host)).toBeNull();
     expect(loginSeparator("https://demo@%62ooks.example.org", host)).toBeNull();
+  });
+
+  it("treats writing systems across labels as context without weakening individual warnings", () => {
+    const across = reviewFor(analyzeText("https://пример.com"));
+    expect(across.signals.find((item) => item.code === "mixed-scripts")?.level).toBe("context");
+    expect(across.status.tone).toBe("neutral");
+    expect(across.policy).toBe("confirm-web");
+
+    const within = reviewFor(analyzeText("https://аbc.com"));
+    expect(within.signals.find((item) => item.code === "mixed-scripts")?.level).toBe("review");
+    expect(within.status.tone).toBe("review");
+    const lookalike = reviewFor(analyzeText("https://раур.com"));
+    expect(lookalike.signals.find((item) => item.code === "mixed-scripts")?.level).toBe("context");
+    expect(lookalike.status.primary).toBe("confusable-label");
+    expect(reviewFor(analyzeText("https://b00ks.com")).signals.some((item) => item.code === "confusable-label"))
+      .toBe(false);
+    expect(COPY.offlineLimitations).toContain("ASCII");
   });
 
   it("explains the login even when special-use and HTTP signals precede it", () => {

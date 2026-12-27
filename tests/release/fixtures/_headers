@@ -41,6 +41,10 @@
 /app.webmanifest
   Cache-Control: no-cache, must-revalidate
 
+/notices.txt
+  Cache-Control: no-cache, must-revalidate
+  Content-Type: text/plain; charset=utf-8
+
 /.well-known/qrwarden-release-key.pub
   Cache-Control: no-cache, must-revalidate
   Content-Type: text/plain; charset=utf-8

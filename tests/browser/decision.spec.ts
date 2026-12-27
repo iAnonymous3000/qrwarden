@@ -436,6 +436,31 @@ for (const [index, position, suffix, fixture] of [
   });
 }
 
+test("repeated private fields have distinct reveal and copy controls without disclosing either name", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+    });
+  });
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/repeated-contact.png", import.meta.url).pathname);
+  const result = page.locator(".view-result");
+  const button = (name: string) => result.getByRole("button", { name, exact: true });
+  await expect(result).not.toContainText(/Alice|Alicia/u);
+  await expect(button("Reveal name (1 of 2)")).toBeVisible();
+  await button("Reveal name (2 of 2)").click();
+  await expect(result).toContainText("Alicia");
+  await expect(result).not.toContainText("Alice");
+  await expect(button(COPY.copyField("name (1 of 2)"))).toHaveCount(0);
+  await button(COPY.copyField("name (2 of 2)")).click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", "Alicia");
+  await button(COPY.copyReportButton).click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /QRWarden/u);
+  await expect(page.locator("body")).not.toHaveAttribute("data-copied", /Alice|Alicia/u);
+  await button("Mask name (2 of 2)").click();
+  await expect(result).not.toContainText(/Alice|Alicia/u);
+});
+
 test("ambiguous prefixes and embedded addresses stay out of actual redacted copies", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {
@@ -480,8 +505,16 @@ for (const [name, source] of [
     await expect(result).toContainText(COPY.omittedFromDisplay(1, 3));
     await expect(result).not.toContainText(/secret|bogus|X-Custom/iu);
     if (name === "mail-fragment") {
+      await expect(result).not.toContainText(/alice|PRIVATE#NOTE/u);
+      await page.getByRole("button", { name: "Reveal email recipient" }).click();
       await expect(result).toContainText("alice#demo@example.org");
+      await expect(result).not.toContainText("PRIVATE#NOTE");
+      await page.getByRole("button", { name: "Reveal email subject" }).click();
       await expect(result).toContainText("PRIVATE#NOTE");
+    } else {
+      await expect(result.locator("#field-value-ssid")).toHaveText("••••••••");
+      await page.getByRole("button", { name: "Reveal network name (SSID)" }).click();
+      await expect(result.locator("#field-value-ssid")).toHaveText("PRIVATE");
     }
     await page.getByRole("button", { name: /^Reveal original/iu }).click();
     await expect(page.locator("#field-value-original")).toHaveText(source);
@@ -493,6 +526,52 @@ for (const [name, source] of [
     expect(summary).not.toMatch(/alice|private|secret|bogus|bcc|X-Custom/iu);
     await page.getByRole("button", { name: COPY.copyReportButton }).click();
     await expect(page.locator("body")).toHaveAttribute("data-copied", summary!);
+  });
+}
+
+for (const [name, fields] of [
+  ["mail-private", [
+    ["bcc", "email BCC", "hidden@example.org"],
+    ["subject", "email subject", "PRIVATE-SUBJECT"],
+    ["recipient", "email recipient", "demo@example.org"],
+  ]],
+  ["geo-private", [["coordinates", "coordinates", "12.345678,98.765432"]]],
+] as const) {
+  test(`${name} protects each field, the summary and the return to review`, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+      });
+    });
+    await gotoControlled(page);
+    await scan(page, new URL(`./fixtures/${name}.png`, import.meta.url).pathname);
+    const result = page.locator(".view-result");
+    const privateText = /hidden@example|PRIVATE-SUBJECT|demo@example|12\.345678|98\.765432/u;
+    await expect(result).not.toContainText(privateText);
+    await expect(result.getByText(COPY.revealWarning, { exact: true })).toHaveCount(1);
+    await expect(result.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
+    for (const [id, label, value] of fields) {
+      const reveal = result.getByRole("button", { name: `Reveal ${label}`, exact: true });
+      const copy = result.getByRole("button", { name: COPY.copyField(label) });
+      await expect(reveal).toHaveAccessibleDescription(COPY.revealWarning);
+      await expect(result.locator(`#field-value-${id}`)).toHaveText("••••••••");
+      await expect(copy).toHaveCount(0);
+      await reveal.click();
+      await expect(result.locator(`#field-value-${id}`)).toHaveText(value);
+      await expect(copy).toBeEnabled();
+    }
+    await expect(result.locator("#field-value-original")).toHaveText("••••••••");
+    await page.getByRole("button", { name: COPY.copyReportButton }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-copied", /\(hidden\)/u);
+    await expect(page.locator("body")).not.toHaveAttribute("data-copied", privateText);
+    await page.getByRole("button", { name: COPY.navPrivacy }).click();
+    await page.getByRole("button", { name: COPY.backToReview }).first().click();
+    await expect(result).toBeVisible();
+    await expect(result).not.toContainText(privateText);
+    for (const [id, label] of fields) {
+      await expect(result.locator(`#field-value-${id}`)).toHaveText("••••••••");
+      await expect(result.getByRole("button", { name: COPY.copyField(label) })).toHaveCount(0);
+    }
   });
 }
 

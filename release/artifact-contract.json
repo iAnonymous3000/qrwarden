@@ -52,6 +52,18 @@
       "precache": true
     },
     {
+      "id": "runtime-notices",
+      "kind": "dist",
+      "sourcePattern": "^notices\\.txt$",
+      "canonicalUrlRule": "preserve-path",
+      "expectedStatus": 200,
+      "mediaType": "text/plain; charset=utf-8",
+      "cacheClass": "revalidate",
+      "cspClass": "none",
+      "releaseMarker": true,
+      "precache": true
+    },
+    {
       "id": "decoder-worker",
       "kind": "dist",
       "sourcePattern": "^decoder-worker\\.js$",

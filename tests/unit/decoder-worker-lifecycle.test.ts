@@ -44,7 +44,8 @@ interface WorkerHarness {
   dispatch(request: DecoderRequest): void;
 }
 
-async function loadWorker(): Promise<WorkerHarness> {
+const identity = "qrwarden-decoder:current";
+async function loadWorker(name = identity): Promise<WorkerHarness> {
   vi.resetModules();
   workerMocks.prepareZXingModule.mockResolvedValue(undefined);
   workerMocks.inspectImageHeader.mockResolvedValue({});
@@ -52,7 +53,9 @@ async function loadWorker(): Promise<WorkerHarness> {
 
   const handlers = new Map<string, WorkerHandler>();
   const messages: DecoderResponse[] = [];
+  vi.stubGlobal("__QRWARDEN_DECODER_ID__", identity);
   vi.stubGlobal("self", {
+    name,
     location: { origin: "https://qrwarden.test" },
     addEventListener(type: string, handler: WorkerHandler): void {
       handlers.set(type, handler);
@@ -64,7 +67,8 @@ async function loadWorker(): Promise<WorkerHarness> {
 
   await import("../../decoder-worker/index");
   const messageHandler = handlers.get("message");
-  expect(messageHandler).toBeDefined();
+  expect(messageHandler !== undefined).toBe(name === identity);
+  if (name === identity) expect(messages).toEqual([{ type: "ready", identity }]);
   return {
     messages,
     dispatch(request): void {
@@ -82,6 +86,14 @@ function fakeBitmap(): { readonly bitmap: ImageBitmap; readonly close: ReturnTyp
 }
 
 describe("decoder worker request lifecycle", () => {
+  it.each(["qrwarden-decoder", "qrwarden-decoder:old", ""])(
+    "refuses a mismatched document (%s) before loading the reader or listening", async (name) => {
+      const { messages } = await loadWorker(name);
+      expect(messages).toEqual([{ type: "fatal", code: "reader-stopped" }]);
+      expect(workerMocks.prepareZXingModule).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     { name: "a full-size opaque file", width: 2048, opaque: true, redraw: false },
     { name: "an image that can have alpha", width: 640, opaque: false, redraw: true },

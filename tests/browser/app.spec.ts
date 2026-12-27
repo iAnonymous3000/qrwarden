@@ -31,6 +31,10 @@ const releaseConstants = JSON.parse(
 };
 const expectedSourceRepository =
   `https://github.com/${releaseConstants.github.owner}/${releaseConstants.github.repository}`;
+const revision = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
+const expectedSource = revision === "0".repeat(40)
+  ? expectedSourceRepository
+  : `${expectedSourceRepository}/tree/${revision}`;
 const expectedPermissionsPolicy = permissionsRegistry.directives
   .map(({ name, allow }) => `${name}=(${allow === "self" ? "self" : ""})`)
   .join(", ");
@@ -596,7 +600,8 @@ test("keeps information views in-memory and exposes privacy limits", async ({
         ? COPY.installMac
         : COPY.installFirefoxWindows;
   await expect(page.getByText(expectedInstallCopy, { exact: true })).toBeVisible();
-  await expect(page.getByText(expectedSourceRepository, { exact: true })).toBeVisible();
+  await expect(page.locator(".source-repository bdi")).toHaveText(expectedSource);
+  await expect(page.locator(".source-repository a")).toHaveAttribute("href", "/notices.txt");
   const data = JSON.parse(await readFile(new URL("../../release/data-status.json", import.meta.url), "utf8"));
   for (const [label, date] of [
     [COPY.aboutIanaSnapshotLabel, data.ianaSpecialPurpose.captured],
@@ -1159,6 +1164,9 @@ test("labels code positions and discards the map and choices when hidden", async
 
 test("uses field-specific controls for sensitive multi-code contents", async ({ page }) => {
   await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  await expect(picker).toHaveAccessibleDescription(/25 MB.*16,777,216 pixels total.*8,192 pixels per side.*crop/iu);
+  await expect(page.locator("#image-types")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(multiFixture);
   const wifiChoice = page.getByRole("button", {
     name: /^Code 2 Wi-Fi details right$/i,
@@ -1172,6 +1180,9 @@ test("uses field-specific controls for sensitive multi-code contents", async ({ 
   await expect(page.locator(".result-status")).toHaveClass(/status-unavailable/u);
   const passwordRow = page.locator(".field-row").filter({ hasText: "Password" });
   const revealPassword = passwordRow.getByRole("button", { name: "Reveal password" });
+  await expect(page.getByText(COPY.missedCodes)).toBeVisible();
+  await expect(page.getByText(COPY.revealWarning)).toHaveCount(1);
+  await expect(revealPassword).toHaveAccessibleDescription(COPY.revealWarning);
   await expect(revealPassword).toHaveAttribute("aria-expanded", "false");
   const controlledValue = await revealPassword.getAttribute("aria-controls");
   expect(controlledValue).toBeTruthy();
@@ -1199,6 +1210,7 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   const picker = page.locator('input[type="file"]');
   await picker.setInputFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
   await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
+  await expect(page.getByText(COPY.missedCodes)).toBeVisible();
   await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
   await expect(page.locator(".destination-origin")).toHaveText("https://fictional-team.pages.dev");
   await expect(page.locator(".destination-card")).toContainText(COPY.redirectCaution);
@@ -1525,8 +1537,8 @@ test("serves the closed production response contract", async ({ page, request })
     "require-trusted-types-for 'script'",
   );
   expect(headers["permissions-policy"]).toBe(expectedPermissionsPolicy);
-  const revision = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
-  expect(headers["x-qrwarden-release"]).toBe(`v0.1.0+${revision}`);
+  const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
+  expect(headers["x-qrwarden-release"]).toBe(`v${version}+${revision}`);
 
   const canonical = await request.get("/index.html", { maxRedirects: 0 });
   expect(canonical.status()).toBe(307);

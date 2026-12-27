@@ -92,10 +92,45 @@ describe("report text rendering", () => {
       expect(text).not.toContain(value);
     }
     expect(text).toContain(COPY.reportHiddenValue);
-    // The SSID identifies a household or venue, so the copied report keeps
-    // only its label while the on-screen row still shows the value.
+    // The SSID identifies a household or venue. Export only its label.
     expect(text).not.toContain("Private Test");
     expect(text).toContain(`- Network name (SSID): ${COPY.reportHiddenValue}`);
+  });
+
+  it.each([
+    ["mailto:PRIVATE@example.org?cc=PRIVATE&bcc=PRIVATE&subject=PRIVATE&body=PRIVATE",
+      ["recipient", "cc", "bcc", "subject", "body"]],
+    ["sms:+15551234?body=PRIVATE", ["recipient", "body"]],
+    ["tel:+15551234", ["number"]],
+    ["geo:12.345678,98.765432", ["coordinates"]],
+    ["WIFI:S:PRIVATE;T:WPA;;", ["ssid"]],
+    ["MECARD:N:PRIVATE;TEL:+15551234;;", ["n-0", "tel-1"]],
+    ["BEGIN:VCARD\nVERSION:4.0\nFN:PRIVATE\nNOTE:PRIVATE\nEND:VCARD", ["fn-0", "note-1"]],
+    ["BEGIN:VEVENT\nSUMMARY:PRIVATE\nLOCATION:PRIVATE\nDTSTART:20260102\nEND:VEVENT",
+      ["summary-0", "location-1", "dtstart-2"]],
+  ] as const)("masks every personal highlight and hides it from summaries in %s", (source, ids) => {
+    const report = analyzeText(source);
+    for (const id of [...ids, "original"]) {
+      expect(report.displayFields.find((field) => field.id === id), id)
+        .toMatchObject({ sensitive: true, masked: true, reportPolicy: "hidden" });
+    }
+    const text = reportAsText({ report, kindLabel: report.kind, statusHeading: COPY.inspectOnlyHeading });
+    expect(text).not.toMatch(/PRIVATE|15551234|12\.345678|98\.765432|20260102/);
+  });
+
+  it.each([
+    "https://private\t@ordinary-site.org/",
+    "https://ordinary-site.org/private\u202e?private=\u00ad#\u200b",
+    "https:ordinary-site.org/#private\u00ad",
+    "https:///private\t name/\u00ad",
+  ])("keeps the exact characters in %j out of signal and summary text", (source) => {
+    const report = analyzeText(source);
+    const original = report.displayFields.find((field) => field.id === "original");
+    expect(original?.actionValue).toBe(source);
+    expect(original?.value).toContain("[U+");
+    const text = reportAsText({ report, kindLabel: report.kind, statusHeading: COPY.reviewHeading });
+    expect(text).toMatch(/(Hidden or control character|Forbidden character)/);
+    expect(text).not.toMatch(/private|U\+[\dA-F]{4,6}/iu);
   });
 
   it("fails closed for unclassified and attacker-provided Wi-Fi values", () => {

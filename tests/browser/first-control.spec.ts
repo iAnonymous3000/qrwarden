@@ -1,46 +1,48 @@
-import { createServer, get } from "node:http";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { COPY } from "../../src/copy";
+import { serveInstallation } from "./serveInstallation";
 
 const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
 
-// A page route cannot reliably intercept the worker's own network traffic
-// across engines. Give each install a disposable origin with an actual socket.
-async function serveInstallation(
-  baseURL: string | undefined,
-  allow: (path: string) => Promise<boolean> = async () => true,
-) {
-  if (baseURL === undefined) throw new Error("Missing local test server");
-  const proxy = createServer((request, response) => {
-    const path = request.url ?? "/";
-    void allow(path).then((permitted) => {
-      if (!permitted) {
-        response.writeHead(503).end("Fixture interrupted");
-        return;
-      }
-      get(baseURL, { path }, (result) => {
-        response.writeHead(result.statusCode ?? 502, result.headers);
-        result.pipe(response);
-      }).on("error", () => response.destroy());
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    proxy.once("error", reject);
-    proxy.listen(0, "127.0.0.1", resolve);
-  });
-  const address = proxy.address();
-  if (!address || typeof address === "string") throw new Error("Missing port");
-  return {
-    origin: "http://127.0.0.1:" + address.port,
-    async stop() {
-      if (!proxy.listening) return;
-      await new Promise<void>((resolve) => {
-        proxy.close(() => resolve());
-        proxy.closeAllConnections();
-      });
-    },
-  };
-}
+test("the source and runtime notices are readable with the server shut down", async ({
+  page, context, baseURL,
+}) => {
+  const server = await serveInstallation(baseURL);
+  try {
+    await page.goto(server.origin);
+    await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({ timeout: 25_000 });
+    await server.stop();
+    await page.getByRole("button", { name: "About", exact: true }).click();
+    const link = page.getByRole("link", { name: COPY.aboutNotices });
+    const [notices] = await Promise.all([context.waitForEvent("page"), link.click()]);
+    await expect(notices).toHaveURL(server.origin + "/notices.txt");
+    const contents = notices.locator("body");
+    await expect(contents).toContainText("GNU AFFERO GENERAL PUBLIC LICENSE");
+    await expect(contents).toContainText("Supplemental notices for the reader");
+    await expect(contents).toContainText("UNICODE LICENSE V3");
+    await expect(contents).toContainText("package: preact@");
+    await expect(contents).toContainText("package: workbox-precaching@");
+    if (process.env.QRWARDEN_COMMIT && process.env.QRWARDEN_COMMIT !== "0".repeat(40)) {
+      await expect(contents).toContainText("/archive/" + process.env.QRWARDEN_COMMIT + ".tar.gz");
+    }
+    expect(await notices.evaluate(() => window.opener === null)).toBe(true);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a fresh install can decode an image after its origin goes away", async ({ page, baseURL }) => {
+  const server = await serveInstallation(baseURL);
+  try {
+    await page.goto(server.origin);
+    await expect(page.locator(".offline-ready")).toBeVisible({ timeout: 25_000 });
+    await server.stop();
+    await page.locator('input[type="file"]').setInputFiles(corpus("before-at"));
+    await expect(page.locator(".destination-origin")).toContainText("books.example.org", { timeout: 20_000 });
+  } finally {
+    await server.stop();
+  }
+});
 
 test("startup can show legacy share recovery when history writes fail", async ({ page }) => {
   await page.addInitScript(() => {
@@ -52,9 +54,11 @@ test("startup can show legacy share recovery when history writes fail", async ({
   await expect(page.locator('input[type="file"]')).toBeEnabled();
 });
 
-test("first offline installation preserves the active selection through claim", async ({
-  page, baseURL,
-}) => {
+async function checkSelectionThroughClaim(
+  page: Page,
+  baseURL: string | undefined,
+  timing: "normal" | "after timeout",
+): Promise<void> {
   let release!: () => void;
   const barrier = new Promise<void>((resolve) => { release = resolve; });
   let held = false;
@@ -66,6 +70,7 @@ test("first offline installation preserves the active selection through claim", 
     return true;
   });
   try {
+    if (timing === "after timeout") await page.clock.install();
     await page.goto(server.origin);
     const picker = page.locator('input[type="file"]');
     await expect(picker).toBeEnabled();
@@ -74,6 +79,14 @@ test("first offline installation preserves the active selection through claim", 
     await expect(options.first()).toBeVisible();
     await expect.poll(() => held).toBe(true);
     expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
+    if (timing === "after timeout") {
+      // Advance only the page's activation wait. The real worker is still
+      // installing and cannot claim this origin until the server releases it.
+      await page.clock.fastForward(30_000);
+      await expect(page.locator(".offline-incomplete")).toBeAttached();
+      await expect(options).toHaveCount(2);
+      await expect(options.first()).toBeEnabled();
+    }
     release();
     // The ready strip is intentionally hidden during selection.
     await expect(page.locator(".offline-ready")).toBeAttached({ timeout: 20_000 });
@@ -84,6 +97,14 @@ test("first offline installation preserves the active selection through claim", 
     release();
     await server.stop();
   }
+}
+
+test("first offline installation preserves the active selection through claim", async ({ page, baseURL }) => {
+  await checkSelectionThroughClaim(page, baseURL, "normal");
+});
+
+test("a first claim after the activation timeout preserves the active selection", async ({ page, baseURL }) => {
+  await checkSelectionThroughClaim(page, baseURL, "after timeout");
 });
 
 test("recovers a failed first reader install and scans in a fresh offline tab", async ({

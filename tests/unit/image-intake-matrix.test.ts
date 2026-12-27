@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { STARTUP_TIMEOUT_MS } from "../../src/decoder";
 import {
@@ -10,6 +10,11 @@ import type {
   DecoderRequest,
   DecoderResponse,
 } from "../../src/decoder/workerProtocol";
+
+const identity = "qrwarden-decoder:test";
+beforeEach(() => {
+  vi.stubGlobal("__QRWARDEN_DECODER_ID__", identity);
+});
 
 class IdleWorker extends EventTarget {
   readonly postMessage = vi.fn();
@@ -182,7 +187,7 @@ describe("image intake validation matrix", () => {
       });
 
       controller.choose([fileLike(1, "image/png")]);
-      worker.emit({ type: "ready" });
+      worker.emit({ type: "ready", identity });
       await new Promise((resolve) => setTimeout(resolve, 0));
       await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -272,7 +277,7 @@ it("retires an earlier worker even when its replacement fails validation", async
     onResult,
   });
   controller.choose([fileLike(42, "image/png")]);
-  worker.emit({ type: "ready" });
+  worker.emit({ type: "ready", identity });
   controller.choose([fileLike(1, "text/plain")]);
   await new Promise((resolve) => setTimeout(resolve, 0));
 

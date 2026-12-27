@@ -245,6 +245,7 @@ export function reportAsText(input: ReportTextInput): string {
       lines.push(`  ${COPY.reportBeforeAtHidden}`);
     }
     if (
+      value !== COPY.reportHiddenValue &&
       !isUrlNamesField(report, field) &&
       field.omittedCount !== undefined &&
       field.omittedCount > 0

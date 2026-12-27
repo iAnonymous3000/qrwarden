@@ -9,10 +9,12 @@ import process from "node:process";
 import { gzipSync } from "node:zlib";
 
 import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
+import { runtimeNotices } from "./release/generate-license-report.mjs";
 import { checkKeyFile } from "./release/release-identity.mjs";
 import { documentPolicyMeta, expectedCspForClass } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
+const commit = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
 const EXPECTED_WASM_SHA256 =
   "98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1";
 const MAX_COMPRESSED_PRECACHE_BYTES = 2 * 1024 * 1024;
@@ -69,6 +71,7 @@ await writeFile(indexFile, html.replace("<head>", () =>
 ));
 
 const builtServiceWorker = path.join(DIST, "sw.js");
+await writeFile(path.join(DIST, "notices.txt"), await runtimeNotices(process.cwd(), commit), { flag: "wx" });
 // Only the closed artifact contract chooses precache inputs. The build
 // already walks every file and computes all metadata locally, so it needs
 // neither a second glob allowlist nor a general-purpose bundler injector.
@@ -124,9 +127,8 @@ const permissionRegistry = JSON.parse(
 const permissions = permissionRegistry.directives
   .map(({ name, allow }) => `${name}=(${allow === "self" ? "self" : ""})`)
   .join(", ");
-const releaseId = `v${process.env.npm_package_version ?? "0.1.0"}+${
-  process.env.QRWARDEN_COMMIT ?? "0000000000000000000000000000000000000000"
-}`;
+const { version } = JSON.parse(await readFile(path.resolve("package.json"), "utf8"));
+const releaseId = `v${version}+${commit}`;
 function requiredCsp(cspClass) {
   const policy = expectedCspForClass(artifactContract.cspClasses, cspClass);
   if (policy === null) throw new Error(`CSP class ${cspClass} must define a policy`);
@@ -177,6 +179,10 @@ ${documentHeaders}
 
 /app.webmanifest
   Cache-Control: no-cache, must-revalidate
+
+/notices.txt
+  Cache-Control: no-cache, must-revalidate
+  Content-Type: text/plain; charset=utf-8
 
 /.well-known/qrwarden-release-key.pub
   Cache-Control: no-cache, must-revalidate

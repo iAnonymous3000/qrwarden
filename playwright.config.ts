@@ -33,7 +33,7 @@ export default defineConfig({
   // Independent loopback servers isolate redeployment swaps. Keep each
   // spec serial and leave headroom for the time-limited Pages build.
   workers: process.env.CI ? 2 : 1,
-  reporter: "line",
+  reporter: [["line"], ["./tests/browser/cameraPreviewReporter.ts"]],
   use: {
     baseURL: browserBaseURL,
     serviceWorkers: "allow",

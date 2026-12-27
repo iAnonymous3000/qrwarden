@@ -12,11 +12,13 @@ Camera capture, file selection, clipboard paste and drag and drop pass images di
 
 When there are several codes, the chooser draws a map from their positions. It does not display the original image or the code patterns. A screenshot can still reveal positions, code types and website hostnames. The live camera view and any details you reveal are visible to someone watching or recording your screen.
 
+QRWarden hides personal details such as email recipients, subjects, message bodies and precise coordinates until you reveal them. Returning after the app is hidden masks them again. A site name can still identify a person. Review the redacted summary before sharing it.
+
 The interface is in English. QRWarden does not read or store your language preferences. Decoded text keeps its original language.
 
 QRWarden may store one device-local appearance preference, `light` or `dark`, in browser storage after the user changes the theme. That preference contains no scan contents or report data, and clearing site data removes it.
 
-Separately, the service worker caches application files for verified offline use, and a short-lived release identifier may be held in session storage while an update activates. Neither storage path contains decoded images, payloads, reports, or destinations.
+Separately, the service worker caches application files, including the local license notices, for verified offline use, and a short-lived release identifier may be held in session storage while an update activates. Neither storage path contains decoded images, payloads, reports, or destinations.
 
 QRWarden checks offline files when opening or reloading an installed copy and when preparing an update after the open tabs report they are ready. If a file is missing or differs from the version being checked, QRWarden can request that version's application files from the same host. Repair requests use fixed paths from the build manifest and omit referrers. They never include the page's query string or your scan. If the decoder disappears during a scan, QRWarden offers a reload instead of downloading a replacement during inspection.
 

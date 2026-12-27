@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
+import { assertReleaseVersion } from "./release/release-contract.mjs";
 
 const root = new URL("../", import.meta.url);
 const errors = [];
@@ -35,6 +36,7 @@ const readerIntegrity =
 
 const packageJson = await json("package.json");
 if (packageJson) {
+  assertReleaseVersion(packageJson.version);
   equal(packageJson.engines, { node: "24.18.0", npm: "11.16.0" }, "package engines");
   if (packageJson.packageManager !== "npm@11.16.0") errors.push("packageManager must be npm@11.16.0");
   equal(
@@ -92,6 +94,8 @@ if (packageJson) {
 
 const packageLock = await json("package-lock.json");
 if (packageLock) {
+  equal(packageLock.version, packageJson?.version, "lockfile application version");
+  equal(packageLock.packages?.[""]?.version, packageJson?.version, "locked root package version");
   if (packageLock.lockfileVersion !== 3 || packageLock.requires !== true) {
     errors.push("package-lock.json must be a lockfileVersion 3 dependency graph");
   }
@@ -179,7 +183,7 @@ const expectedManifest = {
   id: "/qrwarden",
   name: "QRWarden",
   short_name: "QRWarden",
-  version: "0.1.0",
+  version: packageJson?.version,
   description: "Scan and inspect QR codes on your device before you act.",
   lang: "en",
   dir: "ltr",
@@ -334,6 +338,7 @@ if (artifact) {
       "document",
       "not-found",
       "manifest",
+      "runtime-notices",
       "decoder-worker",
       "service-worker",
       "reader-wasm",
@@ -383,6 +388,7 @@ if (artifact) {
     const critical = {
       document: ["exact:/", 200, "text/html; charset=utf-8", "revalidate", "document", true, true],
       "not-found": ["exact:/404", 200, "text/html; charset=utf-8", "revalidate", "document", true, false],
+      "runtime-notices": ["preserve-path", 200, "text/plain; charset=utf-8", "revalidate", "none", true, true],
       "decoder-worker": ["preserve-path", 200, "text/javascript; charset=utf-8", "revalidate", "decoder-worker", true, true],
       "service-worker": ["preserve-path", 200, "text/javascript; charset=utf-8", "revalidate", "service-worker", true, false],
       "platform-headers": ["no-public-body", 404, null, "infrastructure", "none", false, false],

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import process from "node:process";
 
 import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
+import { runtimeNotices } from "./release/generate-license-report.mjs";
 import {
   assertExactCspForPath,
   documentPolicyMeta,
@@ -117,6 +119,18 @@ for (const name of REPORTING_HEADER_NAMES) {
 // real route unprotected while the check still passed. Require them on the
 // catch-all rule, which is what actually covers every route.
 const catchAllHeaderNames = new Map(catchAllRules[0].headers);
+const sourceRoot = path.resolve(import.meta.dirname, "..");
+const { version } = JSON.parse(await readFile(path.join(sourceRoot, "package.json"), "utf8"));
+const marker = catchAllHeaderNames.get("x-qrwarden-release");
+const revision = marker?.split("+")[1];
+if (!/^[0-9a-f]{40}$/u.test(revision ?? "") || marker !== `v${version}+${revision}` ||
+    (process.env.QRWARDEN_COMMIT && process.env.QRWARDEN_COMMIT !== revision)) {
+  throw new Error("common release marker differs from the application version or build revision");
+}
+const notices = await readFile(path.join(dist, "notices.txt"));
+if (!notices.equals(Buffer.from(await runtimeNotices(sourceRoot, revision)))) {
+  throw new Error("runtime notices differ from the locked licenses, source revision or reviewed data");
+}
 for (const expected of [
   "Referrer-Policy: no-referrer",
   "X-Content-Type-Options: nosniff",
@@ -142,8 +156,8 @@ for (const file of files) {
   if (effective.get("cache-control") !== contract.cacheClasses[rule.cacheClass]) {
     throw new Error(`cache policy does not match the contract for ${pathname}`);
   }
-  if (file.endsWith(".js") && effective.get("content-type") !== rule.mediaType) {
-    throw new Error(`JavaScript media type does not match the contract for ${pathname}`);
+  if ((file.endsWith(".js") || file === "notices.txt") && effective.get("content-type") !== rule.mediaType) {
+    throw new Error(`media type does not match the contract for ${pathname}`);
   }
   assertExactCspForPath({
     headers: effective,
@@ -168,30 +182,33 @@ if (
 ) {
   throw new Error("service-worker manifest injection did not complete");
 }
-// Testing the worker for a "sha384-" substring proved nothing: the worker's
-// own source builds that prefix in a template literal, so the check passed
-// whether or not a single precache entry carried integrity metadata. Recompute
-// the digests here and require the exact strings, which fails closed if an
-// entry is dropped, stale, or injected without integrity.
+// The finalizer injects canonical JSON *after* minification. Check both whole
+// arrays, including order and cardinality. Searching for individual digests
+// would accept two entries with their revisions or integrity values swapped.
+const precache = [];
 for (const file of files) {
   const rule = rules.find((candidate) => candidate.pattern.test(file));
   if (rule?.precache !== true) continue;
+  const url = publicUrl(file, rule.canonicalUrlRule);
+  if (url === null || typeof rule.mediaType !== "string") {
+    throw new Error(`incomplete precache mapping for ${file}`);
+  }
   const bytes = await readFile(path.join(dist, file));
-  const url = file === "index.html" ? "/" : `/${file}`;
   const revision = createHash("sha256").update(bytes).digest("hex");
   const integrity = `sha384-${createHash("sha384").update(bytes).digest("base64")}`;
-  // Matched without quotes: the manifest is minified output, so pinning the
-  // bundler's quote style would turn a future toolchain bump into a confusing
-  // "manifest omits /" build failure. The revision and integrity checks below
-  // carry the actual security weight and are encoding-independent.
-  if (!sw.includes(url)) {
-    throw new Error(`service-worker precache manifest omits ${url}`);
-  }
-  if (!sw.includes(revision)) {
-    throw new Error(`service-worker precache revision missing for ${url}`);
-  }
-  if (!sw.includes(integrity)) {
-    throw new Error(`service-worker precache integrity missing for ${url}`);
+  precache.push({ url, revision, integrity, size: bytes.byteLength, mediaType: rule.mediaType });
+}
+precache.sort((left, right) => Buffer.from(left.url).compare(Buffer.from(right.url)));
+if (precache.length === 0 || new Set(precache.map(({ url }) => url)).size !== precache.length) {
+  throw new Error("precache must contain unique routes");
+}
+const manifests = {
+  integrity: precache.map(({ url, revision, integrity }) => ({ url, revision, integrity })),
+  size: precache.map(({ url, size, mediaType }) => ({ url, size, mediaType })),
+};
+for (const [name, entries] of Object.entries(manifests)) {
+  if (sw.split(JSON.stringify(entries)).length !== 2) {
+    throw new Error(`service-worker precache ${name} manifest differs from dist`);
   }
 }
 

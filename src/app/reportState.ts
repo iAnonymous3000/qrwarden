@@ -1,12 +1,12 @@
 import type { ActionPolicy, AnalysisReport } from "../analyzer/types";
-import type { Quadrilateral } from "../decoder/types";
+import type { DecodeSource, Quadrilateral } from "../decoder/types";
 import { selectionPositionLabel, type RowPosition, type SelectionPosition } from "./selection";
 
 export interface Selection {
   readonly entries: readonly (RowPosition & {
     readonly originalIndex: number;
     readonly position: Quadrilateral;
-    readonly report: AnalysisReport | null;
+    readonly report: ReviewReport | null;
   })[];
   readonly width: number;
   readonly height: number;
@@ -31,6 +31,7 @@ export function selectionChoices({ entries, width, height }: Selection): readonl
 }
 
 export interface ReviewReport extends AnalysisReport {
+  readonly source?: DecodeSource;
   readonly choice?: ReviewChoice;
 }
 

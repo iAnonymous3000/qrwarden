@@ -142,6 +142,8 @@ test("phone data stays inert even when revealed", async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles(
     new URL("./fixtures/telephone.png", import.meta.url).pathname,
   );
+  await expect(page.locator("#field-value-number")).toHaveText("••••••••");
+  await page.getByRole("button", { name: "Reveal telephone number" }).tap();
   await expect(page.locator("#field-value-number")).toHaveText("+1-202-555-0103;ext=42");
   await page.getByRole("button", { name: /^Reveal original/ }).tap();
   await expect(page.locator("#field-value-original")).toHaveText("tel:+1-202-555-0103;ext=42");
