@@ -1488,7 +1488,26 @@ test("cold-launches the verified query-string shell while offline", async ({
   ).toBeVisible();
 });
 
-test("delivers a shared image through the installed share target", async ({
+test("the installed manifest offers local intake without an OS upload target", async ({ page }) => {
+  await gotoControlled(page);
+  // The document CSP intentionally forbids fetch. Check both the verified
+  // offline copy in this fresh context and the production server response.
+  const path = "/app.webmanifest";
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", path);
+  const installed: unknown = await page.evaluate(async (href) => {
+    const entry = await caches.match(href, { ignoreSearch: true });
+    if (!entry?.ok) throw new Error("Missing installation manifest");
+    return entry.json();
+  }, path);
+  const served = await page.request.get(path);
+  expect(served.ok()).toBe(true);
+  expect(installed).toEqual(await served.json());
+  expect(installed).toMatchObject({ id: "/qrwarden", start_url: "/" });
+  expect(installed).not.toHaveProperty("share_target");
+  await expect(page.locator('input[type=file]')).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
+});
+
+test("delivers an older installation’s intercepted share locally", async ({
   baseURL,
   browserName,
   page,
@@ -1737,4 +1756,10 @@ test("shows dedicated recovery copy for a busy share admission", async ({
     page.getByRole("button", { name: COPY.backToScanner }),
   ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("share-rejected")).toBe(false);
+  const [retry] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: COPY.chooseImage }).click(),
+  ]);
+  await retry.setFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
+  await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
 });

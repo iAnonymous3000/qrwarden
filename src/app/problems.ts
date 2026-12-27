@@ -86,6 +86,7 @@ export const PROBLEM_COPY: Readonly<Record<ProblemCode, ProblemCopy>> =
     "share-busy": {
       heading: COPY.shareBusyHeading,
       body: COPY.shareBusyBody,
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     },

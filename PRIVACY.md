@@ -1,6 +1,6 @@
 # Privacy
 
-> Use the camera or **Choose an image** to inspect a code locally. The [system share menu](#sharing-from-another-app) has a separate delivery path.
+> Use the camera or **Choose an image** to inspect a code locally. Skip the [system share menu](#sharing-from-another-app) if an older installation still appears there.
 
 This document describes the development source and intended canonical deployment. It is not notice that a canonical service is live. Before launch, the project must publish an effective date, the responsible operator or controller, the selected hosting provider, its handling and retention of ordinary request metadata, an applicable privacy-rights process, and a real contact route. Those facts remain unset rather than being replaced with guesses.
 
@@ -20,7 +20,9 @@ Opening or reloading an installed copy checks the offline files. If one is missi
 
 ## Sharing from another app
 
-Where supported, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image to the installed app as a multipart POST to `/share-target`. When QRWarden’s service worker handles that request, it parses the bounded body locally and hands the file to the receiving page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
+The current manifest does not register QRWarden in the system share menu. The browser can [update an installed manifest later](https://web.dev/articles/manifest-updates) than it updates the app itself. An older installation might still be offered as a share target. Open QRWarden and choose the image directly.
+
+On those older installations, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image to the installed app as a multipart POST to `/share-target`. When QRWarden’s service worker handles that request, it parses the bounded body locally and hands the file to the receiving page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
 
 If a browser sends this POST without a working service worker to intercept it, the app host may receive the image and filename, even if the host rejects the request. Use **Choose an image** for private images. Installing the app alone cannot guarantee interception.
 

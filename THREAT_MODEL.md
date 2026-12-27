@@ -18,7 +18,7 @@ QRWarden lets a person inspect untrusted QR input without that input causing nav
 
 Treat camera frames, files, system shares and decoded values as untrusted. The [scan lifecycle](docs/SCAN_LIFECYCLE.md) identifies who owns each resource. Camera and file controllers feed a disposable decoder worker. It checks file structure, rasterizes images, loads the local WASM reader, validates detected symbols and derives displayed text from bytes. The document receives bounded results. The analyzer constructs immutable reports. The renderer treats their values as text. Only explicit action brokers may copy or open a reviewed value.
 
-A supported share target is an incoming web request. A controlling worker limits the multipart body and hands the file to the page in memory using a one-time token. Without interception the request could reach the host. The app cannot retract such a request. Prefer direct file selection for private images.
+The current install manifest deliberately omits `share_target`. A system share from an older installation is an incoming web request. A controlling worker limits the multipart body and hands the file to the page in memory using a one-time token. Without interception the request could reach the host. The app cannot retract such a request. Prefer direct file selection for private images.
 
 The application origin, service worker, browser, operating system, Cloudflare static host, GitHub, npm packages, pinned build container, release tooling, signing ceremony, and DNSSEC trust anchor are distinct boundaries. Deployment secrets and the signing secret key never enter application code or artifacts.
 

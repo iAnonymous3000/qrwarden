@@ -29,7 +29,7 @@ QRWarden inspects QR codes entirely on the device. Decoding runs in a Web
 Worker (WebAssembly), and all analysis of the decoded content runs as
 JavaScript in the browser. QRWarden does not send the image or decoded
 payload to a server or contact a decoded destination for analysis.
-For the separate intake risk of an unhandled system share, see
+Older installations might still appear in the system share menu. See
 [Sharing from another app](../PRIVACY.md#sharing-from-another-app).
 Loading, updating or repairing application files can contact the app host.
 Decoding has no server-side fallback.

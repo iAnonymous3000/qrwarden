@@ -109,7 +109,7 @@ export const COPY = Object.freeze({
   chooseOneImageBody: "Drop one JPEG, PNG, or WebP image at a time.",
   shareBusyHeading: "Too many shared images.",
   shareBusyBody:
-    "QRWarden is already handling four shared images. Return to the app you shared from and try this image again after the earlier shares finish.",
+    "QRWarden couldn’t accept this share. Choose the image here to read it on this device.",
   shareMultipleFilesBody:
     "More than one image was shared. Choose a single JPEG, PNG or WebP image.",
   shareTooLargeBody:
@@ -301,9 +301,9 @@ export const COPY = Object.freeze({
   privacyNoLookupBody:
     "QRWarden reads the code using data included in the app. It doesn’t visit the site or check its reputation. Even a familiar name can be misleading.",
   privacyShareHeading:
-    "Sharing from another app",
+    "Images from another app",
   privacyShareBody:
-    "For private images, select “Choose an image” in QRWarden. The system Share menu sends a file to the installed app through a web request. QRWarden’s offline component handles it locally. If that component is missing, the request could reach the host.",
+    "Open QRWarden and use “Choose an image.” Older installations may still appear in the system Share menu. Using that menu could send the image and its filename to the app host if the browser can’t handle the request locally.",
   privacyNoHistoryHeading: "No scan history",
   privacyNoHistoryBody:
     "The current scan stays in memory. QRWarden doesn’t add it to a URL, a database or the offline cache. Your browser can keep app files, your theme choice and a temporary version number during updates.",

@@ -56,7 +56,7 @@ describe("problem recovery actions", () => {
   ] as const)("gives %s dedicated share copy and a scanner return", (problem, body) => {
     expect(PROBLEM_COPY[problem]).toMatchObject({
       body,
-      ...(problem !== "share-busy" && { imageFallback: true }),
+      imageFallback: true,
       dismissLabel: COPY.backToScanner,
       tone: "recovery",
     });

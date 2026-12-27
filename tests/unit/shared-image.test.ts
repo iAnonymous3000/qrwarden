@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { IMAGE_TYPES } from "../../src/image/policy";
 import { parseSharedImage } from "../../src/sw/sharedImage";
 
 function stalledShare(declaredBytes?: number) {
@@ -13,12 +12,26 @@ function stalledShare(declaredBytes?: number) {
 }
 
 describe("shared image intake", () => {
-  it("offers the same one-file types to the system and the picker", () => {
-    const manifest = JSON.parse(readFileSync("public/app.webmanifest", "utf8")) as {
-      share_target: { params: { files: unknown } };
-    };
-    expect(manifest.share_target.params.files).toEqual([{ name: "image", accept: IMAGE_TYPES }]);
+  it("does not register an upload path that can bypass the local reader", () => {
+    const manifest: unknown = JSON.parse(readFileSync("public/app.webmanifest", "utf8"));
+    expect(manifest).not.toHaveProperty("share_target");
   });
+
+  it.each(["image/jpeg", "image/png", "image/webp"])(
+    "still accepts %s locally from older installations", async (type) => {
+      const file = new File(["sample"], "local", { type });
+      const body = new FormData();
+      body.append("image", file);
+      const result = await parseSharedImage(new Request("https://qrwarden.test/share-target", {
+        method: "POST", body,
+      }));
+      expect(result.kind).toBe("image");
+      if (result.kind === "image") {
+        expect(result.file.type).toBe(type);
+        expect(await result.file.text()).toBe("sample");
+      }
+    },
+  );
 
   it("cancels an oversized declared body without waiting for any bytes", async () => {
     const { cancel, request } = stalledShare(26_000_000);

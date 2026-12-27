@@ -17,7 +17,7 @@ or take an action. Keep the following lifetimes separate.
 
 1. `src/image/policy.ts` limits intake to one supported file of at most
    25,000,000 bytes. A file drop cannot navigate away. Paste and drop
-   need the same available image choice as the picker. System shares
+   need the same available image choice as the picker. System shares from older installations
    have a separate bounded queue and wait for a visible, unlocked home
    view with no pending picker. See [the sharing limits](../PRIVACY.md#sharing-from-another-app).
 2. `src/decoder/workerClient.ts` separates worker startup from each

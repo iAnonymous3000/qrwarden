@@ -1,7 +1,7 @@
 import { imageFileProblem, MAX_FILE_BYTES } from "../image/policy";
 import type { SharePayload } from "./protocol";
 
-// The manifest sends a single file. Allow space for its name, disposition,
+// Earlier manifests requested one file. Allow space for its name, disposition,
 // boundary and headers without admitting an unbounded second form field.
 const MAX_FORM_BYTES = MAX_FILE_BYTES + 64 * 1024;
 const PARSE_TIMEOUT_MS = 10_000;

@@ -26,7 +26,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Dedicated Pixel, narrow-Android, 280px-reflow, and iPhone browser projects covering touch targets, responsive review flows, dialogs, multi-code selection, and short-landscape camera use.
 - Micro QR, rMQR, Data Matrix, and Aztec decoding behind per-symbology canonical-verification profiles with reader-verified identifiers, version allowlists, and generated corpus fixtures.
 - A pinned link-shortener signal that flags redirect services as hidden destinations, with corpus and analyzer coverage.
-- Web Share Target intake for installed instances: a shared image is handed to the redirected document as an in-memory message, is never written to storage, and re-enters the standard bounded image pipeline.
+- The installation manifest no longer registers for system file shares. On older installations a worker that intercepts one still passes the image to the reader in memory. Select the image in QRWarden to avoid a possible upload when no worker is available.
 - Paste-from-clipboard image intake on the home view, haptic acknowledgment on camera detections, and a user-initiated plain-text report copy that always excludes sensitive values.
 - An offline signal glossary view plus per-signal "What this means" explainers, exhaustively typed against the analyzer signal codes.
 - English interface copy and parameterized messages are covered by a source and rendered text contract.
