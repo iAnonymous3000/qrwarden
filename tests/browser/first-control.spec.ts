@@ -1,5 +1,6 @@
 import { createServer, get } from "node:http";
 import { expect, test } from "@playwright/test";
+import { COPY } from "../../src/copy";
 
 const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
 
@@ -40,6 +41,16 @@ async function serveInstallation(
     },
   };
 }
+
+test("startup can show legacy share recovery when history writes fail", async ({ page }) => {
+  await page.addInitScript(() => {
+    history.replaceState = () => { throw new DOMException("Blocked", "SecurityError"); };
+  });
+  await page.goto("/?share-rejected=busy");
+  await expect(page.getByRole("heading", { name: COPY.shareBusyHeading })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#startup")).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toBeEnabled();
+});
 
 test("first offline installation preserves the active selection through claim", async ({
   page, baseURL,

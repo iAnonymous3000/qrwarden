@@ -788,6 +788,7 @@ interface ParkedShare {
   readonly token: string;
   readonly payload: SharePayload;
   readonly expires: number;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 // Shares whose resulting client cannot be identified wait here under the
@@ -795,7 +796,8 @@ interface ParkedShare {
 // queue so an invalid share still reaches its own document as an error.
 // Token correlation, rather than multipart parse or navigation order, keeps
 // simultaneous id-less shares paired when their bodies settle out of order.
-// The deadline keeps an unclaimed share from outliving its navigation.
+// Drop references on a timer while the worker is running. A suspended
+// worker can miss that timer, so admission and delivery also enforce expiry.
 const pendingShares: ParkedShare[] = [];
 // Admission is reserved before multipart parsing and retained while the
 // payload waits for its redirect document. This single ownership set bounds
@@ -806,14 +808,17 @@ function releaseShareAdmission(token: string): void {
   admittedShares.delete(token);
 }
 
+function removeParkedShare(index: number): SharePayload {
+  const share = pendingShares.splice(index, 1)[0]!;
+  clearTimeout(share.timer);
+  releaseShareAdmission(share.token);
+  return share.payload;
+}
+
 function pruneExpiredShares(): void {
   const now = Date.now();
   for (let index = pendingShares.length - 1; index >= 0; index -= 1) {
-    const share = pendingShares[index]!;
-    if (now >= share.expires) {
-      pendingShares.splice(index, 1);
-      releaseShareAdmission(share.token);
-    }
+    if (now >= pendingShares[index]!.expires) removeParkedShare(index);
   }
 }
 
@@ -836,6 +841,7 @@ function parkShare(token: string, payload: SharePayload): void {
     token,
     payload,
     expires: Date.now() + SHARE_TARGET_PENDING_TTL_MS,
+    timer: setTimeout(() => takePendingShare(token), SHARE_TARGET_PENDING_TTL_MS),
   });
 }
 
@@ -845,15 +851,14 @@ function takePendingShare(token: string): SharePayload | null {
   if (index < 0) {
     return null;
   }
-  const share = pendingShares.splice(index, 1)[0]!;
-  releaseShareAdmission(share.token);
-  return share.payload;
+  return removeParkedShare(index);
 }
 
 interface PendingPull {
   readonly token: string;
   readonly source: Client | ServiceWorker | MessagePort;
   readonly expires: number;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 // The redirected document posts PULL_SHARED_IMAGE exactly once, and nothing
@@ -862,10 +867,16 @@ interface PendingPull {
 // cannot cross-wire concurrent deliveries.
 const pendingPulls: PendingPull[] = [];
 
+function removeParkedPull(index: number): PendingPull["source"] {
+  const pull = pendingPulls.splice(index, 1)[0]!;
+  clearTimeout(pull.timer);
+  return pull.source;
+}
+
 function pruneExpiredPulls(): void {
   const now = Date.now();
   for (let index = pendingPulls.length - 1; index >= 0; index -= 1) {
-    if (now >= pendingPulls[index]!.expires) pendingPulls.splice(index, 1);
+    if (now >= pendingPulls[index]!.expires) removeParkedPull(index);
   }
 }
 
@@ -881,6 +892,7 @@ function parkPull(token: string, source: PendingPull["source"]): void {
     token,
     source,
     expires: Date.now() + SHARE_TARGET_PENDING_TTL_MS,
+    timer: setTimeout(() => dropPendingPull(token), SHARE_TARGET_PENDING_TTL_MS),
   });
 }
 
@@ -890,13 +902,13 @@ function takePendingPull(token: string): PendingPull["source"] | null {
   if (index < 0) {
     return null;
   }
-  return pendingPulls.splice(index, 1)[0]!.source;
+  return removeParkedPull(index);
 }
 
 function dropPendingPull(token: string): void {
   for (let index = pendingPulls.length - 1; index >= 0; index -= 1) {
     if (pendingPulls[index]!.token === token) {
-      pendingPulls.splice(index, 1);
+      removeParkedPull(index);
     }
   }
 }

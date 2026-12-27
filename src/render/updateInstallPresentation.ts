@@ -1,5 +1,4 @@
 import { COPY } from "../copy";
-import type { OfflineState } from "../sw/client";
 
 export type UpdateActivationFeedback = "busy" | "started" | "deferred" | "unavailable" | null;
 
@@ -10,15 +9,16 @@ export interface UpdateInstallPresentation {
 }
 
 export function presentUpdateInstall(options: {
-  readonly offlineState: OfflineState;
+  readonly updateAvailable: boolean;
+  readonly canInstallWhileLocked: boolean;
   readonly locked: boolean;
   readonly home: boolean;
   readonly serviceWorkerAvailable: boolean;
   readonly feedback: UpdateActivationFeedback;
 }): UpdateInstallPresentation {
-  const visible =
-    options.offlineState === "update-ready" && options.serviceWorkerAvailable;
-  const screenAllowsInstall = visible && !options.locked && options.home;
+  const visible = options.updateAvailable && options.serviceWorkerAvailable;
+  const screenAllowsInstall = visible && options.home &&
+    (!options.locked || options.canInstallWhileLocked);
   const disabled =
     !screenAllowsInstall ||
     options.feedback === "started" ||

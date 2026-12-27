@@ -421,6 +421,42 @@ describe("service-worker share-target delivery", () => {
     expect(redirectedDocument.postMessage).not.toHaveBeenCalled();
   });
 
+  it("releases unclaimed files while idle and cancels cleanup when claimed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const harness = await loadWorker();
+    const fetchHandler = harness.handlers.get("fetch")!;
+    const message = harness.handlers.get("message")!;
+    const start = Date.now();
+    const claimed = dispatchSharePost(fetchHandler);
+    const expired = dispatchSharePost(fetchHandler);
+    await Promise.all([...claimed.lifetime, ...expired.lifetime]);
+    expect(vi.getTimerCount()).toBe(2);
+    const recipient = messageClient("recipient");
+    dispatchPull(message, recipient, claimed.token);
+    expect(sharedImageMessages(recipient)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // No admission or pull wakes the worker during expiry. Even if the
+    // system clock subsequently jumps backwards, the payload is gone.
+    await vi.advanceTimersByTimeAsync(SHARE_TTL_MS);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.setSystemTime(start);
+    dispatchPull(message, recipient, expired.token);
+    expect(sharedImageMessages(recipient)).toHaveLength(1);
+  });
+
+  it("cancels a raced-ahead pull's cleanup as soon as the direct delivery succeeds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const harness = await loadWorker();
+    const recipient = messageClient("recipient");
+    harness.clientsGet.mockResolvedValue(recipient);
+    const posted = dispatchSharePost(harness.handlers.get("fetch")!, { resultingClientId: recipient.id });
+    dispatchPull(harness.handlers.get("message")!, recipient, posted.token);
+    await Promise.all(posted.lifetime);
+    expect(sharedImageMessages(recipient)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("delivers through the resulting client id and leaves nothing to pull", async () => {
     const harness = await loadWorker();
     const fetchHandler = harness.handlers.get("fetch");

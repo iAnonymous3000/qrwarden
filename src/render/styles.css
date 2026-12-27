@@ -150,6 +150,7 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
 .offline-strip { display: flex; align-items: center; justify-content: center; gap: .6rem; margin: .8rem auto 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
 .offline-strip:not(.offline-ready), .version-lock-banner { max-width: 45rem; background: var(--soft); padding: .8rem 1rem; border: 1px solid var(--edge); border-radius: .8rem; }
 .offline-strip > span:nth-child(2) { flex: 1; min-width: 0; }
+.offline-update-copy { display: block; }
 .offline-strip strong { color: var(--ink); font-weight: 620; }
 .status-dot { width: 9px; height: 9px; flex: 0 0 auto; border: 2px solid currentColor; border-radius: 50%; }
 .offline-ready .status-dot { color: var(--muted); background: currentColor; }
@@ -161,7 +162,7 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
 .version-lock-banner { display: flex; align-items: center; gap: 1rem; margin: .75rem auto; background: var(--info-surface); }
 .version-lock-banner > div { min-width: 0; flex: 1; }
 .version-lock-banner p { margin: .15rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.45; }
-.version-lock-region:not(:empty) ~ .offline-strip { display: none; }
+.version-lock-region:not(:empty) ~ .offline-strip:not([data-recovery]) { display: none; }
 
 .hero { width: min(100%, 48rem); margin-inline: auto; text-align: center; }
 .scan-mark { display: block; width: 7.5rem; height: auto; margin: 0 auto 1.15rem; fill: currentColor; }

@@ -10,15 +10,10 @@ import "./render/styles.css";
 import { createBrowserThemeController } from "./render/theme";
 import {
   replayServiceWorkerStatus,
-  requestPendingShare,
   ServiceWorkerClient,
   type OfflineState,
 } from "./sw/client";
-import { readShareDeliveryMessage } from "./sw/protocol";
-import {
-  shareAdmissionRejectionFromUrl,
-  sharePendingTokenFromUrl,
-} from "./sw/shareToken";
+import { startShareDelivery, type ShareDelivery } from "./sw/shareDelivery";
 
 declare const __QRWARDEN_RELEASE_ID__: string;
 declare const __QRWARDEN_SIGNING_PUBLIC_KEY__: string;
@@ -26,6 +21,11 @@ declare const __QRWARDEN_SIGNING_FINGERPRINT__: string;
 declare const __QRWARDEN_DNS_KEY_OWNER__: string;
 declare const __QRWARDEN_SOURCE_REPOSITORY__: string | null;
 
+// A misconfigured host might serve index.html on an arbitrary path. Only
+// start on a route covered by the document policy and update coordinator.
+if (location.pathname !== "/" && location.pathname !== "/index.html") {
+  throw new Error("Unsupported application path");
+}
 const root = document.getElementById("app");
 if (root === null) {
   throw new TypeError("Missing application root");
@@ -49,51 +49,10 @@ const emit = (detail: AppStatusDetail): void => {
 
 let offlineState: OfflineState = "preparing";
 let locked = true;
+let updateAvailable = false;
+let canInstallWhileLocked = false;
 let serviceWorker: ServiceWorkerClient | null = null;
-
-// Share-target images arrive as an in-memory service-worker message for the
-// redirected document. The listener is installed before the first render so
-// browser-buffered messages cannot be dropped; App owns consumption gating.
-navigator.serviceWorker?.addEventListener("message", (event) => {
-  const message = readShareDeliveryMessage(event.data, __QRWARDEN_RELEASE_ID__);
-  if (message?.type === "SHARED_IMAGE") {
-    emit({ sharedImage: message.file });
-  } else if (message?.type === "SHARE_REJECTED") {
-    emit({ shareRejected: message.reason });
-  }
-});
-// addEventListener alone never enables the client message queue; without this
-// call a message posted before (or after) load is buffered forever.
-navigator.serviceWorker?.startMessages();
-
-// A share whose redirected document the worker could not identify waits in
-// worker memory behind an unguessable, per-share ?share-pending token. The
-// token carries no share data: it correlates this document with exactly one
-// parked payload even when simultaneous multipart parses finish out of order.
-// It is removed only once the pull was actually posted, so it neither persists
-// in history nor re-triggers after delivery — while a failed pull (missing or
-// redundant controller) keeps it for a reload within the parking deadline.
-const startupUrl = new URL(window.location.href);
-const pendingShareToken = sharePendingTokenFromUrl(startupUrl);
-const startupShareRejection = shareAdmissionRejectionFromUrl(startupUrl);
-// Only retire the script-free retry once the real interface has mounted.
-document.getElementById("startup")?.remove();
-
-if (startupShareRejection !== null) {
-  startupUrl.search = "";
-  history.replaceState(history.state, "", startupUrl);
-}
-if (pendingShareToken !== null) {
-  if (
-    requestPendingShare(
-      navigator.serviceWorker?.controller ?? null,
-      pendingShareToken,
-    )
-  ) {
-    startupUrl.searchParams.delete("share-pending");
-    history.replaceState(history.state, "", startupUrl);
-  }
-}
+let shareDelivery: ShareDelivery | null = null;
 
 const smokeDecoder = async (): Promise<boolean> => {
   let client: DecoderWorkerClient | null = null;
@@ -116,16 +75,22 @@ if (import.meta.env.DEV) {
   serviceWorker = new ServiceWorkerClient({
     loadedRelease: __QRWARDEN_RELEASE_ID__,
     scriptURL: trustedScripts.serviceWorker,
-    isIdle: () => bridge.isIdle(),
-    onLockChange: (next, keepScan) => {
+    // A posted pull has not yet transferred ownership to App's intake queue.
+    isIdle: () => shareDelivery?.pending === false && bridge.isIdle(),
+    onLockChange: (next, keepScan, recovery) => {
       locked = next;
-      emit({ locked: next, keepScan });
+      canInstallWhileLocked = recovery;
+      emit({ locked, keepScan, canInstallWhileLocked });
     },
-    onState: (next) => {
+    onState: (next, available) => {
       offlineState = next;
-      emit({ offlineState: next });
+      updateAvailable = available;
+      emit({ offlineState, updateAvailable, canInstallWhileLocked });
     },
-    dropReport: () => bridge.dropReport(),
+    dropReport: () => {
+      shareDelivery?.discard();
+      bridge.dropReport();
+    },
     decoderSmoke: smokeDecoder,
   });
 }
@@ -148,9 +113,15 @@ render(
   root,
 );
 
-if (startupShareRejection !== null) {
-  queueMicrotask(() => emit({ shareRejected: startupShareRejection }));
-}
+shareDelivery = startShareDelivery(__QRWARDEN_RELEASE_ID__, (payload) =>
+  emit(payload.kind === "image"
+    ? { sharedImage: payload.file }
+    : { shareRejected: payload.reason }),
+);
+
+// Only retire the script-free retry after the real interface has mounted
+// and started receiving any buffered share messages.
+document.getElementById("startup")?.remove();
 
 // Render the locked shell before service-worker registration or state queries.
 // Slow mobile storage and lifecycle APIs must not leave a blank page, while no
@@ -166,6 +137,6 @@ if (serviceWorker !== null) {
 // Replay the authoritative snapshot after App's subscription is installed so
 // a synchronous startup state cannot be lost around the first commit.
 replayServiceWorkerStatus(
-  () => ({ offlineState, locked }),
+  () => ({ offlineState, locked, updateAvailable, canInstallWhileLocked }),
   (snapshot) => emit(snapshot),
 );

@@ -26,10 +26,10 @@ const mediaTypes = new Map([
 ]);
 
 // Redeployment tests replace the directory while the server is running.
-// A change in fingerprinted filenames changes the header rules as well.
-async function loadDeployment(previous) {
+// Even when the rules are identical, an interrupted copy can temporarily
+// remove an asset and restore it on the next request.
+async function loadDeployment() {
   const source = await readFile(path.join(DIST, "_headers"), "utf8");
-  if (previous?.source === source) return previous;
   const rules = parseHeaderRules(source);
   const routes = new Map();
   // Exact lookup avoids encoded aliases and case-insensitive file matches.
@@ -38,9 +38,10 @@ async function loadDeployment(previous) {
     const route = relative === "index.html" ? "/" : relative === "404.html" ? "/404" : `/${relative}`;
     routes.set(route, absolute);
   }
-  return { source, rules, routes };
+  return { rules, routes };
 }
-let deployment = await loadDeployment();
+// Reject a malformed initial deployment before listening.
+await loadDeployment();
 const notFound = await readFile(path.join(DIST, "404.html"));
 
 function sendNotFound(response, method) {
@@ -76,8 +77,9 @@ const server = createServer(async (request, response) => {
   const url = URL.parse(request.url ?? "/", `http://${HOST}:${PORT}`);
   if (url === null) return sendNotFound(response, method);
   const pathname = url.pathname;
+  let deployment;
   try {
-    deployment = await loadDeployment(deployment);
+    deployment = await loadDeployment();
   } catch {
     sendText(response, method, 503, "Deployment unavailable\n");
     return;

@@ -61,6 +61,8 @@ export interface RuntimeBridge {
 
 export interface AppStatusDetail {
   readonly offlineState?: OfflineState;
+  readonly updateAvailable?: boolean;
+  readonly canInstallWhileLocked?: boolean;
   readonly locked?: boolean;
   readonly keepScan?: boolean;
   readonly sharedImage?: File;
@@ -140,8 +142,6 @@ function offlineCopy(state: OfflineState): { heading: string; body?: string } {
         heading: COPY.offlineIncompleteHeading,
         body: COPY.offlineIncompleteBody,
       };
-    case "update-ready":
-      return { heading: COPY.updateReadyHeading, body: COPY.updateReadyBody };
     case "update-failed":
       return { heading: COPY.updateFailedHeading, body: COPY.updateFailedBody };
     case "preparing":
@@ -199,10 +199,12 @@ export function App(props: AppProps) {
   const viewHeadingRef = useRef<HTMLHeadingElement>(null);
   const firstView = useRef(true);
   const [offlineState, setOfflineState] = useState(props.initialOfflineState);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [canInstallWhileLocked, setCanInstallWhileLocked] = useState(false);
   const [locked, setLocked] = useState(props.initialLocked);
   const lockedRef = useRef(props.initialLocked);
-  // First control by the offline worker freezes actions, while the current
-  // local decoder can finish. All other locks cancel that work as well.
+  // First control and same-release rechecks can freeze actions while the
+  // current local decoder finishes. Other locks cancel that work as well.
   const scanSuspended = useRef(props.initialLocked);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
@@ -268,11 +270,11 @@ export function App(props: AppProps) {
   useLayoutEffect(() => {
     // Disabling Install while the worker votes removes keyboard focus. Give
     // it back on deferral unless the user has already moved elsewhere.
-    if (updateActivationFeedback === "deferred" && !locked && view.kind === "home" &&
-        document.activeElement === document.body) {
+    if (updateActivationFeedback === "deferred" && (!locked || canInstallWhileLocked) &&
+        view.kind === "home" && document.activeElement === document.body) {
       installRef.current?.focus({ preventScroll: true });
     }
-  }, [locked, updateActivationFeedback, view.kind]);
+  }, [locked, canInstallWhileLocked, updateActivationFeedback, view.kind]);
 
   const resetCameraTasks = (): void => {
     cameraTaskGeneration.current += 1;
@@ -557,16 +559,19 @@ export function App(props: AppProps) {
       const detail = (event as CustomEvent<AppStatusDetail>).detail;
       if (detail.offlineState !== undefined) {
         setOfflineState(detail.offlineState);
+      }
+      if (detail.updateAvailable !== undefined) {
+        setUpdateAvailable(detail.updateAvailable);
         // A waiting worker can release its prepare lease when another
         // tab is busy. Keep a visible outcome for the person who tried.
-        setUpdateActivationFeedback((current) =>
-          detail.offlineState === "update-ready" && (current === "started" || current === "deferred")
-            ? "deferred"
-            : null,
-        );
+        setUpdateActivationFeedback((current) => {
+          if (!detail.updateAvailable || (current !== "started" && current !== "deferred")) return null;
+          return lockedRef.current && !detail.canInstallWhileLocked ? current : "deferred";
+        });
       }
       if (detail.locked !== undefined) {
         lockedRef.current = detail.locked;
+        setCanInstallWhileLocked(detail.canInstallWhileLocked === true);
         scanSuspended.current = detail.locked && detail.keepScan !== true;
         setLocked(detail.locked);
         if (detail.locked && detail.keepScan) {
@@ -679,6 +684,7 @@ export function App(props: AppProps) {
     if (
       props.serviceWorker === null ||
       offlineState !== "ready" ||
+      updateAvailable ||
       locked ||
       view.kind !== "home"
     ) {
@@ -693,7 +699,7 @@ export function App(props: AppProps) {
       window.clearTimeout(timer);
       window.removeEventListener("online", check);
     };
-  }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, intakeRevision, view.kind]);
+  }, [cameraTaskRevision, locked, offlineState, updateAvailable, props.serviceWorker, intakeRevision, view.kind]);
 
   useEffect(() => {
     if (view.kind !== "camera" || viewRef.current !== view || work.suspended ||
@@ -875,7 +881,8 @@ export function App(props: AppProps) {
   // The visible workflow controls the affordance; the client rechecks the
   // full synchronous idle predicate before sending activation coordination.
   const updateInstall = presentUpdateInstall({
-    offlineState,
+    updateAvailable,
+    canInstallWhileLocked,
     locked,
     home: view.kind === "home",
     serviceWorkerAvailable: props.serviceWorker !== null,
@@ -1053,12 +1060,24 @@ export function App(props: AppProps) {
           </section>
         ) : null}
 
-        <div class={`offline-strip offline-${offlineState}`} role="status" aria-live="polite">
-          {!locked && (
+        <div
+          class={`offline-strip offline-${updateAvailable ? "update-ready" : offlineState}`}
+          data-recovery={canInstallWhileLocked ? "" : undefined}
+          role="status"
+          aria-live="polite"
+        >
+          {(!locked || canInstallWhileLocked) && (
             <>
               <span class="status-dot" aria-hidden="true" />
               <span>
-                <strong>{offline.heading}</strong>{offline.body && ` ${offline.body}`}
+                {!locked && (
+                  <span><strong>{offline.heading}</strong>{offline.body && ` ${offline.body}`}</span>
+                )}
+                {updateInstall.visible && (
+                  <span class="offline-update-copy">
+                    <strong>{COPY.updateReadyHeading}</strong> {COPY.updateReadyBody}
+                  </span>
+                )}
               </span>
             </>
           )}

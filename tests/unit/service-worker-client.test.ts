@@ -6,6 +6,7 @@ import {
   requestPendingShare,
   ServiceWorkerClient,
   type OfflineState,
+  type ServiceWorkerClientOptions,
   type WorkerState,
 } from "../../src/sw/client";
 
@@ -93,6 +94,7 @@ interface Harness {
     readonly register: ReturnType<typeof vi.fn>;
   };
   readonly windowHandlers: Map<string, EventHandler>;
+  readonly documentHandlers: Map<string, EventHandler>;
   readonly workerHandlers: Map<string, EventHandler>;
   readonly storage: Map<string, string>;
 }
@@ -146,20 +148,13 @@ function installHarness(worker: FakeWorker | null): Harness {
     registration,
     serviceWorkers,
     windowHandlers,
+    documentHandlers,
     workerHandlers,
     storage,
   };
 }
 
-function createClient(overrides: Partial<{
-  readonly loadedRelease: string;
-  readonly isIdle: () => boolean;
-  readonly onLockChange: (locked: boolean, keepScan: boolean) => void;
-  readonly onState: (state: OfflineState) => void;
-  readonly dropReport: () => void;
-  readonly decoderSmoke: () => Promise<boolean>;
-  readonly reload: () => void;
-}> = {}): ServiceWorkerClient {
+function createClient(overrides: Partial<Omit<ServiceWorkerClientOptions, "scriptURL">> = {}): ServiceWorkerClient {
   return new ServiceWorkerClient({
     loadedRelease: overrides.loadedRelease ?? RELEASE,
     scriptURL: "/sw.js",
@@ -216,23 +211,28 @@ describe("service-worker release gate races", () => {
     const data = { type: "CACHE_FILES_MISSING", release: RELEASE };
     message({ data, source: new FakeWorker(readyState()) });
     message({ data: { ...data, release: waitingState().releaseId }, source: worker });
-    expect(onState).toHaveBeenLastCalledWith("ready");
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
     message({ data, source: worker });
-    expect(onState).toHaveBeenLastCalledWith("incomplete");
+    expect(onState).toHaveBeenLastCalledWith("incomplete", false);
     expect(onLockChange).not.toHaveBeenCalled();
   });
 
   it("replays the latest status snapshot after the subscriber is installed", async () => {
-    let current = { offlineState: "preparing" as OfflineState, locked: true };
+    let current = {
+      offlineState: "preparing" as OfflineState, locked: true,
+      updateAvailable: false, canInstallWhileLocked: false,
+    };
     const publish = vi.fn();
 
     replayServiceWorkerStatus(() => current, publish);
-    current = { offlineState: "ready", locked: false };
+    current = { ...current, offlineState: "ready", locked: false, updateAvailable: true };
     await Promise.resolve();
 
     expect(publish).toHaveBeenCalledWith({
       offlineState: "ready",
       locked: false,
+      updateAvailable: true,
+      canInstallWhileLocked: false,
     });
   });
 
@@ -847,15 +847,125 @@ describe("service-worker release gate races", () => {
     const waiting = new FakeWorker(waitingState());
     const harness = installHarness(active);
     harness.registration.waiting = waiting;
-    const client = createClient();
+    const decoderSmoke = vi.fn(async () => true);
+    const onState = vi.fn();
+    const client = createClient({ decoderSmoke, onState });
 
     await expect(client.gate()).resolves.toEqual({
       controlsEnabled: true,
-      offlineState: "update-ready",
+      offlineState: "ready",
     });
+    expect(onState).toHaveBeenLastCalledWith("ready", true);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
     expect(harness.serviceWorkers.register).not.toHaveBeenCalled();
     expect(active.stateListenerAdds).toBe(0);
     expect(waiting.stateListenerAdds).toBe(0);
+  });
+
+  it.each([false, true])("reports incomplete offline files alongside a waiting update (detected during poll: %s)", async (duringPoll) => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(duringPoll ? readyState() : failedCacheState());
+    const harness = installHarness(active);
+    const waiting = new FakeWorker(waitingState());
+    const onState = vi.fn();
+    const client = createClient({ onState });
+    if (!duringPoll) harness.registration.waiting = waiting;
+    await client.gate();
+    if (duringPoll) {
+      harness.registration.waiting = waiting;
+      const poll = client.checkForUpdateWhenIdle();
+      harness.workerHandlers.get("message")!({
+        data: { type: "CACHE_FILES_MISSING", release: RELEASE }, source: active,
+      });
+      await poll;
+    }
+    expect(onState).toHaveBeenLastCalledWith("incomplete", true);
+    expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+  });
+
+  it("rechecks a pending active cache while a waiting update remains available", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState(false));
+    const harness = installHarness(active);
+    harness.registration.waiting = new FakeWorker(waitingState());
+    const onState = vi.fn();
+    const decoderSmoke = vi.fn(async () => true);
+    const client = createClient({ onState, decoderSmoke });
+    await expect(client.gate()).resolves.toEqual({ controlsEnabled: true, offlineState: "preparing" });
+    expect(onState).toHaveBeenLastCalledWith("preparing", true);
+    expect(decoderSmoke).not.toHaveBeenCalled();
+    active.response = readyState();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(onState).toHaveBeenLastCalledWith("ready", true);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
+    expect(harness.registration.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps cache loss reported during the reader check alongside a waiting update", async () => {
+    const active = new FakeWorker(readyState());
+    const harness = installHarness(active);
+    harness.registration.waiting = new FakeWorker(waitingState());
+    const onState = vi.fn();
+    const client = createClient({
+      onState,
+      decoderSmoke: async () => {
+        harness.workerHandlers.get("message")!({
+          data: { type: "CACHE_FILES_MISSING", release: RELEASE }, source: active,
+        });
+        return true;
+      },
+    });
+    await expect(client.gate()).resolves.toEqual({ controlsEnabled: true, offlineState: "incomplete" });
+    expect(onState).toHaveBeenCalledExactlyOnceWith("incomplete", true);
+  });
+
+  it("does not offer recovery or unlock over a controller replacement during the reader check", async () => {
+    const harness = installHarness(new FakeWorker(readyState()));
+    const replacement = new FakeWorker(waitingState());
+    harness.registration.waiting = replacement;
+    const onLockChange = vi.fn();
+    const reload = vi.fn();
+    const client = createClient({
+      onLockChange, reload,
+      decoderSmoke: async () => {
+        harness.registration.active = replacement;
+        harness.registration.waiting = null;
+        harness.serviceWorkers.controller = replacement;
+        return true;
+      },
+    });
+    await client.gate();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(onLockChange.mock.calls.every(([locked, , recovery]) => locked && !recovery)).toBe(true);
+    expect(harness.storage.get("qrwarden-update-check")).toBe(waitingState().releaseId);
+  });
+
+  it.each([false, true])("permits only update recovery if the current reader fails (post-reload: %s)", async (postReload) => {
+    const harness = installHarness(new FakeWorker(readyState()));
+    if (postReload) harness.storage.set("qrwarden-update-check", RELEASE);
+    const waiting = new FakeWorker(waitingState());
+    harness.registration.waiting = waiting;
+    const onState = vi.fn();
+    const onLockChange = vi.fn();
+    const dropReport = vi.fn();
+    const decoderSmoke = vi.fn(async () => false);
+    const client = createClient({ decoderSmoke, onState, onLockChange, dropReport });
+    await expect(client.gate()).resolves.toEqual({ controlsEnabled: false, offlineState: "update-failed" });
+    expect(onState).toHaveBeenLastCalledWith("update-failed", true);
+    expect(onLockChange).toHaveBeenLastCalledWith(true, false, true);
+    expect(dropReport).toHaveBeenCalledOnce();
+    expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+    const message = harness.workerHandlers.get("message")!;
+    const nonce = "a".repeat(32);
+    const release = waitingState().releaseId;
+    message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+    expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+    expect(client.activateWaitingUpdate()).toEqual({ status: "busy" });
+    message({ data: { type: "RELEASE_UPDATE_PREPARE", nonce, release }, source: waiting });
+    await vi.waitFor(() => expect(onLockChange).toHaveBeenLastCalledWith(true, false, true));
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    expect(decoderSmoke).toHaveBeenCalledTimes(2);
+    if (postReload) expect(harness.storage.get("qrwarden-update-check")).toBe(RELEASE);
   });
 
   it.each([false, true])("locks actions but retains first-claim work until the release is known (mismatch=%s)", async (mismatch) => {
@@ -1025,6 +1135,60 @@ describe("service-worker release gate races", () => {
     expect(active.stateListenerAdds).toBe(0);
   });
 
+  it("can verify a late first claim after an unwritable reload marker", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    active.state = "activating";
+    const harness = installHarness(null);
+    harness.registration.active = active;
+    const reload = vi.fn();
+    const onState = vi.fn();
+    const onLockChange = vi.fn();
+    const decoderSmoke = vi.fn(async () => true);
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: () => { throw new DOMException("Blocked", "SecurityError"); },
+    });
+    const client = createClient({ reload, onState, onLockChange, decoderSmoke });
+    await client.gate();
+    active.transition("activated");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+    harness.serviceWorkers.controller = active;
+    harness.workerHandlers.get("controllerchange")!({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first-install scan during a missed active reply before claim", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    active.state = "activating";
+    const harness = installHarness(null);
+    harness.registration.active = active;
+    const onLockChange = vi.fn();
+    const reload = vi.fn();
+    const client = createClient({ isIdle: () => false, onLockChange, reload });
+    await client.gate();
+    onLockChange.mockClear();
+    active.response = null;
+    active.transition("activated");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(onLockChange).toHaveBeenLastCalledWith(true, true, false);
+    active.response = readyState();
+    await vi.advanceTimersByTimeAsync(500);
+    harness.serviceWorkers.controller = active;
+    harness.workerHandlers.get("controllerchange")!({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLockChange).not.toHaveBeenCalledWith(true, false, false);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("defers the uncontrolled first-install reload until the runtime is idle", async () => {
     vi.useFakeTimers();
     const installing = new FakeWorker(null);
@@ -1056,6 +1220,126 @@ describe("service-worker release gate races", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(reload).toHaveBeenCalledOnce();
     expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it.each(["idle", "claim", "mismatch"] as const)(
+    "retains busy first-install work across foreground checks until %s",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const active = new FakeWorker(readyState());
+      active.state = "activating";
+      const harness = installHarness(null);
+      harness.registration.active = active;
+      const reload = vi.fn();
+      const dropReport = vi.fn();
+      const onState = vi.fn();
+      let idle = false;
+      const client = createClient({ isIdle: () => idle, reload, dropReport, onState });
+      await client.gate();
+      active.transition("activated");
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Reports, pending images and native pickers all retain their BUSY
+      // vote across these checks, even when clients.claim() never arrived.
+      harness.documentHandlers.get("visibilitychange")!({});
+      harness.windowHandlers.get("pageshow")!({ persisted: true });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(3);
+      expect(reload).not.toHaveBeenCalled();
+      expect(dropReport).not.toHaveBeenCalled();
+      expect(harness.storage.size).toBe(0);
+      expect(onState).toHaveBeenLastCalledWith("preparing", false);
+
+      if (outcome === "idle") idle = true;
+      if (outcome === "claim") {
+        harness.serviceWorkers.controller = active;
+        harness.workerHandlers.get("controllerchange")!({});
+      }
+      if (outcome === "mismatch") active.response = waitingState();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(reload).toHaveBeenCalledTimes(outcome === "claim" ? 0 : 1);
+      expect(dropReport).toHaveBeenCalledTimes(outcome === "mismatch" ? 1 : 0);
+      if (outcome === "claim") expect(onState).toHaveBeenLastCalledWith("ready", false);
+      else expect(harness.storage.get("qrwarden-update-check")).toBe(
+        outcome === "idle" ? RELEASE : waitingState().releaseId,
+      );
+    },
+  );
+
+  it("ignores an obsolete uncontrolled snapshot when first claim arrives during rechecking", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    active.state = "activating";
+    const harness = installHarness(null);
+    harness.registration.active = active;
+    const reload = vi.fn();
+    const dropReport = vi.fn();
+    const onState = vi.fn();
+    const client = createClient({ isIdle: () => false, reload, dropReport, onState });
+    await client.gate();
+    active.transition("activated");
+    await vi.advanceTimersByTimeAsync(0);
+    active.responseDelayMs = 100;
+    harness.documentHandlers.get("visibilitychange")!({});
+    await vi.advanceTimersByTimeAsync(50);
+    harness.serviceWorkers.controller = active;
+    harness.workerHandlers.get("controllerchange")!({});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("keeps a scan on first claim during same-worker cache verification", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    active.state = "activating";
+    const harness = installHarness(null);
+    harness.registration.active = active;
+    const locks: [boolean, boolean][] = [];
+    const client = createClient({
+      isIdle: () => false,
+      onLockChange: (locked, keep) => locks.push([locked, keep]),
+    });
+    await client.gate();
+    active.transition("activated");
+    await vi.advanceTimersByTimeAsync(0);
+    locks.length = 0;
+    active.responseDelayMs = 100;
+    harness.workerHandlers.get("message")!({
+      data: { type: "CACHE_VERIFICATION_COMPLETE", release: RELEASE }, source: active,
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    harness.serviceWorkers.controller = active;
+    harness.workerHandlers.get("controllerchange")!({});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(locks.at(-1)).toEqual([false, false]);
+    expect(locks.slice(0, -1).every(([locked, keep]) => locked && keep)).toBe(true);
+  });
+
+  it("retains the first-install idle veto after a transient registration lookup error", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    active.state = "activating";
+    const harness = installHarness(null);
+    harness.registration.active = active;
+    const reload = vi.fn();
+    const dropReport = vi.fn();
+    let idle = false;
+    const client = createClient({ isIdle: () => idle, reload, dropReport });
+    await client.gate();
+    active.transition("activated");
+    await vi.advanceTimersByTimeAsync(0);
+    harness.serviceWorkers.getRegistration.mockRejectedValueOnce(new DOMException("Blocked", "SecurityError"));
+    harness.documentHandlers.get("visibilitychange")!({});
+    await vi.advanceTimersByTimeAsync(500);
+    harness.windowHandlers.get("pageshow")!({ persisted: true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reload).not.toHaveBeenCalled();
+    expect(dropReport).not.toHaveBeenCalled();
+    idle = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("finishes a deferred first install without reloading once claim lands", async () => {
@@ -1132,15 +1416,15 @@ describe("service-worker release gate races", () => {
 describe("idle update checks", () => {
   it("does not send a network update check for each scan, but observes a local waiting release", async () => {
     const harness = installHarness(new FakeWorker(readyState()));
-    const states: OfflineState[] = [];
-    const client = createClient({ onState: (state) => states.push(state) });
+    const onState = vi.fn();
+    const client = createClient({ onState });
     await client.gate();
     await client.checkForUpdateWhenIdle();
     await client.checkForUpdateWhenIdle();
     harness.registration.waiting = new FakeWorker(waitingState());
     await client.checkForUpdateWhenIdle();
     expect(harness.registration.update).toHaveBeenCalledTimes(1);
-    expect(states.at(-1)).toBe("update-ready");
+    expect(onState).toHaveBeenLastCalledWith("ready", true);
   });
 
   it("checks again in a long-running tab without persisting scan or update timestamps", async () => {
@@ -1171,8 +1455,8 @@ describe("idle update checks", () => {
       harness.registration.installing = installing;
       return Promise.resolve();
     });
-    const states: OfflineState[] = [];
-    const client = createClient({ onState: (state) => states.push(state) });
+    const onState = vi.fn();
+    const client = createClient({ onState });
     await client.gate();
 
     const check = client.checkForUpdateWhenIdle();
@@ -1182,7 +1466,7 @@ describe("idle update checks", () => {
     installing.transition("installed");
     await check;
 
-    expect(states.at(-1)).toBe("update-ready");
+    expect(onState).toHaveBeenLastCalledWith("ready", true);
   });
 
   it("abandons an idle check whose new worker becomes redundant", async () => {
@@ -1266,7 +1550,7 @@ describe("waiting update activation", () => {
 
     await expect(client.gate()).resolves.toEqual({
       controlsEnabled: true,
-      offlineState: "update-ready",
+      offlineState: "ready",
     });
     idle = false;
 
@@ -1277,6 +1561,7 @@ describe("waiting update activation", () => {
   });
 
   it("reports started after messaging an idle waiting worker", async () => {
+    vi.useFakeTimers();
     const active = new FakeWorker(readyState());
     const waiting = new FakeWorker(waitingState());
     const harness = installHarness(active);
@@ -1291,7 +1576,52 @@ describe("waiting update activation", () => {
     });
   });
 
+  it.each(["scan", "reader recovery", "prepare in progress"] as const)(
+    "checks an unanswered update request while preserving %s",
+    async (situation) => {
+      vi.useFakeTimers();
+      const active = new FakeWorker(readyState());
+      const harness = installHarness(active);
+      const waiting = new FakeWorker(waitingState());
+      harness.registration.waiting = waiting;
+      const onState = vi.fn();
+      const onLockChange = vi.fn();
+      let idle = true;
+      const client = createClient({
+        onState, onLockChange, isIdle: () => idle,
+        decoderSmoke: async () => situation !== "reader recovery",
+      });
+      await client.gate();
+      expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+      onState.mockClear();
+      onLockChange.mockClear();
+      if (situation === "scan") idle = false;
+      if (situation === "prepare in progress") {
+        waiting.response = { ...waitingState(), transactionState: "preparing" };
+      }
+      await vi.advanceTimersByTimeAsync(2_000);
+      if (situation === "prepare in progress") {
+        expect(waiting.messages).toContainEqual({ type: "JOIN_UPDATE_STATE", loadedRelease: RELEASE });
+        expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+        expect(client.activateWaitingUpdate()).toEqual({ status: "busy" });
+        return;
+      }
+      if (situation === "scan") {
+        expect(onLockChange).toHaveBeenNthCalledWith(1, true, true, false);
+        expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+        expect(onState).toHaveBeenLastCalledWith("ready", true);
+        idle = true;
+      } else {
+        expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+        expect(onLockChange).toHaveBeenLastCalledWith(true, false, true);
+        expect(onState).toHaveBeenLastCalledWith("update-failed", true);
+      }
+      expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+    },
+  );
+
   it("restores a deferred waiting update as unlocked and retryable", async () => {
+    vi.useFakeTimers();
     const active = new FakeWorker(readyState());
     const waiting = new FakeWorker(waitingState());
     const harness = installHarness(active);
@@ -1317,13 +1647,16 @@ describe("waiting update activation", () => {
     });
     expect(locks.at(-1)).toBe(true);
     expect(waiting.messages).toContainEqual({ type: "READY", nonce, release });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledOnce();
+    expect(locks).not.toContain(false);
 
     message?.({
       data: { type: "RELEASE_UPDATE_PREPARE", nonce, release },
       source: waiting,
     });
 
-    await vi.waitFor(() => expect(states.at(-1)).toBe("update-ready"));
+    await vi.waitFor(() => expect(states.at(-1)).toBe("ready"));
     expect(states).not.toContain("update-failed");
     expect(locks.at(-1)).toBe(false);
     expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(2);
@@ -1366,6 +1699,25 @@ describe("waiting update activation", () => {
     expect(locks.at(-1) ?? false).toBe(false);
   });
 
+  it("keeps the active cache retry when the requesting worker immediately disappears", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState(false));
+    const harness = installHarness(active);
+    const onState = vi.fn();
+    const client = createClient({ onState });
+    await client.gate();
+    const waiting = new FakeWorker(waitingState());
+    waiting.throwsOnPost = true;
+    harness.workerHandlers.get("message")!({
+      data: { type: "PREPARE_UPDATE", nonce: "a".repeat(32), release: waitingState().releaseId },
+      source: waiting,
+    });
+    active.response = readyState();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(2);
+  });
+
   it("retains update-failed for a genuine activation failure", async () => {
     const active = new FakeWorker(readyState());
     const waiting = new FakeWorker(waitingState());
@@ -1398,6 +1750,65 @@ describe("waiting update activation", () => {
 
     await vi.waitFor(() => expect(states.at(-1)).toBe("update-failed"));
     expect(locks.at(-1)).toBe(false);
+  });
+
+  it.each(["removed", "replaced", "changed during check"] as const)(
+    "rechecks a failed prepare immediately when its worker was %s",
+    async (change) => {
+      vi.useFakeTimers();
+      const active = new FakeWorker(readyState());
+      const waiting = new FakeWorker(waitingState());
+      const replacement = new FakeWorker({ ...waitingState(), releaseId: `v0.3.0+${"3".repeat(40)}` });
+      const harness = installHarness(active);
+      harness.registration.waiting = waiting;
+      const onState = vi.fn();
+      const onLockChange = vi.fn();
+      const decoderSmoke = vi.fn(async () => true);
+      const client = createClient({ onState, onLockChange, decoderSmoke });
+      await client.gate();
+      onLockChange.mockClear();
+      const message = harness.workerHandlers.get("message")!;
+      const nonce = "b".repeat(32);
+      const release = waitingState().releaseId;
+      message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+      if (change === "changed during check") waiting.responseDelayMs = 100;
+      else harness.registration.waiting = change === "removed" ? null : replacement;
+      message({ data: { type: "ACTIVATION_FAILED", nonce, release }, source: waiting });
+      if (change === "changed during check") harness.registration.waiting = replacement;
+      await vi.advanceTimersByTimeAsync(100);
+      expect(decoderSmoke).toHaveBeenCalledTimes(2);
+      expect(onLockChange.mock.calls.filter(([locked]) => !locked)).toHaveLength(1);
+      expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+      expect(onState).toHaveBeenLastCalledWith("ready", change !== "removed");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onState).toHaveBeenCalledTimes(2);
+      expect(harness.storage.size).toBe(0);
+    },
+  );
+
+  it.each(["before", "during"] as const)("honors activation %s the failure check", async (timing) => {
+    vi.useFakeTimers();
+    const harness = installHarness(new FakeWorker(readyState()));
+    const waiting = new FakeWorker(waitingState());
+    harness.registration.waiting = waiting;
+    const reload = vi.fn();
+    const onLockChange = vi.fn();
+    const client = createClient({ reload, onLockChange });
+    await client.gate();
+    onLockChange.mockClear();
+    const message = harness.workerHandlers.get("message")!;
+    const nonce = "b".repeat(32);
+    const release = waitingState().releaseId;
+    message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+    const failed = () => message({ data: { type: "ACTIVATION_FAILED", nonce, release }, source: waiting });
+    if (timing === "during") failed();
+    harness.registration.waiting = null;
+    harness.registration.active = waiting;
+    if (timing === "before") failed();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(harness.storage.get("qrwarden-update-check")).toBe(release);
   });
 
   it("does not retry lease reconciliation forever when workers stop responding", async () => {
@@ -1511,10 +1922,94 @@ describe("waiting update activation", () => {
       source: waiting,
     });
     await vi.waitFor(() => expect(locks.at(-1)).toBe(false));
+    states.length = 0;
     harness.windowHandlers.get("pageshow")?.({ persisted: true });
-    await vi.waitFor(() => expect(states.at(-1)).toBe("update-ready"));
+    await vi.waitFor(() => expect(states.at(-1)).toBe("ready"));
     expect(locks.at(-1)).toBe(false);
   });
+
+  it.each(["silent workers", "lost registration", "a late reader check"] as const)(
+    "keeps manual recovery visible after an unresolved lease with %s",
+    async (failure) => {
+      vi.useFakeTimers();
+      const active = new FakeWorker(readyState());
+      const waiting = new FakeWorker(waitingState());
+      const harness = installHarness(active);
+      harness.registration.waiting = waiting;
+      const onLockChange = vi.fn();
+      const onState = vi.fn();
+      const decoderSmoke = vi.fn(async () => true);
+      const client = createClient({ onLockChange, onState, decoderSmoke });
+      await client.gate();
+      const message = harness.workerHandlers.get("message")!;
+      const nonce = "e".repeat(32);
+      const release = waitingState().releaseId;
+      message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+      await vi.advanceTimersByTimeAsync(59_000);
+      if (failure === "a late reader check") {
+        decoderSmoke.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
+          setTimeout(() => resolve(true), 4_000);
+        }));
+        message({ data: { type: "CACHE_VERIFICATION_COMPLETE", release: RELEASE }, source: active });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(decoderSmoke).toHaveBeenCalledTimes(2);
+      }
+      if (failure === "lost registration") {
+        harness.serviceWorkers.getRegistration.mockRejectedValueOnce(new Error("Unavailable"));
+        harness.documentHandlers.get("visibilitychange")!({});
+      } else {
+        active.response = null;
+      }
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+
+      // Cache readiness says nothing about the outcome of this lease.
+      active.response = readyState();
+      message({ data: { type: "CACHE_VERIFICATION_COMPLETE", release: RELEASE }, source: active });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+      expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+      expect(client.activateWaitingUpdate()).toEqual({ status: "busy" });
+
+      message({ data: { type: "RELEASE_UPDATE_PREPARE", nonce, release }, source: waiting });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onState).toHaveBeenLastCalledWith("ready", true);
+      expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    },
+  );
+
+  it.each(["ACTIVATION_FAILED", "ACTIVATION_COMMITTED"] as const)(
+    "honors %s if registration lookup fails while holding a lease",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const active = new FakeWorker(readyState());
+      const waiting = new FakeWorker(waitingState());
+      const harness = installHarness(active);
+      harness.registration.waiting = waiting;
+      const onLockChange = vi.fn();
+      const reload = vi.fn();
+      const client = createClient({ onLockChange, reload });
+      await client.gate();
+      const message = harness.workerHandlers.get("message")!;
+      const nonce = "d".repeat(32);
+      const release = waitingState().releaseId;
+      message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+      harness.serviceWorkers.getRegistration.mockRejectedValueOnce(new Error("Unavailable"));
+      harness.documentHandlers.get("visibilitychange")!({});
+      await vi.advanceTimersByTimeAsync(0);
+      message({ data: { type: outcome, nonce, release }, source: waiting });
+      await vi.advanceTimersByTimeAsync(30_000);
+      if (outcome === "ACTIVATION_COMMITTED") {
+        expect(reload).toHaveBeenCalledOnce();
+        expect(harness.storage.get("qrwarden-update-check")).toBe(release);
+        expect(onLockChange).toHaveBeenLastCalledWith(true, false, false);
+      } else {
+        expect(reload).not.toHaveBeenCalled();
+        expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(3);
+        expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+      }
+    },
+  );
 
   it("does not let stale lease reconciliation release a newer lease", async () => {
     vi.useFakeTimers();
@@ -1566,14 +2061,14 @@ describe("waiting update activation", () => {
     const waiting = new FakeWorker(waitingState());
     const harness = installHarness(active);
     harness.registration.waiting = waiting;
-    const states: OfflineState[] = [];
-    const client = createClient({ onState: (state) => states.push(state) });
+    const onState = vi.fn();
+    const client = createClient({ onState });
 
     await client.gate();
     harness.registration.waiting = null;
 
     expect(client.activateWaitingUpdate()).toEqual({ status: "unavailable" });
-    await vi.waitFor(() => expect(states.at(-1)).toBe("ready"));
+    await vi.waitFor(() => expect(onState).toHaveBeenLastCalledWith("ready", false));
     expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(2);
   });
 
@@ -1582,15 +2077,15 @@ describe("waiting update activation", () => {
     const waiting = new FakeWorker(waitingState());
     const harness = installHarness(active);
     harness.registration.waiting = waiting;
-    const states: OfflineState[] = [];
-    const client = createClient({ onState: (state) => states.push(state) });
+    const onState = vi.fn();
+    const client = createClient({ onState });
 
     await client.gate();
     waiting.throwsOnPost = true;
 
     expect(client.activateWaitingUpdate()).toEqual({ status: "unavailable" });
     harness.registration.waiting = null;
-    await vi.waitFor(() => expect(states.at(-1)).toBe("ready"));
+    await vi.waitFor(() => expect(onState).toHaveBeenLastCalledWith("ready", false));
     expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(2);
   });
 });
@@ -1634,6 +2129,77 @@ describe("cache verification while a scanner is busy", () => {
     return { active, harness, locks, client, rechecked, dropReport };
   }
 
+  it.each(["RELEASE_UPDATE_PREPARE", "NO_ACTIVE_PREPARE", "ACTIVATION_FAILED"] as const)(
+    "keeps the work that vetoes a concurrent prepare through %s",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const { client, locks, rechecked, harness, dropReport } = busyTab();
+      await client.gate();
+      locks.length = 0;
+      const waiting = new FakeWorker({ ...waitingState(), transactionState: "preparing" });
+      harness.registration.waiting = waiting;
+      const message = harness.workerHandlers.get("message")!;
+      const nonce = "a".repeat(32);
+      const release = waitingState().releaseId;
+      rechecked();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(waiting.messages).toContainEqual({ type: "JOIN_UPDATE_STATE", loadedRelease: RELEASE });
+      expect(locks.every(([locked, keep]) => locked && keep)).toBe(true);
+      if (outcome !== "NO_ACTIVE_PREPARE") {
+        message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+        expect(waiting.messages).toContainEqual({ type: "BUSY", nonce, release });
+      }
+      waiting.response = waitingState();
+      message({
+        data: outcome === "NO_ACTIVE_PREPARE" ? { type: outcome, release } : { type: outcome, nonce, release },
+        source: waiting,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(locks.at(-1)).toEqual([false, false]);
+      expect(locks.slice(0, -1).every(([locked, keep]) => locked && keep)).toBe(true);
+      expect(dropReport).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a BUSY vote made before the waiting worker's state query returns", async () => {
+    vi.useFakeTimers();
+    const { client, locks, rechecked, harness, dropReport } = busyTab();
+    await client.gate();
+    locks.length = 0;
+    const waiting = new FakeWorker({ ...waitingState(), transactionState: "preparing" });
+    waiting.responseDelayMs = 100;
+    harness.registration.waiting = waiting;
+    const message = harness.workerHandlers.get("message")!;
+    const nonce = "a".repeat(32);
+    const release = waitingState().releaseId;
+    rechecked();
+    await vi.advanceTimersByTimeAsync(50);
+    message({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+    expect(waiting.messages).toContainEqual({ type: "BUSY", nonce, release });
+    waiting.response = waitingState();
+    message({ data: { type: "RELEASE_UPDATE_PREPARE", nonce, release }, source: waiting });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(locks.at(-1)).toEqual([false, false]);
+    expect(locks.slice(0, -1).every(([locked, keep]) => locked && keep)).toBe(true);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("recovers without unlocking over an unanswered join", async () => {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    const harness = installHarness(active);
+    const waiting = new FakeWorker({ ...waitingState(), transactionState: "preparing" });
+    harness.registration.waiting = waiting;
+    const onLockChange = vi.fn();
+    const client = createClient({ onLockChange });
+    await expect(client.gate()).resolves.toEqual({ controlsEnabled: false, offlineState: "preparing" });
+    expect(client.activateWaitingUpdate()).toEqual({ status: "busy" });
+    waiting.response = waitingState();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+  });
+
   it("keeps actions locked across coalesced checks without discarding a scan", async () => {
     const { client, locks, rechecked, harness, dropReport } = busyTab();
     await client.gate();
@@ -1658,6 +2224,36 @@ describe("cache verification while a scanner is busy", () => {
     await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
     expect(locks.slice(1, -1).every(([locked, keep]) => locked && !keep)).toBe(true);
   });
+
+  it.each(["success", "controller change", "exhaustion"] as const)(
+    "keeps a busy scan during bounded query retries until %s",
+    async (outcome) => {
+      vi.useFakeTimers();
+      const { active, client, locks, rechecked, harness, dropReport } = busyTab();
+      await client.gate();
+      locks.length = 0;
+      active.response = null;
+      rechecked();
+      await vi.advanceTimersByTimeAsync(4_500);
+      expect(locks.length).toBeGreaterThan(1);
+      expect(locks.every(([locked, keep]) => locked && keep)).toBe(true);
+      expect(dropReport).not.toHaveBeenCalled();
+      if (outcome !== "exhaustion") active.response = readyState();
+      if (outcome === "controller change") {
+        harness.workerHandlers.get("controllerchange")!({});
+        expect(locks.at(-1)).toEqual([true, false]);
+      }
+      await vi.advanceTimersByTimeAsync(2_500);
+      if (outcome === "exhaustion") {
+        expect(locks.at(-1)).toEqual([true, false]);
+        expect(dropReport).toHaveBeenCalledOnce();
+      } else {
+        expect(locks.at(-1)).toEqual([false, false]);
+        if (outcome === "success") expect(locks).not.toContainEqual([true, false]);
+        expect(dropReport).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("also preserves a scan when a pending cache check needs a timed retry", async () => {
     vi.useFakeTimers();

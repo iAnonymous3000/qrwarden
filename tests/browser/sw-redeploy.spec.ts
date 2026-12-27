@@ -392,6 +392,24 @@ test("a second tab can defer a real update without losing the code picker", asyn
     page.locator(".source-image").click(),
   ]);
   await installSibling(page);
+  // Availability of the next release cannot certify this one. A failed
+  // current reader must lock intake while still offering the parked update.
+  const recovery = await context.newPage();
+  await recovery.addInitScript(() => {
+    Object.defineProperty(globalThis, "Worker", {
+      configurable: true,
+      value: function BlockedWorker(): never {
+        throw new DOMException("Worker blocked", "SecurityError");
+      },
+    });
+  });
+  await recovery.goto("/");
+  await expect(recovery.getByText(COPY.updateFailedHeading, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(recovery.locator('input[type="file"]')).toBeDisabled();
+  const recover = recovery.getByRole("button", { name: COPY.installUpdate });
+  await expect(recover).toBeVisible();
+  await expect(recover).toBeEnabled();
+  await recovery.close();
   const tab = await context.newPage();
   await tab.goto("/");
   const install = tab.getByRole("button", { name: COPY.installUpdate });
@@ -411,6 +429,7 @@ test("a second tab can defer a real update without losing the code picker", asyn
   await expect(tab.locator("#update-feedback")).toHaveText(COPY.updateDeferredBody);
   await expect(install).toBeFocused();
   await expect(tab.locator(".offline-update-ready")).toContainText("reloads all QRWarden tabs");
+  await expect(tab.locator(".offline-update-ready")).toContainText(COPY.readyOfflineHeading);
   await expect(page.locator('script[type="module"]')).toHaveAttribute("src", scriptA);
   await picker.setFiles(new URL("../corpus/multi-selection.png", import.meta.url).pathname);
   const choice = page.getByRole("button", { name: /code 2.*wi-fi/i });

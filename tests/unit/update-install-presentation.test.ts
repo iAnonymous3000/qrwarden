@@ -4,7 +4,8 @@ import { COPY } from "../../src/copy";
 import { presentUpdateInstall } from "../../src/render/updateInstallPresentation";
 
 const READY = {
-  offlineState: "update-ready" as const,
+  updateAvailable: true,
+  canInstallWhileLocked: false,
   locked: false,
   home: true,
   serviceWorkerAvailable: true,
@@ -46,5 +47,12 @@ describe("update install presentation", () => {
       disabled: true,
       message: null,
     });
+  });
+
+  it("can offer recovery during a reader failure only when a waiting update is available at home", () => {
+    const recovery = { ...READY, canInstallWhileLocked: true, locked: true };
+    expect(presentUpdateInstall(recovery).disabled).toBe(false);
+    expect(presentUpdateInstall({ ...recovery, home: false }).disabled).toBe(true);
+    expect(presentUpdateInstall({ ...recovery, updateAvailable: false }).visible).toBe(false);
   });
 });
