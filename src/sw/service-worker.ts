@@ -93,7 +93,8 @@ const precache = new PrecacheController({
   fallbackToNetwork: false,
   plugins: [{
     // A decoder fetch can happen in the middle of a private scan. It must
-    // never trigger a network repair. Only a document launch can do that.
+    // never trigger a network repair. Reserve repair for app navigation
+    // and coordinated update preparation.
     handlerDidError: async ({ event }) => {
       if (event.type !== "fetch") return undefined;
       cacheVerified = false;

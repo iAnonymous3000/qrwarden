@@ -36,7 +36,7 @@ The application origin, service worker, browser, operating system, Cloudflare st
 | Click substitution or automatic navigation | Two-step object-bound confirmation where required, synchronous trusted click, exact revalidation immediately before navigation |
 | Re-scanning a chooser screenshot | A second reader could extract credentials from even a small thumbnail. Return detections and dimensions from the worker and draw a position map. Keep photo pixels and code patterns out of the chooser. Types, positions and first-site names can still identify a scan. |
 | Camera or lifecycle leakage | Release tracks, workers and input bitmaps on cancellation, hiding or replacement. Re-mask reports and retire actions. A busy tab defers an update. A failed version check drops the scan. |
-| Cache/update substitution | Hash-and-length allowlist, install and launch verification, release-consistency checks. Repair only the installed release from fixed same-origin manifest paths on navigation. Keep actions locked during checks. |
+| Cache/update substitution | Hash-and-length allowlist, install and launch verification, release-consistency checks. Repair the active release on app navigation or the waiting release during coordinated update preparation. Use fixed same-origin manifest paths for that release. |
 | Supply-chain compromise | Exact pins and lockfile, decoder WASM hash, digest-pinned release image, two clean reproducible builds, SBOM/licenses, hosted attestations with independent readback, Minisign and DNSSEC |
 | Deployment drift | Closed artifact/header/permissions contracts, static-assets-only Cloudflare baseline, captured version IDs, zero-percent override smoke, drift monitoring |
 
