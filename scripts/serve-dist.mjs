@@ -25,17 +25,22 @@ const mediaTypes = new Map([
   [".webmanifest", "application/manifest+json"],
 ]);
 
-const headerRules = parseHeaderRules(
-  await readFile(path.join(DIST, "_headers"), "utf8"),
-);
-// Exact lookup avoids serving the application or control file under an
-// encoded alias, including on case-insensitive development filesystems.
-const routes = new Map();
-for (const { relative, absolute } of await collectRegularFiles(DIST)) {
-  if (relative === "_headers") continue;
-  const route = relative === "index.html" ? "/" : relative === "404.html" ? "/404" : `/${relative}`;
-  routes.set(route, absolute);
+// Redeployment tests replace the directory while the server is running.
+// A change in fingerprinted filenames changes the header rules as well.
+async function loadDeployment(previous) {
+  const source = await readFile(path.join(DIST, "_headers"), "utf8");
+  if (previous?.source === source) return previous;
+  const rules = parseHeaderRules(source);
+  const routes = new Map();
+  // Exact lookup avoids encoded aliases and case-insensitive file matches.
+  for (const { relative, absolute } of await collectRegularFiles(DIST)) {
+    if (relative === "_headers") continue;
+    const route = relative === "index.html" ? "/" : relative === "404.html" ? "/404" : `/${relative}`;
+    routes.set(route, absolute);
+  }
+  return { source, rules, routes };
 }
+let deployment = await loadDeployment();
 const notFound = await readFile(path.join(DIST, "404.html"));
 
 function sendNotFound(response, method) {
@@ -46,8 +51,8 @@ function sendNotFound(response, method) {
   response.end(method === "HEAD" ? undefined : notFound);
 }
 
-function applyContractHeaders(response, pathname) {
-  for (const [name, value] of expectedHeadersForPath(headerRules, pathname)) {
+function applyContractHeaders(response, pathname, rules) {
+  for (const [name, value] of expectedHeadersForPath(rules, pathname)) {
     response.setHeader(name, value);
   }
 }
@@ -71,7 +76,13 @@ const server = createServer(async (request, response) => {
   const url = URL.parse(request.url ?? "/", `http://${HOST}:${PORT}`);
   if (url === null) return sendNotFound(response, method);
   const pathname = url.pathname;
-  applyContractHeaders(response, pathname);
+  try {
+    deployment = await loadDeployment(deployment);
+  } catch {
+    sendText(response, method, 503, "Deployment unavailable\n");
+    return;
+  }
+  applyContractHeaders(response, pathname, deployment.rules);
 
   if (pathname === "/index.html" || pathname === "/404.html") {
     response.statusCode = 307;
@@ -80,7 +91,7 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
-  const absolute = routes.get(pathname);
+  const absolute = deployment.routes.get(pathname);
   if (absolute === undefined) return sendNotFound(response, method);
 
   try {

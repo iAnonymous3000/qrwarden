@@ -21,8 +21,8 @@ import { gotoControlled } from "./support";
  * in an isolated source copy with a harmless document marker. Its entry
  * bundle changes while all user-facing text stays the same. Deploys swap
  * the bytes under dist/, which scripts/serve-dist.mjs reads per
- * request. It parses _headers only at startup, and both builds emit identical
- * header rules, so a swap changes served bodies and nothing else.
+ * request. The server also reloads the exact hashed routes and header rules
+ * so that each build serves its own immutable assets.
  */
 
 const runCommand = promisify(execFile);
