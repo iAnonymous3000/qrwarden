@@ -13,7 +13,7 @@ import {
   type OpenConfirmation,
 } from "../action/navigation";
 import { analyzeDecodeResult } from "../analyzer";
-import { ReportStore, selectedReport, type ActiveReport, type ReviewReport } from "../app/reportState";
+import { ReportStore, selectedReport, type ActiveReport, type ReviewReport, type Selection } from "../app/reportState";
 import { isRuntimeIdle } from "../app/runtimeIdle";
 import {
   bufferShareIntake,
@@ -23,7 +23,7 @@ import {
   type ShareRejectionReason,
 } from "../app/shareIntake";
 import { orderDetections } from "../app/selection";
-import { SelectionView, type Selection } from "./SelectionView";
+import { SelectionView } from "./SelectionView";
 import { redactedSummary } from "./review";
 import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
 import { WorkState } from "../app/workState";
@@ -1222,7 +1222,7 @@ export function App(props: AppProps) {
             onCancel={goHome}
             onChoose={(index) => {
               if (!canInteract()) return;
-              const report = selectedReport(view.entries, index);
+              const report = selectedReport(view, index);
               if (report) showReport(report);
             }}
           />

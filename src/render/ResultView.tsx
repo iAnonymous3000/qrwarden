@@ -6,7 +6,7 @@ import { loginSeparator, type DisplayField } from "../analyzer";
 import type { ReviewReport } from "../app/reportState";
 import { COPY } from "../copy";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
-import { kindLabel, redactedSummary, reviewFor } from "./review";
+import { chosenCodeLabel, kindLabel, redactedSummary, reviewFor } from "./review";
 import { SIGNAL_GLOSSARY } from "./signalGlossary";
 import { SiteName } from "./SiteName";
 
@@ -343,9 +343,7 @@ export function ResultView(props: ResultProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const summaryRef = useRef<HTMLButtonElement>(null);
   const summaryFeedback = feedback?.target === COPY_REPORT_TARGET ? feedback : null;
-  const choiceLabel = report.choice
-    ? COPY.chosenCode(report.choice.number, report.choice.total)
-    : "";
+  const choiceLabel = report.choice ? chosenCodeLabel(report.choice) : "";
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
   // A web address needs to be inspectable before leaving. Keep a single

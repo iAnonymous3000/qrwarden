@@ -16,6 +16,24 @@ describe("Brave iOS detection", () => {
     expect(isIosUserAgent(MAC_SAFARI_UA)).toBe(false);
   });
 
+  it("handles an iPad presenting a desktop Mac string without Mobile", async () => {
+    const brave = { isBrave: async () => true };
+    await expect(detectBraveIos({
+      userAgent: MAC_SAFARI_UA, maxTouchPoints: 5, brave,
+    })).resolves.toBe(true);
+    await expect(detectBraveIos({
+      userAgent: MAC_SAFARI_UA, maxTouchPoints: 5,
+    })).resolves.toBe(false);
+    for (const maxTouchPoints of [0, 1, Number.NaN, Infinity]) {
+      await expect(detectBraveIos({
+        userAgent: MAC_SAFARI_UA, maxTouchPoints, brave,
+      })).resolves.toBe(false);
+    }
+    await expect(detectBraveIos({
+      userAgent: MAC_SAFARI_UA.replace("Macintosh", "Windows NT 10.0"), maxTouchPoints: 10, brave,
+    })).resolves.toBe(false);
+  });
+
   it("detects Brave only when the async marker resolves true on an iOS agent", async () => {
     await expect(
       detectBraveIos({
@@ -37,6 +55,10 @@ describe("Brave iOS detection", () => {
   });
 
   it("fails closed when the marker rejects, throws, or returns a non-boolean", async () => {
+    await expect(detectBraveIos({
+      userAgent: IOS_SAFARI_UA,
+      get brave(): never { throw new Error("blocked marker"); },
+    })).resolves.toBe(false);
     await expect(
       detectBraveIos({
         userAgent: IOS_SAFARI_UA,

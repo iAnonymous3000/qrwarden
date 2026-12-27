@@ -1,31 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { analyzeText, loginSeparator } from "../../src/analyzer";
-import { selectedReport } from "../../src/app/reportState";
+import { selectedReport, type Selection } from "../../src/app/reportState";
 import { COPY } from "../../src/copy";
-import { redactedSummary, reviewFor } from "../../src/render/review";
+import { kindLabel, redactedSummary, reviewFor, sharesHostWithDifferentAddress } from "../../src/render/review";
+
+function chooser(reports: readonly (ReturnType<typeof analyzeText> | null)[]): Selection {
+  return {
+    width: 400,
+    height: 100,
+    entries: reports.map((report, index) => {
+      const x = index * 30 + 20;
+      return {
+        originalIndex: index, row: 1, column: index + 1, report,
+        position: {
+          topLeft: { x, y: 40 }, topRight: { x: x + 20, y: 40 },
+          bottomLeft: { x, y: 60 }, bottomRight: { x: x + 20, y: 60 },
+        },
+      };
+    }),
+  };
+}
 
 describe("the decision shown before acting", () => {
-  it("retains just the selected number and report and narrows only direct actions", () => {
+  it.each([
+    ["tel:5551234567", "Possible phone number"],
+    ["sms:12345?body=private", "Possible message"],
+    ["SMSTO:12345:private", "Possible message"],
+    ["tel:private", "Text"],
+  ])("keeps unconfirmed contact data in %s masked and inert", (source, label) => {
+    const report = analyzeText(source);
+    expect(kindLabel(report)).toBe(label);
+    expect(report).toMatchObject({ kind: "text", actionPolicy: "inspect-only" });
+    expect(report.displayFields).toMatchObject([{ actionValue: source, masked: true, sensitive: true }]);
+    expect(redactedSummary(report)).not.toMatch(/12345|private/iu);
+  });
+
+  it("retains the selected number and coarse location and narrows only direct actions", () => {
     const direct = analyzeText("https://north-lot.pages.dev/pay?ticket=one");
     const other = analyzeText("https://other.example.com@books.example.org/");
     const flagged = analyzeText("http://127.0.0.1:8080/review");
-    const entries = [null, direct, other, flagged].map((report) => ({ report }));
-    expect(selectedReport(entries, -1)).toBeNull();
-    expect(selectedReport(entries, 0)).toBeNull();
-    expect(selectedReport(entries, 4)).toBeNull();
-    const choice = selectedReport(entries, 1)!;
+    const selection = chooser([null, direct, other, flagged]);
+    expect(selectedReport(selection, -1)).toBeNull();
+    expect(selectedReport(selection, 0)).toBeNull();
+    expect(selectedReport(selection, 4)).toBeNull();
+    const choice = selectedReport(selection, 1)!;
     expect(Object.isFrozen(choice)).toBe(true);
     expect(Object.isFrozen(choice.choice)).toBe(true);
     expect(choice).toEqual({
-      ...direct, choice: { number: 2, total: 4 }, actionPolicy: "confirm-web",
+      ...direct,
+      choice: { number: 2, total: 4, region: "left", row: 1, column: 2, needsCell: true },
+      actionPolicy: "confirm-web",
     });
     expect(direct.actionPolicy).toBe("open-web");
     expect(reviewFor(choice).policy).toBe("confirm-web");
     expect(reviewFor(choice).status).toEqual(reviewFor(direct).status);
-    expect(redactedSummary(choice)).toEqual(redactedSummary(direct));
+    expect(redactedSummary(choice)).toMatch(/Code 2 of 4 · left · Row\s1, column\s2/u);
+    expect(redactedSummary(choice)).not.toContain("ticket=one");
     expect(reviewFor(choice).address?.href).toBe("https://north-lot.pages.dev/pay?ticket=one");
-    expect(selectedReport(entries, 2)?.actionPolicy).toBe("inspect-only");
-    expect(reviewFor(selectedReport(entries, 3)!).status).toEqual(reviewFor(flagged).status);
+    expect(selectedReport(selection, 2)?.actionPolicy).toBe("inspect-only");
+    expect(reviewFor(selectedReport(selection, 3)!).status).toEqual(reviewFor(flagged).status);
+  });
+
+  it("distinguishes canonical addresses on a shared host without retaining a sibling", () => {
+    const base = analyzeText("https://tickets.example.org/park?a=1#entry");
+    const equal = analyzeText("HTTPS://TICKETS.example.org:443/park?a=1#entry");
+    const differentHost = analyzeText("https://parking.example.org/park?a=1#entry");
+    const ordinary = chooser([base, equal, differentHost, null]);
+    expect(sharesHostWithDifferentAddress(base, ordinary.entries)).toBe(false);
+    for (const suffix of ["/other?a=1#entry", "/park?a=PRIVATE#entry", "/park?a=1#exit", ":8443/park"]) {
+      const other = analyzeText("https://tickets.example.org" + suffix);
+      const pair = chooser([base, other]);
+      expect(sharesHostWithDifferentAddress(base, pair.entries)).toBe(true);
+      expect(sharesHostWithDifferentAddress(other, pair.entries)).toBe(true);
+      const choice = selectedReport(pair, 0)!;
+      expect(JSON.stringify(choice)).not.toContain(other.canonicalHref);
+      expect(redactedSummary(choice)).not.toContain("PRIVATE");
+    }
   });
 
   it("only marks the authority separator before the displayed site", () => {

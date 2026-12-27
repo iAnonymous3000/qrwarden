@@ -5,6 +5,7 @@ import { gotoControlled } from "./support";
 const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
 const parking = new URL("./fixtures/parking.png", import.meta.url).pathname;
 const pair = new URL("./fixtures/same-domain.png", import.meta.url).pathname;
+const sameHost = new URL("./fixtures/same-host.png", import.meta.url).pathname;
 const exact = "https://pay.north-lot.pages.dev/LOT-17?ticket=CANARY-17#receipt";
 
 async function scan(page: Page, path: string): Promise<void> {
@@ -321,6 +322,101 @@ test("a slow password write cannot overtake a summary in the next scan", async (
   expect(sink).toContain("pay[.]north-lot[.]pages[.]dev");
   expect(sink).not.toMatch(/correct horse|CANARY/u);
 });
+
+for (const [index, position, suffix] of [
+  [0, "left", "/park?zone=A#north"],
+  [1, "right", "/exit?zone=B#south"],
+] as const) {
+  test(`same host, distinct addresses stay bound from ${position} choice to navigation`, async ({ page, context }) => {
+    const target = "https://tickets.example.org" + suffix;
+    const requested: { url: string; referrer: string | undefined }[] = [];
+    // Exercise the browser's actual target=_blank navigation. Fulfil all
+    // external requests inside this isolated test, including a wrong target.
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/u, async (route) => {
+      const request = route.request();
+      if (request.isNavigationRequest()) {
+        const url = new URL(request.url());
+        url.hash = "";
+        requested.push({ url: url.href, referrer: request.headers().referer });
+      }
+      await route.fulfill({ contentType: "text/html", body: "<title>Local destination</title>" });
+    });
+    await gotoControlled(page);
+    await scan(page, sameHost);
+    const buttons = page.locator("button.selection-option");
+    await expect(buttons).toHaveCount(2);
+    for (const i of [0, 1]) {
+      await expect(buttons.nth(i)).toContainText(COPY.sameHostDifferentAddress);
+      await expect(buttons.nth(i)).toContainText("tickets.example.org");
+    }
+    await expect(page.locator(".selection-layout")).not.toContainText(/zone=|#north|#south|\/park|\/exit/u);
+    if (index === 0) await buttons.nth(index).press("Enter");
+    else await page.locator(".selection-markers .marker-target").nth(index).click();
+    const label = `Code ${index + 1} of 2 · ${position}`;
+    await expect(page.locator("#result-kind")).toContainText(label);
+    await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+    await page.getByText("Preview summary", { exact: true }).click();
+    const preview = page.getByRole("region", { name: "Text to copy" });
+    await expect(preview).toContainText(label);
+    await expect(preview).not.toContainText(/zone=|#north|#south/u);
+    const review = page.getByRole("button", { name: "Review link…" });
+    const dialog = page.getByRole("dialog");
+    await review.click();
+    await expect(dialog).toContainText(label);
+    await expect(dialog.getByRole("region")).toHaveText(target);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(requested).toEqual([]);
+    await review.click();
+    const [opened] = await Promise.all([
+      context.waitForEvent("page"),
+      dialog.getByRole("button", { name: COPY.openLink }).click(),
+    ]);
+    await expect(opened).toHaveTitle("Local destination");
+    await expect(opened).toHaveURL(target);
+    expect(await opened.evaluate(() => window.opener === null)).toBe(true);
+    expect(requested).toEqual([{ url: target.split("#")[0], referrer: undefined }]);
+    await opened.close();
+  });
+}
+
+test("ambiguous prefixes and embedded addresses stay out of actual redacted copies", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+    });
+  });
+  await gotoControlled(page);
+  for (const name of ["ambiguous-text", "parameter-url"]) {
+    await scan(page, new URL(`./fixtures/${name}.png`, import.meta.url).pathname);
+    await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+    if (name === "parameter-url") {
+      await expect(page.getByRole("button", { name: "Review link…" })).toBeVisible();
+    }
+    await page.getByText("Preview summary", { exact: true }).click();
+    const preview = page.getByRole("region", { name: "Text to copy" });
+    const text = await preview.textContent();
+    expect(text).toContain(COPY.reportTitle);
+    expect(text).not.toMatch(/alice|smith|meeting|inner|secret/iu);
+    await page.getByRole("button", { name: COPY.copyReportButton }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-copied", text!);
+    await page.getByRole("button", { name: COPY.scanAnother }).click();
+  }
+});
+
+for (const kind of ["mixed-size", "mixed-alpha", "mixed-size-alpha"]) {
+  test(`combines distinct detections across ${kind} reads without duplicating either code`, async ({ page }) => {
+    await gotoControlled(page);
+    await scan(page, new URL(`./fixtures/${kind}.png`, import.meta.url).pathname);
+    const choices = page.locator("button.selection-option");
+    await expect(choices).toHaveCount(2);
+    await expect(choices.first()).toHaveAccessibleName(/code 1.*left.*large\.example\.org/iu);
+    await expect(choices.last()).toHaveAccessibleName(/code 2.*right.*small\.example\.org/iu);
+    await choices.last().click();
+    await expect(page.locator(".site-name")).toHaveText("small.example.org");
+    await expect(page.locator("#result-kind")).toContainText("Code 2 of 2 · right");
+  });
+}
 
 test("a selected site has a numbered review before leaving, independent of tap timing", async ({ page }) => {
   await page.addInitScript(() => {

@@ -1,22 +1,52 @@
 import type { ActionPolicy, AnalysisReport } from "../analyzer/types";
+import type { Quadrilateral } from "../decoder/types";
+import { selectionPositionLabel, type RowPosition, type SelectionPosition } from "./selection";
+
+export interface Selection {
+  readonly entries: readonly (RowPosition & {
+    readonly originalIndex: number;
+    readonly position: Quadrilateral;
+    readonly report: AnalysisReport | null;
+  })[];
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ReviewChoice extends RowPosition {
+  readonly number: number;
+  readonly total: number;
+  readonly region: SelectionPosition;
+  readonly needsCell: boolean;
+}
+
+export function selectionChoices({ entries, width, height }: Selection): readonly ReviewChoice[] {
+  const regions = entries.map(({ position }) => selectionPositionLabel(position, width, height));
+  return entries.map(({ row, column }, index) => {
+    const region = regions[index]!;
+    return Object.freeze({
+      number: index + 1, total: entries.length, region, row, column,
+      needsCell: regions.indexOf(region) !== regions.lastIndexOf(region),
+    });
+  });
+}
 
 export interface ReviewReport extends AnalysisReport {
-  readonly choice?: { readonly number: number; readonly total: number };
+  readonly choice?: ReviewChoice;
 }
 
 // Work only from the ordered list shared by the markers and buttons. A
 // later click in the same spot may now hit a different control. Selection
 // plus one click must never open a site, even outside a double-tap window.
-// Only the chosen report and its place in the list survive.
+// Only the chosen report and bounded location labels survive.
 export function selectedReport(
-  entries: readonly { readonly report: AnalysisReport | null }[],
+  selection: Selection,
   index: number,
 ): ReviewReport | null {
-  const report = entries[index]?.report;
+  const report = selection.entries[index]?.report;
   if (!report) return null;
   return Object.freeze({
     ...report,
-    choice: Object.freeze({ number: index + 1, total: entries.length }),
+    choice: selectionChoices(selection)[index]!,
     actionPolicy: report.actionPolicy === "open-web" ? "confirm-web" : report.actionPolicy,
   });
 }

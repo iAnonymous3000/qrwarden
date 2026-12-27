@@ -208,6 +208,7 @@ button.selection-option[data-highlighted] .number-badge { color: #211e1c; backgr
 .selection-location { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; gap: .25rem .55rem; font-size: .94rem; }
 .selection-position { text-wrap: balance; color: var(--muted); text-transform: capitalize; font-weight: 520; }
 .selection-site { text-wrap: balance; font-family: var(--mono); }
+.selection-distinction { flex-basis: 100%; font-weight: 600; }
 .choice-arrow { grid-column: 3; grid-row: 1 / span 2; width: .55rem; height: .55rem; border-block-start: 2px solid; border-inline-end: 2px solid; transform: rotate(45deg); margin-inline-end: .25rem; }
 .number-badge {
   display: grid; grid-column: 1; grid-row: 1 / span 2; place-items: center;

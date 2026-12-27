@@ -35,7 +35,7 @@ export const COPY = Object.freeze({
     "mixed-scripts": "The writing in this name is unusual or mixes alphabets. Check each part carefully.",
     "material-browser-rewrite": "Your browser would change the address in the code. Check the full address before opening.",
     "hidden-character": "The code contains characters you might not see. Check how the address would open.",
-    "link-shortener": "This site shortens links. The code doesn’t tell us where you’ll end up.",
+    "link-shortener": "This site has been used for short links. The code doesn’t tell us where you’ll end up.",
     "embedded-address": "This link includes another address.",
     "http": "This link uses HTTP. Someone on the network could read or change what you receive.",
     "local-or-special-destination": "This address is reserved for special use or a local network. Check why it’s here.",
@@ -189,6 +189,9 @@ export const COPY = Object.freeze({
   installMacHeading: "Safari on Mac",
   installMac:
     "On macOS Sonoma or later, choose File > Add to Dock. Open QRWarden from the Dock while online and wait for Ready offline. On earlier versions, use this tab.",
+  installFirefoxWindowsHeading: "Firefox on Windows",
+  installFirefoxWindows:
+    "To install QRWarden, use the web apps button in the address bar if it appears. This requires a regular window and Firefox 143 or later from Mozilla or 150 or later from the Microsoft Store. You can also use this tab. Open QRWarden online and wait for Ready offline.",
   installTestedHeading: "Install QRWarden",
   installTested: "Look for Install or Add to Home Screen in the browser menu. After installing QRWarden, open the app while online and wait for Ready offline. You can also use this tab.",
   installUnavailableHeading: "Use this tab",
@@ -257,6 +260,7 @@ export const COPY = Object.freeze({
   torchOff: "Off",
   selectionEyebrow: "Image hidden for privacy",
   selectionCloseup: "Close-up map",
+  sameHostDifferentAddress: "Same site, different addresses.",
   rowLabel: "Row",
   columnLabel: "column",
   unsupportedCodeChip: "Can’t read this format",
@@ -324,7 +328,7 @@ export const COPY = Object.freeze({
   privacyHostingBody:
     "Your browser downloads app files and checks for updates, sometimes in the background. The hosting provider can see your IP address, browser information, request time and file names. These requests don’t include scan contents.",
   privacyNetworkReports:
-    "On qrwarden.pages.dev, your browser may send Cloudflare a network error report when a request fails. The report can include the requested URL. QRWarden never puts scan contents in URLs.",
+    "On qrwarden.pages.dev, your browser may report any failed request to Cloudflare, including the requested URL. The site asks for reports on all eligible failures and no successful requests. QRWarden doesn’t put scans in app URLs.",
   privacyActionsHeading: "Actions you control",
   privacyActionsBody:
     "Opening a link sends the full address to your browser or another app. The site can then receive information about you. Copied text goes to the system clipboard and may sync to other devices.",
@@ -334,6 +338,8 @@ export const COPY = Object.freeze({
     "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
   aboutFormats:
     "You can also inspect Micro QR, rMQR, Data Matrix and Aztec codes.",
+  aboutPayments:
+    "Some payment codes, including EMV and SEPA transfer details, can appear as text. QRWarden can’t verify amounts or recipients. Check both in your payment app before paying.",
   glossaryLink: "What each review signal means",
   appearanceHeading: "Appearance",
   appearanceFollowing: (theme: string): string =>
@@ -345,7 +351,9 @@ export const COPY = Object.freeze({
   aboutReleaseLabel: "Application release",
   analyzerLabel: "Analyzer",
   aboutPslSnapshotLabel: "PSL snapshot",
-  aboutIanaSnapshotLabel: "IANA snapshot",
+  aboutIanaSnapshotLabel: "IANA IP snapshot",
+  aboutSpecialUseSnapshotLabel: "IANA special-use domains",
+  aboutShortenerReviewLabel: "Shortener list reviewed",
   aboutUnicodeLabel: "Unicode",
   aboutCodeLicenseLabel: "First-party code license",
   aboutDataLicensesLabel: "Bundled data licenses",
@@ -381,7 +389,7 @@ export const COPY = Object.freeze({
     telephone: "Telephone number",
     geo: "Location",
     payment: "Payment data",
-    "custom-uri": "App link",
+    "custom-uri": "Possible app link",
     gs1: "GS1 data",
     "iso-15434": "ISO/IEC 15434 data",
     empty: "Empty QR code",
@@ -439,7 +447,7 @@ export const COPY = Object.freeze({
     "link-shortener": {
       title: "Link-shortener destination",
       explanation:
-        "The host is a link-shortening service, so the real destination is decided by whoever created the short link and stays hidden until it is opened. QRWarden does not follow redirects, so it cannot show you where this leads.",
+        "This domain has been used for short links. Some older services may have changed or stopped working. QRWarden does not follow links, so it cannot tell whether this address redirects or where it may lead.",
     },
     "mixed-scripts": {
       title: "Writing systems in the host",

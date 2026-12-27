@@ -1,11 +1,10 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { AnalysisReport } from "../analyzer";
+import { selectionChoices, type Selection } from "../app/reportState";
 import { layoutMarkers, markerDiameter, selectionFrame, type Frame } from "./selectionLayout";
 import type { Quadrilateral } from "../decoder/types";
-import { selectionPositionLabel, type RowPosition } from "../app/selection";
 import { COPY } from "../copy";
-import { firstSite, kindLabel } from "./review";
+import { choicePosition, firstSite, kindLabel, sharesHostWithDifferentAddress } from "./review";
 import { SiteName } from "./SiteName";
 
 // This component only receives positions and availability. No image, file,
@@ -87,16 +86,6 @@ function SelectionMap({ frame, entries, highlighted, onHighlight, onPick }: {
   );
 }
 
-export interface Selection {
-  readonly entries: readonly (RowPosition & {
-    readonly originalIndex: number;
-    readonly position: Quadrilateral;
-    readonly report: AnalysisReport | null;
-  })[];
-  readonly width: number;
-  readonly height: number;
-}
-
 export function SelectionView({ view, locked, headingRef, onCancel, onChoose }: {
   view: Selection;
   locked: boolean;
@@ -109,9 +98,8 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose }: 
   const markers = useMemo(() => view.entries.map(({ position, report }) => ({
     position, available: report !== null,
   })), [view]);
-  const regions = view.entries.map(({ position }) =>
-    selectionPositionLabel(position, view.width, view.height),
-  );
+  const choices = selectionChoices(view);
+  const regions = choices.map(({ region }) => region);
   const sharedRegion = regions.every((region) => region === regions[0]) ? regions[0] : undefined;
   const availableNumbers = view.entries.flatMap((entry, index) => entry.report ? [index + 1] : []);
   const help = availableNumbers.length === view.entries.length
@@ -149,11 +137,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose }: 
           const entryReport = entry.report;
           const payloadKind =
             entryReport === null ? COPY.unsupportedCodeChip : kindLabel(entryReport);
-          const region = regions[index]!;
-          const repeated = regions.indexOf(region) !== regions.lastIndexOf(region);
-          const cell = `${COPY.rowLabel}\u00a0${entry.row}, ${COPY.columnLabel}\u00a0${entry.column}`;
-          const positionLabel = sharedRegion ? cell
-            : COPY.positionLabels[region] + (repeated ? ` · ${cell}` : "");
+          const positionLabel = choicePosition(choices[index]!, sharedRegion !== undefined);
           const site = entryReport === null ? null : firstSite(entryReport);
           const caption = (
             <>
@@ -164,6 +148,9 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose }: 
               <span class="selection-location">
                 <span class="selection-position">{positionLabel}</span>
                 {site && <bdi dir="ltr" class="selection-site"><SiteName host={site.host} /></bdi>}
+                {entryReport && sharesHostWithDifferentAddress(entryReport, view.entries) && (
+                  <span class="selection-distinction">{COPY.sameHostDifferentAddress}</span>
+                )}
               </span>
             </>
           );

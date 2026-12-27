@@ -86,35 +86,40 @@ test("stays unlocked and decodes when registration is denied", async ({ page }) 
   await expectImageDecodeWorks(page);
 });
 
-test("shows Brave-specific camera guidance when iOS Brave denies access", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "brave", {
-      configurable: true,
-      value: { isBrave: () => Promise.resolve(true) },
-    });
-    Object.defineProperty(navigator, "userAgent", {
-      configurable: true,
-      value:
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-    });
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        enumerateDevices: () => Promise.resolve([]),
-        getUserMedia: () =>
-          Promise.reject(new DOMException("denied", "NotAllowedError")),
-      },
-    });
-  });
+for (const [device, userAgent] of [
+  ["iPhone", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"],
+  ["desktop-mode iPad", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"],
+] as const) {
+  test(`shows Home Screen steps and Brave camera guidance on ${device}`, async ({ page }) => {
+    await page.addInitScript((agent) => {
+      Object.defineProperty(navigator, "brave", {
+        configurable: true,
+        value: { isBrave: () => Promise.resolve(true) },
+      });
+      Object.defineProperty(navigator, "userAgent", { configurable: true, value: agent });
+      Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 5 });
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          enumerateDevices: () => Promise.resolve([]),
+          getUserMedia: () =>
+            Promise.reject(new DOMException("denied", "NotAllowedError")),
+        },
+      });
+    }, userAgent);
 
-  await gotoControlled(page);
-  const scan = page.getByRole("button", { name: "Scan with camera" });
-  await expect(scan).toBeEnabled({ timeout: 20_000 });
-  await scan.click();
-  await expect(
-    page.getByRole("heading", { name: COPY.cameraAccessHeading }),
-  ).toBeVisible();
-  await expect(page.getByText(COPY.braveIosCameraBody)).toBeVisible();
-});
+    await gotoControlled(page);
+    await page.getByRole("button", { name: "About" }).click();
+    await expect(page.getByText(COPY.installIphone, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: COPY.backToScanner }).first().click();
+    const scan = page.getByRole("button", { name: "Scan with camera" });
+    await expect(scan).toBeEnabled({ timeout: 20_000 });
+    await scan.click();
+    await expect(
+      page.getByRole("heading", { name: COPY.cameraAccessHeading }),
+    ).toBeVisible();
+    await expect(page.getByText(COPY.braveIosCameraBody)).toBeVisible();
+  });
+}

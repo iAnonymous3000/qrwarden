@@ -12,22 +12,27 @@ interface BraveMarker {
 
 export interface BraveNavigatorLike {
   readonly userAgent: string;
+  readonly maxTouchPoints?: number;
   readonly brave?: BraveMarker;
 }
 
-export function isIosUserAgent(userAgent: string): boolean {
-  return /iPhone|iPad|iPod/u.test(userAgent) || /Macintosh.*Mobile/u.test(userAgent);
+// Desktop-mode iPadOS can send the same Safari string as macOS, without
+// "Mobile". Multi-touch helps choose instructions only, never permissions.
+export function isIosUserAgent(userAgent: string, maxTouchPoints = 0): boolean {
+  if (/iPhone|iPad|iPod/u.test(userAgent)) return true;
+  if (!/\bMacintosh\b/u.test(userAgent)) return false;
+  return /\bMobile\b/u.test(userAgent) ||
+    (Number.isSafeInteger(maxTouchPoints) && maxTouchPoints > 1 &&
+      /\bAppleWebKit\//u.test(userAgent) && !/\b(?:Chrome|Chromium|Edg|Firefox)\//u.test(userAgent));
 }
 
 export async function detectBraveIos(
   navigatorLike: BraveNavigatorLike,
 ): Promise<boolean> {
-  const isBrave = navigatorLike.brave?.isBrave;
-  if (typeof isBrave !== "function" || !isIosUserAgent(navigatorLike.userAgent)) {
-    return false;
-  }
   try {
-    return (await isBrave.call(navigatorLike.brave)) === true;
+    if (!isIosUserAgent(navigatorLike.userAgent, navigatorLike.maxTouchPoints)) return false;
+    const marker = navigatorLike.brave;
+    return typeof marker?.isBrave === "function" && (await marker.isBrave()) === true;
   } catch {
     return false;
   }

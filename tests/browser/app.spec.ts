@@ -567,7 +567,7 @@ test("keeps information views in-memory and exposes privacy limits", async ({
   await expect(page.getByRole("heading", { name: "App hosting traffic" })).toBeVisible();
   await expect(page.getByText(/hosting provider.*IP address/u)).toBeVisible();
   await expect(
-    page.getByText(/qrwarden\.pages\.dev.*Cloudflare.*request fails.*requested URL/u),
+    page.getByText(/qrwarden\.pages\.dev.*failed request to Cloudflare.*requested URL.*all eligible failures and no successful requests/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "About" }).click();
   await expect(page.getByRole("button", { name: "Privacy" })).not.toHaveAttribute(
@@ -592,9 +592,21 @@ test("keeps information views in-memory and exposes privacy limits", async ({
       ? COPY.installTested
       : browserName === "webkit"
         ? COPY.installMac
-        : COPY.installUnavailable;
+        : COPY.installFirefoxWindows;
   await expect(page.getByText(expectedInstallCopy, { exact: true })).toBeVisible();
   await expect(page.getByText(expectedSourceRepository, { exact: true })).toBeVisible();
+  const data = JSON.parse(await readFile(new URL("../../release/data-status.json", import.meta.url), "utf8"));
+  for (const [label, date] of [
+    [COPY.aboutIanaSnapshotLabel, data.ianaSpecialPurpose.captured],
+    [COPY.aboutSpecialUseSnapshotLabel, data.ianaSpecialUseDomains.captured],
+    [COPY.aboutShortenerReviewLabel, data.linkShorteners.reviewed],
+  ] as const) {
+    const detail = page.locator(".about-grid > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveText(date);
+  }
   // The hostname and the public key can be approved independently.
   // Check each label against the reviewed input, including the full key file.
   const { production, signing } = releaseConstants;

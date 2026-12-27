@@ -1,11 +1,40 @@
 import type { AnalysisReport } from "../analyzer";
-import type { ReviewReport } from "../app/reportState";
+import type { ReviewChoice, ReviewReport, Selection } from "../app/reportState";
 import type { AnalysisSignalCode, PayloadKind } from "../analyzer/types";
 import { COPY } from "../copy";
 import { reportAsText, reviewedUrlParts } from "./reportText";
 
 export function kindLabel(report: AnalysisReport): string {
+  if (report.kind === "text") {
+    const original = report.displayFields[0];
+    if (original?.id === "text" && original.masked &&
+      (original.label === "Possible phone number" || original.label === "Possible message")) {
+      return original.label;
+    }
+  }
   return COPY.kindLabels[report.kind];
+}
+
+export function choicePosition(choice: ReviewChoice, omitSharedRegion = false): string {
+  const area = COPY.positionLabels[choice.region];
+  if (!choice.needsCell) return area;
+  const cell = `${COPY.rowLabel}\u00a0${choice.row}, ${COPY.columnLabel}\u00a0${choice.column}`;
+  return omitSharedRegion ? cell : `${area} · ${cell}`;
+}
+
+export function chosenCodeLabel(choice: ReviewChoice): string {
+  return `${COPY.chosenCode(choice.number, choice.total)} · ${choicePosition(choice)}`;
+}
+
+// Compare complete canonical destinations but never expose a path, value or
+// fragment in the chooser. Two codes for one identical URL need no warning.
+export function sharesHostWithDifferentAddress(report: AnalysisReport, entries: Selection["entries"]): boolean {
+  if (!report.canonicalHref) return false;
+  const host = firstSite(report)?.host;
+  return Boolean(host) && entries.some(({ report: other }) =>
+    other?.canonicalHref !== undefined && other.canonicalHref !== report.canonicalHref &&
+    firstSite(other)?.host === host,
+  );
 }
 
 // Copy and its preview must describe the same decision. Rebuild the text
@@ -14,7 +43,7 @@ export function redactedSummary(report: ReviewReport): string {
   const { status, signals } = reviewFor(report);
   return reportAsText({
     report: { ...report, signals },
-    kindLabel: kindLabel(report),
+    kindLabel: report.choice ? `${kindLabel(report)} · ${chosenCodeLabel(report.choice)}` : kindLabel(report),
     statusHeading: status.heading,
   });
 }

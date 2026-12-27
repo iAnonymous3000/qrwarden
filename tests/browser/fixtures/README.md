@@ -56,4 +56,26 @@ The encoder and compositor are not app or test dependencies.
   code with 7 px modules on a 484 × 484 grayscale PNG. The intensities
   are 64 and 76. The usual local and histogram thresholds both missed it.
 
+## Mixed images and selection
+
+Segno 1.6.6 encoded these synthetic samples in byte mode, UTF-8 without
+ECI, error correction M with boosting disabled. Coordinates are symbol
+centers in pixels. The following individual symbols have eight pixels
+per module and a four-module margin.
+
+* `ambiguous-text.png` contains `Alice.Smith: meeting notes`.
+* `parameter-url.png` contains `https://outer.pages.dev/?https://inner.example.org/path?value=secret`.
+
+The 960 × 480 pairs use nine pixels per module, centered at (240, 240)
+and (720, 240). The 4,096 × 768 pairs use sixteen and two pixels per
+module at (840, 384) and (3250, 384).
+
+* `same-host.png` contains `https://tickets.example.org/park?zone=A#north`
+  and `https://tickets.example.org/exit?zone=B#south` in the smaller layout.
+* The mixed pairs contain `https://large.example.org/parking` on the left
+  and `https://small.example.org/parking` on the right. `mixed-size.png`
+  is black on white in the larger layout. `mixed-alpha.png` is white and
+  black on transparent in the smaller layout. `mixed-size-alpha.png` is
+  black and white on transparent in the larger layout.
+
 The link target tests stop at the navigation boundary. Never follow the links.

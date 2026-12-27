@@ -63,7 +63,9 @@ export function AboutView({
   onUseSystemTheme,
   onBack,
 }: AboutViewProps) {
-  const guidance = detectInstallGuidance(navigator.userAgent, isInstalledWindow());
+  const guidance = detectInstallGuidance(
+    navigator.userAgent, isInstalledWindow(), navigator.maxTouchPoints,
+  );
 
   return (
     <article class="prose-card">
@@ -74,6 +76,7 @@ export function AboutView({
       <h1 ref={headingRef} tabIndex={-1}>{COPY.aboutTitle}</h1>
       <p class="lead">{COPY.aboutLead}</p>
       <p>{COPY.aboutFormats}</p>
+      <p>{COPY.aboutPayments}</p>
       <p>
         <button type="button" class="text-button" onClick={onOpenGlossary}>
           {COPY.glossaryLink}
@@ -107,6 +110,8 @@ export function AboutView({
           <div><dt>{COPY.analyzerLabel}</dt><dd>{ANALYZER_VERSION}</dd></div>
           <div><dt>{COPY.aboutPslSnapshotLabel}</dt><dd>{ANALYZER_DATA_STATUS.publicSuffix.captured}</dd></div>
           <div><dt>{COPY.aboutIanaSnapshotLabel}</dt><dd>{ANALYZER_DATA_STATUS.ianaSpecialPurpose.captured}</dd></div>
+          <div><dt>{COPY.aboutSpecialUseSnapshotLabel}</dt><dd>{ANALYZER_DATA_STATUS.ianaSpecialUseDomains.captured}</dd></div>
+          <div><dt>{COPY.aboutShortenerReviewLabel}</dt><dd>{ANALYZER_DATA_STATUS.linkShorteners.reviewed}</dd></div>
           <div><dt>{COPY.aboutUnicodeLabel}</dt><dd>{ANALYZER_DATA_STATUS.unicodeSecurity.unicodeVersion}</dd></div>
           <div><dt>{COPY.aboutCodeLicenseLabel}</dt><dd>AGPL-3.0-or-later</dd></div>
           <div><dt>{COPY.aboutDataLicensesLabel}</dt><dd>MPL-2.0 · CC0-1.0 · Unicode-3.0</dd></div>
