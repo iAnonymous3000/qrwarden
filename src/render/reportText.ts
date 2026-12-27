@@ -53,7 +53,7 @@ function urlPathReportValue(field: DisplayField): string {
  * The reviewed address, split into the four spans the result view renders
  * separately. `origin` and `path` are analyzer-checked evidence; `query` and
  * `fragment` may carry QRWarden's own redaction placeholders. Joining them
- * with no separator reproduces the copied report. Confirmation separately
+ * with no separator reproduces the on-screen summary. Confirmation separately
  * shows the full canonical address behind an explicit review action.
  */
 export interface UrlSummaryParts {
@@ -209,6 +209,17 @@ function reportFieldValue(report: AnalysisReport, field: DisplayField): string {
   return field.reportValue ?? field.value;
 }
 
+// Other apps may recognize even a bare hostname or the front of a redacted
+// URL as a link. Format the reviewed web evidence for sharing only. Leave
+// sentence-ending periods and the analyzer version alone. No convention
+// can control what another app does with pasted text.
+function forSharing(report: AnalysisReport, value: string): string {
+  if (report.kind !== "web-url") return value;
+  return value
+    .replace(/\b(https?):\/\//giu, (_, protocol: string) => protocol.toUpperCase() + " · ")
+    .replace(/\.(?=\S)/gu, "[.]");
+}
+
 /**
  * Renders the reviewed report as plain text for a user-initiated copy, e.g.
  * to forward a suspicious code to a security team. The report carries
@@ -224,22 +235,12 @@ export function reportAsText(input: ReportTextInput): string {
     `${COPY.reportStatusLabel}: ${input.statusHeading}`,
   ];
 
-  if (report.signals.length > 0) {
-    lines.push(`${COPY.reportSignalsLabel}:`);
-    for (const signal of report.signals) {
-      const level =
-        signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext;
-      lines.push(`- [${level}] ${signal.title}: ${signal.detail}`);
-    }
-  }
-
-  lines.push(`${COPY.contentsHeading}:`);
-  for (const field of report.displayFields) {
+  const appendField = (field: DisplayField): void => {
     const value = reportFieldValue(report, field);
     const displayedValue = field.value;
     const addressSummary = report.kind === "web-url" && field.id === "original";
     const label = addressSummary ? COPY.reportAddressSummary : field.label;
-    lines.push(`- ${label}: ${value}`);
+    lines.push(`- ${label}: ${forSharing(report, value)}`);
     if (addressSummary && report.signals.some((signal) => signal.code === "userinfo")) {
       lines.push(`  ${COPY.reportBeforeAtHidden}`);
     }
@@ -263,6 +264,29 @@ export function reportAsText(input: ReportTextInput): string {
     ) {
       lines.push(`  ${COPY.reportTruncatedNote}`);
     }
+  };
+
+  // Match the on-screen hierarchy even when a report has many signals.
+  const first = report.kind === "web-url"
+    ? report.displayFields.find((field) => field.id === "ascii-hostname")
+    : undefined;
+  if (first) {
+    appendField(first);
+    lines.push(COPY.reportSiteDots);
+  }
+
+  if (report.signals.length > 0) {
+    lines.push(`${COPY.reportSignalsLabel}:`);
+    for (const signal of report.signals) {
+      const level =
+        signal.level === "review" ? COPY.signalNeedsReview : COPY.signalContext;
+      lines.push(forSharing(report, `- [${level}] ${signal.title}: ${signal.detail}`));
+    }
+  }
+
+  lines.push(`${COPY.contentsHeading}:`);
+  for (const field of report.displayFields) {
+    if (field !== first) appendField(field);
   }
 
   lines.push(...report.limitations);

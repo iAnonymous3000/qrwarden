@@ -101,21 +101,59 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(page.locator("#copy-note")).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Copy displayed text for first site", exact: true })).toBeAttached();
   await expect(page.getByRole("button", { name: "Copy displayed text for main domain", exact: true })).toBeAttached();
+  await page.getByText("Preview summary", { exact: true }).click();
+  const preview = page.getByRole("region", { name: "Text to copy" });
+  await expect(preview).toContainText("First site: pay[.]north-lot[.]pages[.]dev");
+  const text = await preview.textContent();
+  expect(text).not.toMatch(/https?:|pages\.dev|CANARY/u);
+  expect(await page.locator("body").getAttribute("data-write")).toBeNull();
   await summary.click();
   const value = await page.locator("body").getAttribute("data-write");
-  expect(value).toContain("First site: pay.north-lot.pages.dev");
-  expect(value).toContain("Main domain: north-lot.pages.dev");
+  expect(value).toBe(text);
+  expect(value).toContain("First site: pay[.]north-lot[.]pages[.]dev");
+  expect(value).toContain("Main domain: north-lot[.]pages[.]dev");
   expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
   await page.getByText("Show original address", { exact: true }).click();
   await expect(page.locator("#field-value-original")).toHaveText(exact);
   await copy.click();
   await expect(page.locator("body")).toHaveAttribute("data-write", exact);
+  expect(await preview.textContent()).toBe(text);
   await summary.click();
   expect(await page.locator("body").getAttribute("data-write")).toBe(value);
   await expect(page.locator("body")).not.toHaveAttribute("data-intent");
   // Stop before the browser navigation layer. No destination request.
   await page.getByRole("button", { name: "Open link" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-intent", exact);
+});
+
+test("a keyboard preview shows the entire redacted text and closes on leaving the review", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 568 });
+  await gotoControlled(page);
+  await scan(page, corpus("multi-selection"));
+  await page.getByRole("button", { name: /code 2.*wi-fi/i }).click();
+  await page.getByRole("button", { name: "Reveal password" }).click();
+  await expect(page.locator("main")).toContainText("correct horse battery staple");
+  const toggle = page.locator(".summary-preview summary");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toBeFocused();
+  const preview = page.getByRole("region", { name: "Text to copy" });
+  await expect(preview).toContainText("Password: (hidden)");
+  await expect(preview).not.toContainText("correct horse");
+  await expect(preview).toContainText("Analyzer:");
+  expect(await preview.evaluate((el) =>
+    el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+  )).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(preview).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(preview).toBeVisible();
+  await page.getByRole("button", { name: "Privacy" }).click();
+  await page.getByRole("button", { name: COPY.backToReview }).first().click();
+  await expect(toggle).toHaveText("Preview summary");
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("correct horse");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(280);
 });
 
 test("a failed copy and a late response belong to the original review only", async ({ page }) => {
@@ -184,7 +222,7 @@ test("a slow password write cannot overtake a summary in the next scan", async (
   await summary.click();
   await expect(notice).toHaveText("Redacted summary copied.");
   const sink = await page.locator("body").getAttribute("data-sink");
-  expect(sink).toContain("pay.north-lot.pages.dev");
+  expect(sink).toContain("pay[.]north-lot[.]pages[.]dev");
   expect(sink).not.toMatch(/correct horse|CANARY/u);
 });
 

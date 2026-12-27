@@ -5,7 +5,7 @@ import { canCopyField, type ClipboardStatus } from "../action/clipboard";
 import { loginSeparator, type AnalysisReport, type DisplayField } from "../analyzer";
 import { COPY } from "../copy";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
-import { kindLabel, reviewFor } from "./review";
+import { kindLabel, redactedSummary, reviewFor } from "./review";
 import { SIGNAL_GLOSSARY } from "./signalGlossary";
 
 // Copy feedback names its target so the confirmation renders beside the
@@ -371,9 +371,23 @@ export function ResultView(props: ResultProps) {
       </ul>
     </section>
   ) : null;
+  const previewing = !locked && revealed.has("summary-preview");
   const summaryTools = (
     <div class="summary-tools">
       <p class="microcopy" id="copy-note">{site ? COPY.webSummaryNote : COPY.summaryNote}</p>
+      <details class="summary-preview" open={previewing}>
+        <summary onClick={(event) => {
+          event.preventDefault();
+          if (!locked) onToggle("summary-preview");
+        }} aria-disabled={locked}>
+          {previewing ? COPY.hidePreview : COPY.previewSummary}
+        </summary>
+        {previewing && (
+          <pre role="region" aria-label={COPY.summaryPreviewLabel} dir="ltr">
+            {redactedSummary(report)}
+          </pre>
+        )}
+      </details>
       <button type="button" ref={summaryRef} class="secondary-button" disabled={locked}
         onClick={(event) => props.onCopy(event, null)} aria-describedby="copy-note">
         <CopyIcon status={summaryFeedback?.status} />{COPY.copyReportButton}

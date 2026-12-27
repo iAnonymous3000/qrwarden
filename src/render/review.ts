@@ -1,10 +1,21 @@
 import type { AnalysisReport } from "../analyzer";
 import type { AnalysisSignalCode, PayloadKind } from "../analyzer/types";
 import { COPY } from "../copy";
-import { reviewedUrlParts } from "./reportText";
+import { reportAsText, reviewedUrlParts } from "./reportText";
 
 export function kindLabel(report: AnalysisReport): string {
   return COPY.kindLabels[report.kind];
+}
+
+// Copy and its preview must describe the same decision. Rebuild the text
+// from the live report at activation, never from expanded UI or the DOM.
+export function redactedSummary(report: AnalysisReport): string {
+  const { status, signals } = reviewFor(report);
+  return reportAsText({
+    report: { ...report, signals },
+    kindLabel: kindLabel(report),
+    statusHeading: status.heading,
+  });
 }
 
 // The analyzer records signals in detection order. Explain the reason the

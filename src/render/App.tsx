@@ -27,7 +27,7 @@ import {
 } from "../app/shareIntake";
 import { orderDetections, retainSelectionPreview } from "../app/selectionPreview";
 import { SelectionView, type Selection } from "./SelectionView";
-import { kindLabel, reviewFor } from "./review";
+import { redactedSummary } from "./review";
 import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
 import { WorkState } from "../app/workState";
 import { CameraController, type CameraProblem } from "../camera/controller";
@@ -50,7 +50,6 @@ import { detectBraveIos } from "./braveGuidance";
 import { ResultView, COPY_REPORT_TARGET, copyFeedbackText, type CopyFeedback } from "./ResultView";
 import { ImagePicker, type PickerHandlers } from "./ImagePicker";
 import { ProblemView } from "./ProblemView";
-import { reportAsText } from "./reportText";
 import { SIGNAL_GLOSSARY, SIGNAL_GLOSSARY_CODES } from "./signalGlossary";
 import type { ThemeController } from "./theme";
 import {
@@ -1264,13 +1263,7 @@ export function App(props: AppProps) {
               if (field !== null) {
                 clipboard.copy(event, view.active, field);
               } else {
-                clipboard.copyReport(event, view.active, (report) =>
-                  reportAsText({
-                    report,
-                    kindLabel: kindLabel(report),
-                    statusHeading: reviewFor(report).status.heading,
-                  }),
-                );
+                clipboard.copyReport(event, view.active, redactedSummary);
               }
             }}
           />

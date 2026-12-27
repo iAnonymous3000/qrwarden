@@ -21,7 +21,7 @@ describe("context without implicit actions", () => {
       .toEqual(["books.example.org"]);
     expect(report.actionPolicy).toBe("inspect-only");
     expect(report.canonicalHref).toBeUndefined();
-    expect(summary(report)).not.toMatch(/books\.example|PRIVATE|chapter/);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter/);
   });
 
   it("only permits a confirmation for the outer link and decodes a parameter once", () => {
@@ -30,7 +30,7 @@ describe("context without implicit actions", () => {
     expect(report.actionPolicy).toBe("confirm-web");
     expect(report.canonicalHref).toBe(outer);
     expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
-    expect(summary(report)).not.toMatch(/books\.example|PRIVATE|chapter/);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter/);
     const twice = analyzeText("https://outer.net/?x=" + encodeURIComponent(encodeURIComponent(address)));
     expect(twice.signals.some((s) => s.code === "embedded-address")).toBe(false);
   });

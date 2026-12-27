@@ -38,7 +38,7 @@ After **Ready offline**, core scanning can work with no network connection while
 
 ## Explicit actions
 
-Copying a field sends its displayed text to the operating-system clipboard. Special characters stay in their visible escaped form. Incomplete fields cannot be copied individually. The redacted summary omits sensitive values and replaces URL details such as path segments and query values with descriptions. Domain names and other context may still be identifying. The OS or a configured cloud clipboard may synchronize it outside QRWarden's control.
+Copying a field sends its displayed text to the operating-system clipboard. Special characters stay in their visible escaped form. Incomplete fields cannot be copied individually. The redacted summary omits sensitive values and replaces URL details such as path segments and query values with descriptions. Previewing a summary displays the text locally without writing to the clipboard. A web summary separates the protocol from the address and writes dots between labels as `[.]` to reduce automatic links. Other apps decide how to handle pasted text. Domain names and other context may still be identifying. The OS or a configured cloud clipboard may synchronize it outside QRWarden's control.
 
 An app clipboard write requires a deliberate action. QRWarden allows one outstanding write per page. If another copy is still pending, wait for it to finish and choose Copy again. A previously requested write may finish after you leave a report. Other tabs and applications can also change the system clipboard. Check the pasted value before sending it.
 

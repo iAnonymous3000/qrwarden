@@ -103,6 +103,16 @@ details:not([open]) > summary .summary-open-label, details[open] > summary .summ
 .summary-tools { margin-block: 1rem; }
 .address-summary .summary-tools { margin: .7rem 0 0; border-top: 1px solid var(--edge); }
 .address-summary .summary-tools button { width: 100%; }
+.summary-preview summary { font-size: .92rem; font-weight: 620; color: var(--accent-text); }
+.summary-preview pre {
+  margin: .35rem 0 .8rem;
+  padding: .75rem;
+  border-radius: .5rem;
+  background: var(--raised);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: .9rem/1.55 var(--mono);
+}
 .summary-tools button { font-size: .95rem; }
 .summary-tools button svg { flex: none; }
 .limitations summary { color: var(--accent-text); font-weight: 650; }

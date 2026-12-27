@@ -10,6 +10,22 @@ import {
 } from "../../src/render/reportText";
 
 describe("report text rendering", () => {
+  it.each([
+    ["https://catalogue.example.com@books.example.org/t?query=CANARY", "books[.]example[.]org"],
+    ["https://bit.ly/SAMPLE", "bit[.]ly"],
+    ["https://xn--col-9la.example.org/", "xn--col-9la[.]example[.]org"],
+    ["http://[::1]:8080/private", "[::1]"],
+    ["http://127.0.0.1:8181/", "127[.]0[.]0[.]1"],
+    ["https://pay.north-lot.pages.dev/?next=https://hidden.example.org/", "pay[.]north-lot[.]pages[.]dev"],
+  ])("breaks link syntax even in review notes for %s", (original, site) => {
+    const report = analyzeText(original);
+    const summary = reportAsText({ report, kindLabel: "Web link", statusHeading: "Review" });
+    expect(summary).toContain("- First site: " + site);
+    expect(summary).not.toMatch(/https?:\/\/|example\.org|bit\.ly|pages\.dev|127\.0|catalogue|CANARY|SAMPLE|private|hidden\[\.\]example/iu);
+    expect(report.canonicalHref).toBe(new URL(original).href);
+    expect(report.displayFields.find((field) => field.id === "original")?.value).toBe(original);
+  });
+
   it("keeps a possible Japanese reading private and never acts on a Kanji interpretation", () => {
     const base = { contentType: "Text", rawBytes: { byteLength: 4, hex: "938c8b9e" } };
     const report = analyzeDecodeResult({
@@ -36,7 +52,7 @@ describe("report text rendering", () => {
   it("labels a redacted address honestly and accounts for text before @ without exporting it", () => {
     const report = analyzeText("https://catalogue.example.com@books.example.org/shelf?name=reader#bookmark");
     const text = reportAsText({ report, kindLabel: "Web link", statusHeading: COPY.inspectOnlyHeading });
-    expect(text).toContain(`- ${COPY.reportAddressSummary}: https://books.example.org/`);
+    expect(text).toContain(`- ${COPY.reportAddressSummary}: HTTPS · books[.]example[.]org/`);
     expect(text).toContain(COPY.reportBeforeAtHidden);
     expect(text).not.toMatch(/Original QR content:|catalogue|shelf|reader|bookmark/);
   });
@@ -53,7 +69,7 @@ describe("report text rendering", () => {
     expect(text).toContain("Kind: Web link");
     expect(text).toContain(`Status: ${COPY.reviewHeading}`);
     expect(text).toContain(`[${COPY.signalNeedsReview}] Unencrypted HTTP`);
-    expect(text).toContain("- First site: 127.0.0.1");
+    expect(text).toContain("- First site: 127[.]0[.]0[.]1");
     expect(text).toContain(`Analyzer: ${report.analyzerVersion}`);
   });
 
@@ -146,7 +162,8 @@ describe("report text rendering", () => {
     expect(text).not.toContain("abc");
     expect(text).not.toContain("QUERY_PRIVATE_NAME");
     expect(text).not.toContain("FRAGMENT_PRIVATE_NAME");
-    expect(text).toContain("example.com");
+    expect(text).toContain("example[.]com");
+    expect(text).not.toContain("example.com");
     // Path segments routinely carry capability tokens, so the copied report
     // keeps only the segment count while the on-screen row shows the path.
     expect(text).not.toContain("/cb");
@@ -155,7 +172,7 @@ describe("report text rendering", () => {
     expect(text).toContain(`- Query names: ${COPY.reportUrlEntriesHidden(1)}`);
     expect(text).toContain(`- Fragment names: ${COPY.reportUrlEntriesHidden(1)}`);
     expect(text).toContain(
-      `https://example.com/${COPY.reportPathSegmentsHidden(1)}?${COPY.reportQueryHidden}#${COPY.reportFragmentHidden}`,
+      `HTTPS · example[.]com/${COPY.reportPathSegmentsHidden(1)}?${COPY.reportQueryHidden}#${COPY.reportFragmentHidden}`,
     );
     const summary = reviewedUrlSummary(report);
     expect(summary).toBe(
@@ -179,7 +196,9 @@ describe("report text rendering", () => {
       });
       expect(text).toContain(`- Query names: ${query}`);
       expect(text).toContain(`- Fragment: ${fragment}`);
-      expect(text).toContain(`- ${COPY.reportAddressSummary}: ${url}`);
+      const suffix = url.slice("https://openai.com/".length);
+      expect(text).toContain(`- ${COPY.reportAddressSummary}: HTTPS · openai[.]com/${suffix}`);
+      expect(reviewedUrlSummary(analyzeText(url))).toBe(url);
     },
   );
 
@@ -200,7 +219,7 @@ describe("report text rendering", () => {
       expect(text).toContain(`- ${label}: Present (empty)`);
       expect(text).not.toContain(`- ${label}: ${COPY.reportHiddenValue}`);
       expect(text).toContain(
-        `- ${COPY.reportAddressSummary}: https://openai.com/${delimiter}${hiddenCopy}`,
+        `- ${COPY.reportAddressSummary}: HTTPS · openai[.]com/${delimiter}${hiddenCopy}`,
       );
     },
   );
