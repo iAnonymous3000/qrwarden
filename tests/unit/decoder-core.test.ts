@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { buildWorkerOutcome } from "../../decoder-worker/decode";
 import { decodeCapturedPayload } from "../../decoder-worker/eci";
 import { createStrictLocateFile } from "../../decoder-worker/locateFile";
 import {
@@ -63,6 +64,22 @@ function withEci(assignment: number, raw: Uint8Array) {
 }
 
 describe("locked reader contract", () => {
+  it("returns only detections and unscaled geometry for multiple codes", () => {
+    const far = {
+      topLeft: { x: 3800, y: 60 }, topRight: { x: 4088, y: 60 },
+      bottomLeft: { x: 3800, y: 348 }, bottomRight: { x: 4088, y: 348 },
+    };
+    const raster = { width: 4096, height: 1500, data: new Uint8ClampedArray([255]) };
+    const response = buildWorkerOutcome([result(), result({ position: far })], raster);
+    expect(response).toStrictEqual({
+      kind: "selection", width: 4096, height: 1500,
+      detections: [
+        expect.objectContaining({ position, kind: "supported" }),
+        expect.objectContaining({ position: far, kind: "supported" }),
+      ],
+    });
+  });
+
   it("searches additional scales only for files", () => {
     expect(makeReaderOptions("file")).toEqual({ ...readerOptions, tryDownscale: true });
     expect(makeReaderOptions("camera")).toEqual(readerOptions);

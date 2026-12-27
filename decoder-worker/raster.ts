@@ -93,11 +93,7 @@ export async function withRasterizedFile<T>(
   header: ImageHeader,
   maxEdge: number,
   maxPixels: number,
-  consume: (
-    imageData: ImageData,
-    canvas: OffscreenCanvas,
-    size: RasterSize,
-  ) => Promise<T>,
+  consume: (imageData: ImageData) => Promise<T>,
   background: "black" | "white" = "black",
 ): Promise<T> {
   let bitmap: ImageBitmap | null = null;
@@ -111,7 +107,7 @@ export async function withRasterizedFile<T>(
     canvas = new OffscreenCanvas(size.width, size.height);
     const context = contextFor(canvas);
     // An opaque canvas starts black. Give dark modules on a transparent
-    // background contrast on the retry, including in the selection preview.
+    // background contrast on the retry.
     if (background === "white" && header.format !== "jpeg") {
       context.fillStyle = "#fff";
       context.fillRect(0, 0, size.width, size.height);
@@ -124,7 +120,7 @@ export async function withRasterizedFile<T>(
     bitmap = null;
     imageData = context.getImageData(0, 0, size.width, size.height);
     consuming = true;
-    return await consume(imageData, canvas, size);
+    return await consume(imageData);
   } catch (error) {
     if (consuming) throw error;
     if (error instanceof RasterError) throw error;
@@ -142,11 +138,7 @@ export async function withRasterizedFile<T>(
 /** Rasterizes a borrowed camera bitmap; the request owner closes the bitmap. */
 export async function withCameraRaster<T>(
   bitmap: ImageBitmap,
-  consume: (
-    imageData: ImageData,
-    canvas: OffscreenCanvas,
-    size: RasterSize,
-  ) => Promise<T>,
+  consume: (imageData: ImageData) => Promise<T>,
 ): Promise<T> {
   let canvas: OffscreenCanvas | null = null;
   let imageData: ImageData | null = null;
@@ -169,7 +161,7 @@ export async function withCameraRaster<T>(
     context.drawImage(bitmap, 0, 0);
     imageData = context.getImageData(0, 0, size.width, size.height);
     consuming = true;
-    return await consume(imageData, canvas, size);
+    return await consume(imageData);
   } catch (error) {
     if (consuming) throw error;
     if (error instanceof RasterError) throw error;
@@ -179,44 +171,6 @@ export async function withCameraRaster<T>(
     if (canvas !== null) {
       canvas.width = 0;
       canvas.height = 0;
-    }
-  }
-}
-
-export interface PreviewRaster {
-  readonly bitmap: ImageBitmap;
-  readonly width: number;
-  readonly height: number;
-  readonly scaleX: number;
-  readonly scaleY: number;
-}
-
-export function createSelectionPreview(canvas: OffscreenCanvas): PreviewRaster {
-  const size = boundedRasterSize(
-    canvas.width,
-    canvas.height,
-    PASS_1_MAX_EDGE,
-    PASS_1_MAX_EDGE * PASS_1_MAX_EDGE,
-  );
-  let previewCanvas: OffscreenCanvas | null = new OffscreenCanvas(size.width, size.height);
-  try {
-    const context = contextFor(previewCanvas);
-    context.drawImage(canvas, 0, 0, size.width, size.height);
-    const bitmap = previewCanvas.transferToImageBitmap();
-    return {
-      bitmap,
-      width: size.width,
-      height: size.height,
-      scaleX: size.width / canvas.width,
-      scaleY: size.height / canvas.height,
-    };
-  } catch {
-    throw new RasterError();
-  } finally {
-    if (previewCanvas !== null) {
-      previewCanvas.width = 0;
-      previewCanvas.height = 0;
-      previewCanvas = null;
     }
   }
 }

@@ -9,7 +9,7 @@ or take an action. Keep the following lifetimes separate.
 | `App.tsx` | Claim the input synchronously in `viewRef`. Preact renders the corresponding view. A handler from a retired view cannot act on a later one. | A new view object replaces it, even when the screen looks the same. |
 | Native image picker | The connected input holds a place until change or cancel. Clear its value so the same image works twice. | A file returned during a foreground check keeps its place ahead of incoming shares until it is processed. Leaving the view or failing the release check discards the choice. |
 | Image and camera controllers | Image requests own a generation and worker. A camera session owns its track, frame loop, matcher and pending device operations. Check ownership again after awaits. | Cancel work before replacing it. Stop late streams, close bitmaps and ignore stale callbacks. |
-| Selection | The accepted geometry orders the list and preview together. Layout can move the numbered labels without reassigning them. | Leaving selection disposes its canvas and bitmap. Suspending work also releases the retained preview. |
+| Selection | The worker returns detections and the dimensions of the raster it read. A map uses the same order as the list. Neither receives a copy of the image. | The worker clears the raster after decoding. Leaving selection releases the map and the unchosen reports. A visible choice keeps the tab busy during updates. |
 | `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, failed release check or non-persisted page exit drops it. |
 | Action controllers | Bind a confirmation to one review. Associate a clipboard receipt with the initiating work, report and field. | Leaving the review ends the interaction. A browser write already in progress can still finish. Block overlapping writes within this page and require a new tap to retry. |
 
@@ -32,7 +32,7 @@ or marker index in the same ordered entries and retains the number and
 count alongside the selected report. It can only narrow an action from
 direct opening to confirmation. The renderer and broker use that same
 action policy. A choice alone adds no risk signal to the content. Neither
-the preview nor any neighboring report is kept on the active report.
+the map nor any neighboring report is kept on the active report.
 Single-code inputs keep the analyzer's original policy.
 
 ## Follow the data

@@ -1,5 +1,6 @@
 import type { ReaderOptions } from "zxing-wasm/reader";
 
+import { MAX_SELECTION_CODES } from "../src/decoder/types";
 import { SUPPORTED_READER_FORMATS } from "./symbolProfiles";
 
 /** The complete matrix-symbology reader configuration. */
@@ -15,7 +16,8 @@ export const readerOptions = Object.freeze({
   downscaleThreshold: 500,
   downscaleFactor: 3,
   minLineCount: 2,
-  maxNumberOfSymbols: 9,
+  // See one extra symbol so the user never picks from a truncated list.
+  maxNumberOfSymbols: MAX_SELECTION_CODES + 1,
   validateOptionalChecksum: false,
   returnErrors: false,
   eanAddOnSymbol: "Ignore",

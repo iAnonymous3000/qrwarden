@@ -11,7 +11,6 @@ const IDLE: RuntimeIdleSnapshot = {
   cameraTaskBusy: false,
   clipboardBusy: false,
   hasPendingShare: false,
-  hasRetainedResources: false,
 };
 
 describe("update idle predicate", () => {
@@ -28,7 +27,7 @@ describe("update idle predicate", () => {
     ["cameraTaskBusy", true],
     ["clipboardBusy", true],
     ["hasPendingShare", true],
-    ["hasRetainedResources", true],
+    ["viewKind", "selection"],
   ] as const)("rejects a non-idle %s", (field, value) => {
     expect(isRuntimeIdle({ ...IDLE, [field]: value })).toBe(false);
   });

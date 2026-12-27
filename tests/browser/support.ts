@@ -1,5 +1,29 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+// Observe the real worker boundary, including rejected and intermediate frames.
+// Record counts only. A screenshot test alone would miss a briefly drawn image.
+export async function watchSelectionTransfers(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        this.addEventListener("message", ({ data }: MessageEvent<{
+          type: string; outcome?: { kind: string; width: number; height: number };
+        }>) => {
+          const { outcome } = data;
+          if (data.type !== "result" || outcome?.kind !== "selection") return;
+          const log = document.body.dataset;
+          log.selections = String(Number(log.selections ?? 0) + 1);
+          if (Object.keys(outcome).sort().join(",") !== "detections,height,kind,width" ||
+              !Number.isSafeInteger(outcome.width) || !Number.isSafeInteger(outcome.height)) {
+            log.unexpectedTransfer = "yes";
+          }
+        });
+      }
+    };
+  });
+}
+
 async function firstControlSnapshot(page: Page): Promise<unknown> {
   const evaluation = page.evaluate(async () => {
     const worker = (value: ServiceWorker | null): { scriptURL: string; state: ServiceWorkerState } | null =>

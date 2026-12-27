@@ -22,7 +22,7 @@ import {
   type ShareIntakeEntry,
   type ShareRejectionReason,
 } from "../app/shareIntake";
-import { orderDetections, retainSelectionPreview } from "../app/selectionPreview";
+import { orderDetections } from "../app/selection";
 import { SelectionView, type Selection } from "./SelectionView";
 import { redactedSummary } from "./review";
 import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
@@ -307,9 +307,6 @@ export function App(props: AppProps) {
       pickerRef.current = null;
       setDragging(false);
     }
-    if (previous.kind === "selection" && previous !== next) {
-      previous.preview.dispose();
-    }
     if (previous.kind !== next.kind) {
       window.scrollTo(0, 0);
       setCopyFeedback(null);
@@ -383,10 +380,7 @@ export function App(props: AppProps) {
   };
 
   const processOutcome = (outcome: DecoderOutcome): void => {
-    if (scanSuspended.current) {
-      if (outcome.kind === "multiple") outcome.preview.bitmap.close();
-      return;
-    }
+    if (scanSuspended.current) return;
     switch (outcome.kind) {
       case "no-result":
         transitionView({ kind: "error", problem: "no-result" });
@@ -401,10 +395,8 @@ export function App(props: AppProps) {
         showReport(analyzeDecodeResult(outcome.result));
         return;
       case "multiple":
-        // Keep every detection through camera matching and numbering. With
-        // no possible choice, the picker will never take over this bitmap.
+        // Preserve unreadable positions when there is at least one real choice.
         if (!outcome.detections.some(({ kind }) => kind === "supported")) {
-          outcome.preview.bitmap.close();
           transitionView({ kind: "error", problem: "unsupported" });
           return;
         }
@@ -420,7 +412,8 @@ export function App(props: AppProps) {
                   : null,
             })),
           ),
-          preview: retainSelectionPreview(work, outcome.preview),
+          width: outcome.width,
+          height: outcome.height,
         });
     }
   };
@@ -540,7 +533,6 @@ export function App(props: AppProps) {
         cameraTaskBusy: cameraTaskCount.current > 0,
         clipboardBusy: clipboard.busy,
         hasPendingShare: pendingShareRef.current.length > 0,
-        hasRetainedResources: work.hasRetainedResources,
       });
     const dropReport = (): void => resetToHome(true);
     props.bridge.isIdle = isIdle;
@@ -714,10 +706,7 @@ export function App(props: AppProps) {
       video: videoRef.current,
       decoder: adapter,
       onAccepted: (accepted) => {
-        if (!ownsView()) {
-          accepted.preview?.close();
-          return;
-        }
+        if (!ownsView()) return;
         const outcome = acceptedCameraOutcome(accepted);
         if (outcome === null) {
           transitionView({ kind: "error", problem: "reader-stopped" });
@@ -1235,9 +1224,6 @@ export function App(props: AppProps) {
               if (!canInteract()) return;
               const report = selectedReport(view.entries, index);
               if (report) showReport(report);
-            }}
-            onUnavailable={() => {
-              if (viewRef.current === view) transitionView({ kind: "error", problem: "reader-stopped" });
             }}
           />
         ) : null}

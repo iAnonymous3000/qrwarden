@@ -4,10 +4,9 @@ import type {
   WorkerDecoderOutcome,
   WorkerDetection,
 } from "../src/decoder/workerProtocol";
-import type { Quadrilateral } from "../src/decoder/types";
 import { decodeCapturedPayload } from "./eci";
 import { enforceResultCount } from "./model2";
-import { createSelectionPreview } from "./raster";
+import type { RasterSize } from "./raster";
 import {
   checkSupportedSymbol,
   parseCanonicalSymbolVersion,
@@ -50,37 +49,9 @@ function detectionFrom(result: CapturedReaderResult): WorkerDetection {
   };
 }
 
-function scaledPosition(
-  position: Quadrilateral,
-  scaleX: number,
-  scaleY: number,
-): Quadrilateral {
-  const scale = (point: Quadrilateral["topLeft"]) => ({
-    x: point.x * scaleX,
-    y: point.y * scaleY,
-  });
-  return {
-    topLeft: scale(position.topLeft),
-    topRight: scale(position.topRight),
-    bottomRight: scale(position.bottomRight),
-    bottomLeft: scale(position.bottomLeft),
-  };
-}
-
-function scaleDetection(
-  detection: WorkerDetection,
-  scaleX: number,
-  scaleY: number,
-): WorkerDetection {
-  return {
-    ...detection,
-    position: scaledPosition(detection.position, scaleX, scaleY),
-  };
-}
-
 export function buildWorkerOutcome(
   results: readonly CapturedReaderResult[],
-  canvas?: OffscreenCanvas,
+  { width, height }: RasterSize,
 ): WorkerDecoderOutcome {
   const counted = enforceResultCount(results);
   if (counted.kind === "none") return { kind: "no-result" };
@@ -90,23 +61,7 @@ export function buildWorkerOutcome(
   if (detections.length === 1) {
     return { kind: "detections", detections };
   }
-  if (canvas === undefined) {
-    throw new TypeError("A multi-symbol result requires its exact decoded raster");
-  }
-
-  const preview = createSelectionPreview(canvas);
-  try {
-    return {
-      kind: "selection",
-      detections: detections.map((detection) =>
-        scaleDetection(detection, preview.scaleX, preview.scaleY),
-      ),
-      preview: preview.bitmap,
-      width: preview.width,
-      height: preview.height,
-    };
-  } catch (error) {
-    preview.bitmap.close();
-    throw error;
-  }
+  // Only coordinates and the exact dimensions those coordinates use. A
+  // scaled thumbnail would still contain readable codes and the surrounding photo.
+  return { kind: "selection", detections, width, height };
 }

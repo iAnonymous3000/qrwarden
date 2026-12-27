@@ -31,5 +31,11 @@ The encoder and compositor are not app or test dependencies.
   are at x=60 and x=640 (x=760 for the QR code), centered vertically.
   These cases distinguish an empty set of choices from a real choice
   numbered 2. No dependency on the generators is needed to run the tests.
+* `two-private.png` uses two synthetic QR codes with error correction H,
+  scale 8 and the default quiet zone. They are centered at (235, 242) and
+  (705, 242) on a 940 × 484 white image. Their respective contents are
+  `WIFI:T:WPA;S:NorthTest;P:DEMO-KEY-1705;;` and
+  `otpauth://totp/QA:Demo?secret=AAAAAAAAAAAAAAAA&issuer=QA`.
+  Both values used to be recoverable by scanning a screenshot of the chooser.
 
 The link target tests stop at the navigation boundary. Never follow the links.

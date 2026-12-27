@@ -72,12 +72,12 @@ async function decodeImage(
     resolved,
     PASS_1_MAX_EDGE,
     PASS_1_MAX_EDGE * PASS_1_MAX_EDGE,
-    async (imageData, canvas) => {
+    async (imageData) => {
       assertBefore(deadline);
       const results = await readCaptured(imageData, "file");
       assertBefore(deadline);
       if (results.some(isValidSupportedSymbol)) {
-        return { done: true as const, outcome: buildWorkerOutcome(results, canvas) };
+        return { done: true as const, outcome: buildWorkerOutcome(results, imageData) };
       }
       return { done: false as const };
     },
@@ -92,11 +92,11 @@ async function decodeImage(
     resolved,
     PASS_2_MAX_EDGE,
     PASS_2_MAX_PIXELS,
-    async (imageData, canvas) => {
+    async (imageData) => {
       assertBefore(deadline);
       const results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      return buildWorkerOutcome(results, canvas);
+      return buildWorkerOutcome(results, imageData);
     },
     "white",
   );
@@ -107,20 +107,19 @@ async function decodeCamera(
   deadline: number,
 ): Promise<WorkerDecoderOutcome> {
   assertBefore(deadline);
-  return withCameraRaster(bitmap, async (imageData, canvas) => {
+  return withCameraRaster(bitmap, async (imageData) => {
     const results = await readCaptured(imageData, "camera");
     assertBefore(deadline);
-    return buildWorkerOutcome(results, canvas);
+    return buildWorkerOutcome(results, imageData);
   });
 }
 
 async function runSmoke(deadline: number): Promise<void> {
   assertBefore(deadline);
-  const results = captureReaderResults(
-    await readBarcodes(createSmokeFixture(), makeReaderOptions()),
-  );
+  const fixture = createSmokeFixture();
+  const results = captureReaderResults(await readBarcodes(fixture, makeReaderOptions()));
   assertBefore(deadline);
-  const outcome = buildWorkerOutcome(results);
+  const outcome = buildWorkerOutcome(results, fixture);
   if (
     outcome.kind !== "detections" ||
     outcome.detections.length !== 1 ||
@@ -158,12 +157,7 @@ function transferablesFor(outcome: WorkerDecoderOutcome): Transferable[] {
     transfers.add(detection.rawBytes.buffer as ArrayBuffer);
     transfers.add(detection.bytesECI.buffer as ArrayBuffer);
   }
-  if (outcome.kind === "selection") transfers.add(outcome.preview);
   return [...transfers];
-}
-
-function closePreview(outcome: WorkerDecoderOutcome): void {
-  if (outcome.kind === "selection") outcome.preview.close();
 }
 
 function closeCameraBitmap(request: DecoderRequest): void {
@@ -188,7 +182,6 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
   }
   busy = true;
   const deadline = now() + WORKER_DEADLINE_MS;
-  let outcome: WorkerDecoderOutcome | null = null;
   try {
     if (request.type === "smoke") {
       await runSmoke(deadline);
@@ -200,7 +193,7 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
       return;
     }
 
-    outcome =
+    const outcome =
       request.type === "decode-image"
         ? await decodeImage(request.file, deadline)
         : await decodeCamera(request.bitmap, deadline);
@@ -212,9 +205,7 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
       outcome,
     };
     workerScope.postMessage(response, transferablesFor(outcome));
-    outcome = null;
   } catch (error) {
-    closePreview(outcome ?? { kind: "no-result" });
     workerScope.postMessage({
       type: "failure",
       jobId: request.jobId,

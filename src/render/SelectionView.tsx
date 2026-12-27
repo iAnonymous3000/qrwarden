@@ -1,109 +1,83 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AnalysisReport } from "../analyzer";
-import { layoutMarkers, selectionFrame, type Frame } from "./selectionLayout";
+import { layoutMarkers, markerDiameter, selectionFrame, type Frame } from "./selectionLayout";
 import type { Quadrilateral } from "../decoder/types";
-import { selectionPositionLabel, type OwnedSelectionPreview, type RowPosition } from "../app/selectionPreview";
+import { selectionPositionLabel, type RowPosition } from "../app/selection";
 import { COPY } from "../copy";
 import { firstSite, kindLabel } from "./review";
 import { SiteName } from "./SiteName";
 
-function SelectionCanvas({
-  preview,
-  frame,
-  entries,
-  highlighted,
-  onPick,
-  onUnavailable,
-}: {
-  readonly preview: OwnedSelectionPreview;
+// This component only receives positions and availability. No image, file,
+// decoded string, or report is needed to draw the map.
+function SelectionMap({ frame, entries, highlighted, onHighlight, onPick }: {
   readonly frame: Frame;
-  readonly entries: Selection["entries"];
+  readonly entries: readonly { position: Quadrilateral; available: boolean }[];
   readonly highlighted: number | null;
+  readonly onHighlight: (index: number | null) => void;
   readonly onPick: ((index: number) => void) | null;
-  readonly onUnavailable: () => void;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const diagramRef = useRef<SVGSVGElement>(null);
   const [markers, setMarkers] = useState<ReturnType<typeof layoutMarkers>>([]);
   useLayoutEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null) {
-      preview.dispose();
-      return;
-    }
-    canvas.width = frame.width;
-    canvas.height = frame.height;
-    const context = canvas.getContext("2d", { alpha: false });
-    if (context === null) {
-      canvas.width = 0;
-      canvas.height = 0;
-      preview.dispose();
-      onUnavailable();
-      return;
-    }
-    if (!preview.attachCanvas(canvas)) {
-      if (!preview.disposed) onUnavailable();
-      return;
-    }
-    try {
-      if (preview.disposed) return;
-      context.drawImage(preview.bitmap, -frame.x, -frame.y);
-    } catch {
-      preview.dispose();
-      onUnavailable();
-    } finally {
-      preview.consumeBitmap();
-    }
-    return () => preview.dispose();
-  }, [preview, frame]);
-  useLayoutEffect(() => {
-    const canvas = canvasRef.current;
+    const diagram = diagramRef.current;
     const stage = stageRef.current;
-    if (!canvas || !stage) return;
+    if (!diagram || !stage) return;
     const update = () => {
       const area = stage.getBoundingClientRect();
-      const rect = canvas.getBoundingClientRect();
-      if (!area.width || !area.height || preview.disposed) return;
+      const rect = diagram.getBoundingClientRect();
+      if (!area.width || !area.height || !rect.width || !rect.height) return;
       const image = { x: rect.x - area.x, y: rect.y - area.y, width: rect.width, height: rect.height };
       setMarkers(layoutMarkers(entries, frame, image, area));
     };
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(canvas);
+    observer.observe(diagram);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [preview, entries, frame]);
+  }, [entries, frame]);
+
+  // The outline and its number are shortcuts for one named list button.
+  // The list remains usable before layout and with a keyboard or screen reader.
+  const shortcut = (index: number) => onPick && entries[index]?.available
+    ? {
+      onClick: () => onPick(index),
+      onMouseEnter: () => onHighlight(index),
+      onMouseLeave: () => onHighlight(null),
+    } : {};
 
   return (
-    <div class="selection-preview" ref={stageRef} aria-hidden="true">
-      <div class="selection-image">
-        <canvas class="selection-canvas" ref={canvasRef} />
-        <svg viewBox={`${frame.x} ${frame.y} ${frame.width} ${frame.height}`} focusable="false">
-          {entries.map(({ position }, index) => (
-            <polygon key={index} class={highlighted === index ? "highlighted" : ""}
-              points={[position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
-                .map(({ x, y }) => `${x},${y}`).join(" ")} />
-          ))}
-        </svg>
-      </div>
-      <svg focusable="false">
+    <div class="selection-map" data-locked={!onPick || undefined} ref={stageRef} aria-hidden="true">
+      <svg
+        class="selection-diagram"
+        ref={diagramRef}
+        width={frame.width}
+        height={frame.height}
+        viewBox={`${frame.x} ${frame.y} ${frame.width} ${frame.height}`}
+        focusable="false"
+      >
+        {entries.map(({ position, available }, index) => (
+          <polygon key={index} {...shortcut(index)} class={!available ? "unavailable" : highlighted === index ? "highlighted" : ""}
+            points={[position.topLeft, position.topRight, position.bottomRight, position.bottomLeft]
+              .map(({ x, y }) => `${x},${y}`).join(" ")} />
+        ))}
+      </svg>
+      <svg class="selection-markers" focusable="false">
         {markers.map(({ center, badge }, index) => center === badge ? null : (
           <g key={index} class="marker-leader">
             <line x1={center.x} y1={center.y} x2={badge.x} y2={badge.y} />
             <line x1={center.x} y1={center.y} x2={badge.x} y2={badge.y} />
           </g>
         ))}
-        {/* Pointer shortcut for the same inspection as the named buttons.
-            Keep one keyboard and assistive-technology stop per choice. */}
         {markers.map(({ badge }, index) => {
-          const unreadable = !entries[index]?.report;
+          const unreadable = !entries[index]?.available;
           const available = onPick !== null && !unreadable;
           return (
             <g key={index} class={highlighted === index ? "highlighted" : ""}>
-              <circle cx={badge.x} cy={badge.y} r={15}
+              <circle cx={badge.x} cy={badge.y} r={markerDiameter / 2}
                 class={unreadable ? "marker-unavailable" : available ? "marker-target" : ""}
-                onClick={available ? () => onPick(index) : undefined} />
+                {...shortcut(index)} />
               <text x={badge.x} y={badge.y} dy=".35em">{index + 1}</text>
             </g>
           );
@@ -119,21 +93,24 @@ export interface Selection {
     readonly position: Quadrilateral;
     readonly report: AnalysisReport | null;
   })[];
-  readonly preview: OwnedSelectionPreview;
+  readonly width: number;
+  readonly height: number;
 }
 
-export function SelectionView({ view, locked, headingRef, onCancel, onChoose, onUnavailable }: {
+export function SelectionView({ view, locked, headingRef, onCancel, onChoose }: {
   view: Selection;
   locked: boolean;
   headingRef: RefObject<HTMLHeadingElement>;
   onCancel: () => void;
   onChoose: (index: number) => void;
-  onUnavailable: () => void;
 }) {
   const frame = useMemo(() =>
-    selectionFrame(view.entries, view.preview.width, view.preview.height), [view]);
+    selectionFrame(view.entries, view.width, view.height), [view]);
+  const markers = useMemo(() => view.entries.map(({ position, report }) => ({
+    position, available: report !== null,
+  })), [view]);
   const regions = view.entries.map(({ position }) =>
-    selectionPositionLabel(position, view.preview.width, view.preview.height),
+    selectionPositionLabel(position, view.width, view.height),
   );
   const sharedRegion = regions.every((region) => region === regions[0]) ? regions[0] : undefined;
   const availableNumbers = view.entries.flatMap((entry, index) => entry.report ? [index + 1] : []);
@@ -160,13 +137,12 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
         </div>
         <button type="button" class="secondary-button" data-dismiss="" onClick={onCancel}>{COPY.cancel}</button>
       </div>
-      <SelectionCanvas
-        preview={view.preview}
+      <SelectionMap
         frame={frame}
-        entries={view.entries}
+        entries={markers}
         highlighted={highlighted}
+        onHighlight={setHighlighted}
         onPick={locked ? null : pick}
-        onUnavailable={onUnavailable}
       />
       <ol class="selection-list">
         {view.entries.map((entry, index) => {
@@ -209,6 +185,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
               <button
                 type="button"
                 class="selection-option"
+                data-highlighted={highlighted === index || undefined}
                 disabled={locked}
                 onFocus={() => setHighlighted(index)}
                 onBlur={() => setHighlighted(null)}

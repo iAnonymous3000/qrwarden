@@ -7,7 +7,7 @@ export interface ReviewReport extends AnalysisReport {
 // Work only from the ordered list shared by the markers and buttons. A
 // later click in the same spot may now hit a different control. Selection
 // plus one click must never open a site, even outside a double-tap window.
-// Retain neither the preview nor any of the other reports.
+// Only the chosen report and its place in the list survive.
 export function selectedReport(
   entries: readonly { readonly report: AnalysisReport | null }[],
   index: number,

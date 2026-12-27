@@ -1,5 +1,5 @@
 import type { CapturedReaderResult } from "../src/decoder/publicResultAdapter";
-import { MAX_SYMBOL_BYTES } from "../src/decoder/types";
+import { MAX_SELECTION_CODES, MAX_SYMBOL_BYTES } from "../src/decoder/types";
 
 export { MAX_SYMBOL_BYTES };
 
@@ -81,7 +81,7 @@ export function enforceResultCount(
   results: readonly CapturedReaderResult[],
 ): ResultCount {
   const valid = results.filter((result) => result.isValid);
-  if (valid.length >= 9) {
+  if (valid.length > MAX_SELECTION_CODES) {
     return { kind: "overflow" };
   }
   if (valid.length === 0) {

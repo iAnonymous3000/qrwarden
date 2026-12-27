@@ -13,7 +13,7 @@ function square(x: number, y: number, edge: number) {
   };
 }
 
-describe("fitting the numbered preview", () => {
+describe("fitting the numbered map", () => {
   it("keeps the entire image when the two symbols span the frame", () => {
     const entries = [square(5, 5, 20), square(950, 940, 25)];
     const frame = selectionFrame(entries, 1000, 1000);
@@ -50,12 +50,12 @@ describe("fitting the numbered preview", () => {
     expect(markers).toHaveLength(8);
     for (const [index, { badge, center }] of markers.entries()) {
       expect(center).toEqual({ x: 25 * index + 25, y: 45 });
-      expect(badge.x).toBeGreaterThanOrEqual(16);
-      expect(badge.x).toBeLessThanOrEqual(stage.width - 16);
-      expect(badge.y).toBeGreaterThanOrEqual(16);
-      expect(badge.y).toBeLessThanOrEqual(stage.height - 16);
+      expect(badge.x).toBeGreaterThanOrEqual(22);
+      expect(badge.x).toBeLessThanOrEqual(stage.width - 22);
+      expect(badge.y).toBeGreaterThanOrEqual(22);
+      expect(badge.y).toBeLessThanOrEqual(stage.height - 22);
       for (const { badge: other } of markers.slice(index + 1)) {
-        expect(Math.hypot(other.x - badge.x, other.y - badge.y)).toBeGreaterThanOrEqual(32);
+        expect(Math.hypot(other.x - badge.x, other.y - badge.y)).toBeGreaterThanOrEqual(48);
       }
     }
   });

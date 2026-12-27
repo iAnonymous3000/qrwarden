@@ -10,6 +10,8 @@ Decoded images, frames, bytes, text, filenames, reports, and destinations are he
 
 Camera capture, file selection, clipboard paste and drag and drop pass images directly to local processing. QRWarden never sends the image or QR contents to a server for analysis.
 
+When there are several codes, the chooser draws a map from their positions. It does not display the original image or the code patterns. A screenshot can still reveal positions, code types and website hostnames. The live camera view and any details you reveal are visible to someone watching or recording your screen.
+
 The interface is in English. QRWarden does not read or store your language preferences. Decoded text keeps its original language.
 
 QRWarden may store one device-local appearance preference, `light` or `dark`, in browser storage after the user changes the theme. That preference contains no scan contents or report data, and clearing site data removes it.

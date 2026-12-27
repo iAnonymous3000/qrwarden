@@ -9,8 +9,8 @@ export interface Frame {
 }
 
 type Located = { readonly position: Quadrilateral };
-const diameter = 30;
-const step = diameter + 4;
+export const markerDiameter = 44;
+const step = markerDiameter + 4;
 
 function corners({ position }: Located): readonly Point[] {
   return [position.topLeft, position.topRight, position.bottomLeft, position.bottomRight];
@@ -18,8 +18,8 @@ function corners({ position }: Located): readonly Point[] {
 
 /**
  * When a photo has a tight group of small codes, spend the available area on
- * the group. Keep a margin for orientation. The source never grows, and the
- * crop affects only the one-shot preview, never analysis or numbering.
+ * the group. Keep a margin for orientation. Cropping changes the map’s
+ * coordinate system only. It cannot affect analysis or numbering.
  */
 export function selectionFrame(entries: readonly Located[], width: number, height: number) {
   const full = { x: 0, y: 0, width, height, cropped: false };
@@ -46,8 +46,8 @@ function distance(a: Point, b: Point): number {
 }
 
 /**
- * Keep the numbers on their codes when they fit. If labels would conceal
- * small symbols, collide or clip, use the nearest separate spots and draw
+ * Keep numbers centered on their outlines. If labels would hide a small
+ * outline, collide or clip, use the nearest separate spots and draw
  * leaders back to the measured centers. At most eight symbols are admitted.
  * All inputs here are CSS pixels except the source frame and code corners.
  */
@@ -63,7 +63,7 @@ export function layoutMarkers(
   });
   const centers = entries.map(({ position }) => project(centroid(position)));
   const small = entries.map((entry, index) =>
-    corners(entry).some((point) => distance(project(point), centers[index]!) < diameter),
+    corners(entry).some((point) => distance(project(point), centers[index]!) < markerDiameter / 2 + 3),
   );
   const fits = centers.every(({ x, y }, i) =>
     !small[i] && Math.min(x, y, stage.width - x, stage.height - y) >= step / 2 &&
@@ -80,7 +80,7 @@ export function layoutMarkers(
   const markers = centers.map((center, index) => {
     const cost = (slot: Point) => {
       const hidesCode = centers.some((point, i) =>
-        (i !== index || small[i]) && distance(slot, point) < diameter,
+        (i !== index || small[i]) && distance(slot, point) < markerDiameter / 2 + 3,
       );
       return distance(slot, center) + (hidesCode ? step * 2 : 0);
     };

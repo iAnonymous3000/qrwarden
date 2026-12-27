@@ -1151,26 +1151,31 @@ describe("CameraController timeout and constraints", () => {
     harness.controller.cancel();
   });
 
-  it("closes a selection preview delivered after the epoch moved on", async () => {
+  it("ignores a late pair after rotation without blocking the next scan", async () => {
     const harness = createHarness();
     const { resolveDecode, epoch } = await beginSlowDecode(harness);
 
     harness.controller.orientationChanged();
     await vi.advanceTimersByTimeAsync(0);
 
-    const preview = bitmapDouble();
-    resolveDecode({
-      kind: "detections",
-      epoch,
-      width: 640,
-      height: 480,
-      detections: [],
-      preview: preview as unknown as ImageBitmap,
-    });
+    const detections = [100, 400].map((x, index) => ({
+      originalIndex: index,
+      result: String(index),
+      fingerprint: {
+        format: "QRCode", symbologyIdentifier: "]Q1", symbolVersion: 1, hasECI: false,
+        bytesECI: { byteLength: 4, hex: `5d51313${index}` },
+        rawBytes: { byteLength: 1, hex: `3${index}` },
+        sequenceSize: -1, sequenceIndex: -1, sequenceId: "",
+      },
+      position: {
+        topLeft: { x, y: 60 }, topRight: { x: x + 80, y: 60 },
+        bottomLeft: { x, y: 140 }, bottomRight: { x: x + 80, y: 140 },
+      },
+    }));
+    resolveDecode({ kind: "detections", epoch, width: 640, height: 480, detections });
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(preview.close).toHaveBeenCalledOnce();
     expect(harness.onAccepted).not.toHaveBeenCalled();
     expect(harness.onProblem).not.toHaveBeenCalled();
 

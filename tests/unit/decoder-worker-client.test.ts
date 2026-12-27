@@ -6,7 +6,8 @@ import {
   DecoderWorkerClient,
   STARTUP_TIMEOUT_MS,
 } from "../../src/decoder";
-import type { DecoderResponse } from "../../src/decoder/workerProtocol";
+import { CameraDecoderAdapter } from "../../src/camera/decoderAdapter";
+import type { DecoderResponse, WorkerDetection } from "../../src/decoder/workerProtocol";
 
 class FakeDecoderWorker extends EventTarget {
   readonly postMessage = vi.fn();
@@ -129,6 +130,52 @@ describe("decoder worker client startup deadline", () => {
     await expect(started).rejects.toMatchObject({ code: "reader-stopped" });
     await vi.advanceTimersByTimeAsync(STARTUP_TIMEOUT_MS);
     expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("multi-code worker geometry", () => {
+  const detection = (originalIndex: number): WorkerDetection => ({
+    kind: "unsupported", reason: "structured-append", originalIndex,
+    rawBytes: new Uint8Array([65]), bytesECI: new Uint8Array([65]),
+    contentType: "Text", format: "QRCode", symbologyIdentifier: "]Q1",
+    symbolVersion: 1, hasECI: false, sequenceSize: 2, sequenceId: "AA", sequenceIndex: originalIndex,
+    position: {
+      topLeft: { x: 10, y: 10 }, topRight: { x: 40, y: 10 },
+      bottomLeft: { x: 10, y: 40 }, bottomRight: { x: 40, y: 40 },
+    },
+  });
+
+  it.each([[0, 100, 2], [100, NaN, 2], [100, 100, 1], [100, 100, 9]])(
+    "rejects a %s × %s selection containing %s codes", async (width, height, count) => {
+      const worker = new FakeDecoderWorker();
+      const client = new DecoderWorkerClient(() => worker as unknown as Worker);
+      worker.emit({ type: "ready" });
+      await client.start();
+      const decoded = client.decodeImage(new File(["x"], "codes.png"), 4);
+      await Promise.resolve();
+      worker.emit({
+        type: "result", epoch: 4, jobId: 1,
+        outcome: { kind: "selection", width, height,
+          detections: Array.from({ length: count }, (_, i) => detection(i)) },
+      });
+      await expect(decoded).rejects.toMatchObject({ code: "reader-stopped" });
+      client.dispose("cancelled");
+    },
+  );
+
+  it("does not place codes from one frame on a differently sized camera frame", async () => {
+    const worker = new FakeDecoderWorker();
+    const adapter = new CameraDecoderAdapter(() => worker as unknown as Worker);
+    worker.emit({ type: "ready" });
+    await adapter.ready();
+    const decoded = adapter.decodeCameraFrame({} as ImageBitmap, { width: 640, height: 480, epoch: 4 });
+    await Promise.resolve();
+    worker.emit({
+      type: "result", epoch: 4, jobId: 1,
+      outcome: { kind: "selection", width: 480, height: 640, detections: [detection(0), detection(1)] },
+    });
+    await expect(decoded).rejects.toThrow(/frame/);
+    adapter.terminate();
   });
 });
 

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { COPY } from "../../src/copy";
 import { THEME_STORAGE_KEY } from "../../src/render/theme";
-import { gotoControlled } from "./support";
+import { gotoControlled, watchSelectionTransfers } from "./support";
 
 const fixture = new URL("../corpus/url-review.png", import.meta.url).pathname;
 const canaryFixture = new URL("../corpus/canary-url.png", import.meta.url).pathname;
@@ -1004,7 +1004,7 @@ test("enforces Trusted Types string sinks in Chromium", async ({
   expect(assertion).toEqual({ outcome: "blocked", supported: true });
 });
 
-test("labels selection positions and drops canvas geometry when hidden", async ({
+test("labels code positions and discards the map and choices when hidden", async ({
   page,
 }) => {
   await gotoControlled(page);
@@ -1019,16 +1019,9 @@ test("labels selection positions and drops canvas geometry when hidden", async (
     page.getByRole("button", { name: /^Code 2 Wi-Fi details right$/i }),
   ).toBeVisible();
 
-  const canvas = page.locator(".selection-canvas");
-  await expect(canvas).toBeVisible();
-  const retainedCanvas = await canvas.elementHandle();
-  expect(retainedCanvas).not.toBeNull();
-  expect(
-    await retainedCanvas?.evaluate((element) => {
-      const canvas = element as HTMLCanvasElement;
-      return [canvas.width, canvas.height];
-    }),
-  ).not.toEqual([0, 0]);
+  const map = page.locator(".selection-map");
+  await expect(map.locator("polygon")).toHaveCount(2);
+  await expect(map.locator(".marker-target")).toHaveCount(2);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", {
@@ -1044,13 +1037,8 @@ test("labels selection positions and drops canvas geometry when hidden", async (
     }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
-  await expect(canvas).toHaveCount(0);
-  expect(
-    await retainedCanvas?.evaluate((element) => {
-      const canvas = element as HTMLCanvasElement;
-      return [canvas.width, canvas.height];
-    }),
-  ).toEqual([0, 0]);
+  await expect(map).toHaveCount(0);
+  await expect(page.locator(".selection-list")).toHaveCount(0);
 });
 
 test("uses field-specific controls for sensitive multi-code contents", async ({ page }) => {
@@ -1235,58 +1223,50 @@ test("confirms copies beside the clicked button and re-announces repeats", async
   await expect(portRow.locator(".copy-feedback")).toHaveCount(0);
 });
 
-test("fails closed when a selection canvas cannot acquire a 2D context", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    const original = HTMLCanvasElement.prototype.getContext;
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-      configurable: true,
-      value(
-        this: HTMLCanvasElement,
-        contextId: string,
-        ...args: unknown[]
-      ): RenderingContext | null {
-        if (contextId === "2d" && this.classList.contains("selection-canvas")) {
-          return null;
-        }
-        return Reflect.apply(original, this, [contextId, ...args]) as RenderingContext | null;
-      },
-    });
-  });
-
+test("the chooser never receives or draws a photograph, even for one frame", async ({ page }) => {
+  await watchSelectionTransfers(page);
   await gotoControlled(page);
-  await page.locator('input[type="file"]').setInputFiles(multiFixture);
-  await expect(
-    page.getByRole("heading", { name: COPY.readerStoppedHeading }),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
-  await expect(page.locator(".selection-canvas")).toHaveCount(0);
+  await page.evaluate(() => {
+    const pixels = "canvas, video, img, image, picture, object, embed";
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const node of change.addedNodes) {
+          if (node instanceof Element && (node.matches(pixels) || node.querySelector(pixels))) {
+            document.body.dataset.raster = "yes";
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator('input[type=file]').setInputFiles(multiFixture);
+  const diagram = page.locator(".selection-diagram");
+  await expect(diagram).toBeVisible();
+  await expect(diagram).toHaveAttribute("viewBox", "0 0 678 343");
+  await expect(page.locator("body")).toHaveAttribute("data-selections", "1");
+  await expect(page.locator("body")).not.toHaveAttribute("data-unexpected-transfer", "yes");
+  await expect(page.locator("body")).not.toHaveAttribute("data-raster", "yes");
+  const outline = diagram.locator("polygon").first();
+  await outline.hover({ position: { x: 12, y: 12 } });
+  await expect(page.getByRole("button", { name: /^Code 1 / })).toHaveAttribute("data-highlighted", "true");
+  await outline.click({ position: { x: 12, y: 12 } });
+  await expect(page.locator(".site-name")).toHaveText("example.com");
+  await expect(page.getByRole("button", { name: "Review link…" })).toBeVisible();
 });
 
-test("recovers when a selection canvas cannot draw its one-shot bitmap", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    const original = CanvasRenderingContext2D.prototype.drawImage;
-    Object.defineProperty(CanvasRenderingContext2D.prototype, "drawImage", {
-      configurable: true,
-      value(this: CanvasRenderingContext2D, ...args: unknown[]): void {
-        if (this.canvas.classList.contains("selection-canvas")) {
-          throw new DOMException("Bitmap already consumed", "InvalidStateError");
-        }
-        Reflect.apply(original, this, args);
-      },
-    });
-  });
-
+test("a screenshot of two private choices cannot be scanned back into their secrets", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await gotoControlled(page);
-  await page.locator('input[type="file"]').setInputFiles(multiFixture);
-  await expect(
-    page.getByRole("heading", { name: COPY.readerStoppedHeading }),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
-  await expect(page.locator(".selection-canvas")).toHaveCount(0);
+  const input = page.locator("input[type=file]");
+  await input.setInputFiles(new URL("./fixtures/two-private.png", import.meta.url).pathname);
+  await expect(page.getByRole("button", { name: /Code 1.*Wi-Fi details.*left/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Code 2.*Sign-in code setup.*right/i })).toBeVisible();
+  const chooser = page.locator(".selection-layout");
+  expect(await chooser.evaluate((el) => el.outerHTML)).not.toMatch(/DEMO-KEY|NorthTest|AAAAAAAAAAAAAAAA|otpauth:/);
+  const screenshot = await page.screenshot({ fullPage: true });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await input.setInputFiles({ name: "chooser.png", mimeType: "image/png", buffer: screenshot });
+  await expect(page.getByRole("heading", { name: "No QR code found." })).toBeFocused();
+  await expect(chooser).toHaveCount(0);
 });
 
 test("renders a locked shell and bounds a pending service-worker lookup", async ({

@@ -10,11 +10,10 @@ import {
   type DecoderRequest,
   type DecoderResponse,
   type DetectionResult,
-  type SelectionPreview,
   type WorkerDetection,
   type WorkerDecoderOutcome,
 } from "./workerProtocol";
-import type { DecodeSource } from "./types";
+import { MAX_SELECTION_CODES, type DecodeSource } from "./types";
 
 export const DEFAULT_DECODE_TIMEOUT_MS = 5_000;
 /**
@@ -70,14 +69,6 @@ function adaptDetection(
   });
 }
 
-function adaptPreview(outcome: Extract<WorkerDecoderOutcome, { kind: "selection" }>): SelectionPreview {
-  return {
-    bitmap: outcome.preview,
-    width: outcome.width,
-    height: outcome.height,
-  };
-}
-
 function adaptOutcome(
   outcome: WorkerDecoderOutcome,
   epoch: number,
@@ -88,6 +79,11 @@ function adaptOutcome(
   }
 
   if (outcome.kind === "selection") {
+    const { width, height } = outcome;
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+        width < 1 || height < 1 || outcome.detections.length < 2 || outcome.detections.length > MAX_SELECTION_CODES) {
+      throw new TypeError("Invalid selection geometry or detection count");
+    }
     const detections = Object.freeze(
       outcome.detections.map((detection) => adaptDetection(detection, source)),
     );
@@ -95,7 +91,8 @@ function adaptOutcome(
       kind: "multiple",
       epoch,
       detections,
-      preview: adaptPreview(outcome),
+      width,
+      height,
     };
   }
 
@@ -326,9 +323,6 @@ export class DecoderWorkerClient {
       message.jobId !== pending.jobId ||
       message.epoch !== pending.epoch
     ) {
-      if (message.type === "result" && message.outcome.kind === "selection") {
-        message.outcome.preview.close();
-      }
       return;
     }
 
@@ -350,13 +344,11 @@ export class DecoderWorkerClient {
 
     try {
       if (pending.kind !== "decode" || pending.source === null) {
-        if (message.outcome.kind === "selection") message.outcome.preview.close();
         pending.reject(new DecoderFailure("reader-stopped"));
         return;
       }
       pending.resolve(adaptOutcome(message.outcome, message.epoch, pending.source));
     } catch (error) {
-      if (message.outcome.kind === "selection") message.outcome.preview.close();
       pending.reject(new DecoderFailure("reader-stopped", { cause: error }));
     }
   };

@@ -16,7 +16,8 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Integrity-checked precache generation, install-time cache validation, coordinated update state, strict deployment headers, and a closed production artifact set.
 - Unit and browser suites covering analyzer behavior, decoder core/header checks, state lifetimes, camera matching, production response contracts, offline startup, and real QR review flows.
 - TypeScript 6.0.3 with peer dependency checks enabled.
-- Synchronous selection-preview ownership, background canvas disposal, exact update-idle accounting, best-effort post-activation notification, and positional selection labels.
+- A numbered map and accessible position labels for multi-code choices. The chooser omits the photo and scannable symbols, which can expose credentials even in a screenshot.
+- Exact update-idle accounting and best-effort post-activation notification.
 - Hash-pinned complete PSL, IANA, and Unicode 17 generation with non-mutating drift checks, official normalization/IDNA conformance corpora, and UTS 39 security-profile coverage.
 - Exact-purl license overrides for published packages without eligible root texts, optional-platform lockfile validation, and Unicode License v3 inclusion in deterministic release reports.
 - SHA-pinned CI and a protected, dual-build unsigned-candidate workflow with normalized artifact generators, CycloneDX/license contracts, attestations, and bytewise final comparison.

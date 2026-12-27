@@ -167,24 +167,32 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
 
 .selection-layout .section-heading { margin: 0; grid-column: 1 / -1; }
 .selection-layout .section-heading p { margin: .5rem 0 0; text-wrap: balance; }
-.selection-preview { position: relative; display: grid; place-items: center; min-width: 0; min-height: 8rem; }
-.selection-image { position: relative; max-width: 100%; min-width: 0; }
+.selection-map {
+  position: relative; display: grid; place-items: center;
+  grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 144px;
+}
 .marker-leader line { stroke: white; stroke-width: 4; stroke-linecap: round; }
 .marker-leader line + line { stroke: #211e1c; stroke-width: 2; }
-.selection-canvas {
+.selection-diagram {
   display: block; max-width: 100%; max-height: clamp(12rem, 44svh, 36rem);
-  border-radius: .85rem; background: var(--canvas);
+  width: auto; height: auto; border-radius: .85rem;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge);
 }
-.selection-preview svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.selection-preview polygon { vector-effect: non-scaling-stroke; fill: none; stroke: #da7900; stroke-width: 2.5; }
-.selection-preview circle { fill: #211e1c; stroke: #fffdf8; stroke-width: 2; }
-.selection-preview .marker-unavailable { stroke: #211e1c; stroke-dasharray: 4 3; fill: #fffdf8; }
-.selection-preview .marker-unavailable + text { fill: #211e1c; }
-.selection-preview .marker-target { cursor: pointer; pointer-events: all; }
-.selection-preview text { user-select: none; pointer-events: none; text-anchor: middle; fill: #fffdf8; font: 700 16px system-ui, sans-serif; }
-.selection-preview .highlighted circle, .selection-preview .marker-target:hover { fill: var(--gold); stroke: #211e1c; }
-.selection-preview .highlighted text, .selection-preview .marker-target:hover + text { fill: #211e1c; }
-.selection-preview polygon.highlighted { stroke-width: 5; stroke: #211e1c; fill: rgba(255, 189, 69, .55); }
+.selection-markers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.selection-map polygon {
+  vector-effect: non-scaling-stroke; stroke-linejoin: round;
+  fill: var(--accent-surface); stroke: var(--accent); stroke-width: 2;
+}
+.selection-map:not([data-locked]) polygon:not(.unavailable) { cursor: pointer; }
+.selection-map polygon.unavailable { stroke-dasharray: 5 5; stroke: var(--muted); fill: var(--soft); }
+.selection-map circle { fill: #211e1c; stroke: #fffdf8; stroke-width: 2; }
+.selection-map .marker-unavailable { stroke: #211e1c; stroke-dasharray: 4 3; fill: #fffdf8; }
+.selection-map .marker-unavailable + text { fill: #211e1c; }
+.selection-map .marker-target { cursor: pointer; pointer-events: all; }
+.selection-map text { user-select: none; pointer-events: none; text-anchor: middle; fill: #fffdf8; font: 700 16px system-ui, sans-serif; }
+.selection-map .highlighted circle, .selection-map .marker-target:hover { fill: var(--gold); stroke: #211e1c; }
+.selection-map .highlighted text, .selection-map .marker-target:hover + text { fill: #211e1c; }
+.selection-map polygon.highlighted { stroke-width: 4; stroke: var(--ink); fill: color-mix(in srgb, var(--gold) 40%, var(--paper)); }
 .selection-list { container: options / inline-size; display: grid; gap: .75rem; }
 .selection-option {
   display: grid; width: 100%;
@@ -194,6 +202,8 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
   text-align: start; font-weight: 660; color: var(--ink); overflow-wrap: anywhere;
 }
 button.selection-option { border-color: var(--line); }
+button.selection-option[data-highlighted] { border-color: var(--accent); background: var(--accent-surface); }
+button.selection-option[data-highlighted] .number-badge { color: #211e1c; background: var(--gold); }
 .selection-option .kind-chip { grid-column: 2; grid-row: 1; }
 .selection-location { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; gap: .25rem .55rem; font-size: .94rem; }
 .selection-position { text-wrap: balance; color: var(--muted); text-transform: capitalize; font-weight: 520; }
@@ -225,7 +235,7 @@ button.selection-option { border-color: var(--line); }
   .destination-card > .field-row { margin-top: .15rem; }
   .result-actions button, .dialog-actions button { font-size: .94rem; padding-inline: .45rem; }
 }
-/* Fit the list itself, including when it sits beside the preview. Keep the
+/* Fit the list itself, including when it sits beside the map. Keep the
    number and arrow on the first row so the site can use the entire next row. */
 @container options (width < 18rem) {
   .selection-option { gap: .35rem; padding: .45rem; }
@@ -233,7 +243,7 @@ button.selection-option { border-color: var(--line); }
   .selection-location { grid-column: 1 / -1; }
 }
 @media (max-height: 38rem) and (orientation: portrait) {
-  .selection-canvas { max-height: 33svh; }
+  .selection-diagram { max-height: 33svh; }
 }
 /* Short screens have room for a site next to its explanation, but not
    for that split inside a second pair of desktop columns. Lay the evidence

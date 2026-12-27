@@ -1,5 +1,5 @@
 import type { AnalysisSignalCode, PayloadKind } from "../analyzer/types";
-import type { SelectionPosition } from "../app/selectionPreview";
+import type { SelectionPosition } from "../app/selection";
 
 export interface SignalGlossaryCopy {
   readonly title: string;
@@ -100,7 +100,7 @@ export const COPY = Object.freeze({
     const choices = new Intl.ListFormat("en-US", { type: "disjunction" }).format(numbers.map(String));
     return `Some codes can’t be read. Choose code\u00a0${choices}. No links will open.`;
   },
-  chooseCodeBody: "Choose a number in the image or list. No links will open.",
+  chooseCodeBody: "Choose a number on the map or list. No links will open.",
   timeoutHeading: "Took too long.",
   timeoutBody: "Reading this image timed out. Try a smaller or clearer image.",
   imageTooLargeHeading: "Image too large.",
@@ -255,8 +255,8 @@ export const COPY = Object.freeze({
   flashlight: "Flashlight",
   torchOn: "On",
   torchOff: "Off",
-  selectionEyebrow: "Multiple codes",
-  selectionCloseup: "Close-up",
+  selectionEyebrow: "Image hidden for privacy",
+  selectionCloseup: "Close-up map",
   rowLabel: "Row",
   columnLabel: "column",
   unsupportedCodeChip: "Can’t read this format",

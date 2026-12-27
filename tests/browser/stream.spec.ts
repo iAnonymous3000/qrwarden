@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { gotoControlled } from "./support";
+import { gotoControlled, watchSelectionTransfers } from "./support";
 
 const pair = new URL("../corpus/multi-selection.png", import.meta.url);
 const unsupportedPair = new URL("./fixtures/unsupported-pair.png", import.meta.url);
@@ -52,6 +52,7 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
 // analysis, bitmap transfer and UI run through the production implementation.
 test("the same pair in a file and a resampled camera stream has the same choices", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
+  await watchSelectionTransfers(page);
   await supplyFrames(page, pair);
   await gotoControlled(page);
   const choices = page.locator("button.selection-option");
@@ -69,6 +70,12 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(choices).toHaveCount(2, { timeout: 20_000 });
   await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped");
   expect(await choices.allTextContents()).toEqual(names);
+  // One file transfer and at least two camera frames for the matcher.
+  const body = page.locator("body");
+  expect(Number(await body.getAttribute("data-selections"))).toBeGreaterThanOrEqual(3);
+  await expect(body).not.toHaveAttribute("data-unexpected-transfer", "yes");
+  await expect(page.locator("main canvas, main img, main image, main video")).toHaveCount(0);
+  await expect(page.locator(".selection-diagram polygon")).toHaveCount(2);
   await expect(right).toBeInViewport({ ratio: 1 });
   await right.click();
   await expect(page.locator("#result-title")).toHaveText("Wi-Fi details");
@@ -78,18 +85,13 @@ test("the same pair in a file and a resampled camera stream has the same choices
 
 test("unreadable pairs go to recovery and mixed picks preserve the second number", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.addInitScript(() => {
-    const close = ImageBitmap.prototype.close;
-    ImageBitmap.prototype.close = function () {
-      document.body.dataset.closed = String(Number(document.body.dataset.closed ?? "0") + 1);
-      close.call(this);
-    };
-  });
+  await watchSelectionTransfers(page);
   await gotoControlled(page);
   const input = page.locator('input[type="file"]');
   await input.setInputFiles(unsupportedPair.pathname);
   await expect(page.getByRole("heading", { name: "No supported code found." })).toBeFocused();
-  await expect(page.locator("body")).toHaveAttribute("data-closed", "1");
+  await expect(page.locator("body")).toHaveAttribute("data-selections", "1");
+  await expect(page.locator("body")).not.toHaveAttribute("data-unexpected-transfer", "yes");
   await expect(page.locator(".view-selection")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Choose an image" })).toBeVisible();
 
@@ -98,6 +100,10 @@ test("unreadable pairs go to recovery and mixed picks preserve the second number
   await expect(page.locator("#selection-title")).toBeFocused();
   await expect(page.locator("#selection-help")).toHaveText("Some codes can’t be read. Choose code 2. No links will open.");
   await expect(page.locator(".marker-target")).toHaveCount(1);
+  await expect(page.locator("body")).toHaveAttribute("data-selections", "2");
+  await expect(page.locator("body")).not.toHaveAttribute("data-unexpected-transfer", "yes");
+  await page.locator("polygon.unavailable").click({ position: { x: 5, y: 6 } });
+  await expect(page.locator("#selection-title")).toBeVisible();
   const disabled = page.locator(".selection-list [aria-disabled=true]");
   await expect(disabled).toContainText(/Code 1.*Can’t read this format.*left/i);
   const badge = (await disabled.locator(".number-badge").boundingBox())!;

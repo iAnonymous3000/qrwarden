@@ -157,7 +157,7 @@ test("a crowded screenshot keeps four distinct touch targets after rotation", as
   const sites = ["east", "west", "lower", "top"];
   for (const index of [0, 1, 2, 3]) {
     await page.locator('input[type=file]').setInputFiles(corner);
-    const stage = page.locator(".selection-preview");
+    const stage = page.locator(".selection-map");
     const targets = stage.locator("circle");
     await expect(targets).toHaveCount(4);
     await expect(page.locator("#selection-region")).toHaveText(/Close-up.*top left/i);
@@ -169,9 +169,11 @@ test("a crowded screenshot keeps four distinct touch targets after rotation", as
     await expect.poll(() => stage.evaluate((surface) => {
       const bounds = surface.getBoundingClientRect();
       const labels = [...surface.querySelectorAll("circle")].map((c) => c.getBoundingClientRect());
-      return labels.every((rect, i) => rect.width >= 28 && rect.left >= bounds.left &&
+      // A 44px SVG circle at a fractional center can measure 43.999985px.
+      return labels.every((rect, i) => Math.min(rect.width, rect.height) >= 44 - .001 &&
+        rect.left >= bounds.left &&
         rect.top >= bounds.top && rect.right <= bounds.right && rect.bottom <= bounds.bottom &&
-        labels.slice(i + 1).every((other) => Math.hypot(rect.x - other.x, rect.y - other.y) >= 32));
+        labels.slice(i + 1).every((other) => Math.hypot(rect.x - other.x, rect.y - other.y) >= 48 - .001));
     })).toBe(true);
     await targets.nth(index).tap();
     await expect(page.locator(".site-name")).toHaveText(sites[index] + ".example.org");

@@ -397,23 +397,23 @@ test("numbered choices stay aligned across 1024px and retain the selected code",
   for (const [width, index] of [[1023, 0], [1025, 1]] as const) {
     await page.setViewportSize({ width, height: 768 });
     await scan(page, corpus("multi-selection"));
-    const preview = page.locator(".selection-canvas");
-    await expect(preview).toBeInViewport({ ratio: 1 });
+    const diagram = page.locator(".selection-diagram");
+    await expect(diagram).toBeInViewport({ ratio: 1 });
     const choices = page.locator("button.selection-option");
     await expect(choices.nth(0)).toHaveAccessibleName(/^Code 1 Web link left example\.com$/i);
     await expect(choices.nth(1)).toHaveAccessibleName(/^Code 2 Wi-Fi details right$/i);
-    const canvas = (await preview.boundingBox())!;
+    const bounds = (await diagram.boundingBox())!;
     for (const number of [0, 1]) {
       await expect(choices.nth(number)).toBeInViewport({ ratio: 1 });
-      const badge = page.locator(".selection-preview circle").nth(number);
-      const text = page.locator(".selection-preview text").nth(number);
+      const badge = page.locator(".selection-map circle").nth(number);
+      const text = page.locator(".selection-map text").nth(number);
       await expect(text).toHaveText(String(number + 1));
       const shape = (await badge.boundingBox())!;
       const label = (await text.boundingBox())!;
       const centerX = shape.x + shape.width / 2;
       expect(Math.abs(centerX - label.x - label.width / 2)).toBeLessThan(2);
-      expect(shape.width).toBeGreaterThanOrEqual(28);
-      expect((centerX - canvas.x) / canvas.width).toBeCloseTo(number === 0 ? .21 : .75, 1);
+      expect(Math.min(shape.width, shape.height)).toBeGreaterThanOrEqual(44 - .001);
+      expect((centerX - bounds.x) / bounds.width).toBeCloseTo(number === 0 ? .21 : .75, 1);
     }
     await choices.nth(index).click();
     await expect(page.locator("#result-kind")).toContainText(`Code ${index + 1} of 2`);

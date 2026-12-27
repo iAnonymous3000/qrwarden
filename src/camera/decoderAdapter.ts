@@ -64,7 +64,6 @@ function adaptOutcome(
       width,
       height,
       detections: [adaptDetection(outcome.detection)],
-      preview: null,
     };
   }
   if (outcome.kind === "single") {
@@ -74,8 +73,10 @@ function adaptOutcome(
       width,
       height,
       detections: [adaptDetection(supportedDetection(outcome.result))],
-      preview: null,
     };
+  }
+  if (outcome.width !== width || outcome.height !== height) {
+    throw new Error("Camera detections do not match the submitted frame");
   }
   return {
     kind: "detections",
@@ -83,7 +84,6 @@ function adaptOutcome(
     width,
     height,
     detections: outcome.detections.map(adaptDetection),
-    preview: outcome.preview.bitmap,
   };
 }
 
@@ -131,24 +131,19 @@ export class CameraDecoderAdapter
 export function acceptedCameraOutcome(
   accepted: CameraAccepted<DetectionResult>,
 ): DecoderOutcome | null {
-  const { epoch, preview } = accepted;
+  const { epoch, width, height } = accepted;
   if (accepted.kind === "single") {
-    preview?.close();
     const detection = accepted.detections[0]?.result;
     if (detection === undefined) return null;
     return detection.kind === "supported"
       ? { kind: "single", result: detection.result, epoch }
       : { kind: "unsupported", detection, epoch };
   }
-  if (preview === null) return null;
   return {
     kind: "multiple",
     epoch,
     detections: accepted.detections.map((entry) => entry.result),
-    preview: {
-      bitmap: preview,
-      width: preview.width,
-      height: preview.height,
-    },
+    width,
+    height,
   };
 }

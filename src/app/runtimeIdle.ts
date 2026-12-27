@@ -7,7 +7,6 @@ export interface RuntimeIdleSnapshot {
   readonly cameraTaskBusy: boolean;
   readonly clipboardBusy: boolean;
   readonly hasPendingShare: boolean;
-  readonly hasRetainedResources: boolean;
 }
 
 /** The synchronous PREPARE_UPDATE predicate; every non-home resource is busy. */
@@ -20,7 +19,6 @@ export function isRuntimeIdle(snapshot: RuntimeIdleSnapshot): boolean {
     !snapshot.cameraAttached &&
     !snapshot.cameraTaskBusy &&
     !snapshot.clipboardBusy &&
-    !snapshot.hasPendingShare &&
-    !snapshot.hasRetainedResources
+    !snapshot.hasPendingShare
   );
 }

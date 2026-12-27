@@ -76,7 +76,6 @@ export type WorkerDecoderOutcome =
   | {
       readonly kind: "selection";
       readonly detections: readonly WorkerDetection[];
-      readonly preview: ImageBitmap;
       readonly width: number;
       readonly height: number;
     };
@@ -120,13 +119,6 @@ export interface SupportedDetection {
 
 export type DetectionResult = SupportedDetection | UnsupportedDetection;
 
-export interface SelectionPreview {
-  /** Ownership belongs to the caller, which must draw once and close in finally. */
-  readonly bitmap: ImageBitmap;
-  readonly width: number;
-  readonly height: number;
-}
-
 export type DecoderOutcome =
   | { readonly kind: "no-result"; readonly epoch: number }
   | { readonly kind: "overflow"; readonly epoch: number }
@@ -140,7 +132,9 @@ export type DecoderOutcome =
       readonly kind: "multiple";
       readonly epoch: number;
       readonly detections: readonly DetectionResult[];
-      readonly preview: SelectionPreview;
+      /** Coordinates refer to the successful decode raster. No source pixels cross back. */
+      readonly width: number;
+      readonly height: number;
     };
 
 export class DecoderFailure extends Error {

@@ -497,7 +497,12 @@ footer p { margin: 0; }
   .brand-mark span { background: CanvasText; }
   .brand-mark span:last-child { background: Highlight; }
   .source-icon { forced-color-adjust: none; border-color: CanvasText; background: Canvas; color: CanvasText; }
-  .selection-preview svg { forced-color-adjust: none; }
+  .selection-map svg { forced-color-adjust: none; }
+  .selection-map .selection-diagram { background: Canvas; outline: 1px solid CanvasText; }
+  .selection-map polygon, .selection-map polygon.unavailable { fill: Canvas; stroke: CanvasText; }
+  .selection-map polygon.highlighted { fill: Canvas; stroke: Highlight; }
+  .selection-map .marker-leader line { stroke: Canvas; }
+  .selection-map .marker-leader line + line { stroke: CanvasText; }
   .status-symbol, .error-glyph, .recovery-glyph, .number-badge { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
   .source-card, .result-status, .signal-list li, .field-list, .selection-option { border-color: CanvasText; }
 }

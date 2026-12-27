@@ -138,9 +138,6 @@ export class ImageController {
       }
       const outcome = await client.decodeImage(file, generation);
       if (this.#client !== client || generation !== this.#generation) {
-        if (outcome.kind === "multiple") {
-          outcome.preview.bitmap.close();
-        }
         return;
       }
       result = { outcome, generation };

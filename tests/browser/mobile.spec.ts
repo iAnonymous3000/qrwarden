@@ -215,15 +215,15 @@ test("reflows review, confirmation, and multi-code selection at mobile widths", 
   await expect(
     page.getByRole("heading", { name: COPY.chooseCodeHeading }),
   ).toBeVisible({ timeout: 15_000 });
-  const selectionCanvas = page.locator(".selection-canvas");
-  await expect(selectionCanvas).toBeVisible();
-  const canvasGeometry = await selectionCanvas.evaluate((element: HTMLCanvasElement) => {
+  const diagram = page.locator(".selection-diagram");
+  await expect(diagram).toBeVisible();
+  const mapGeometry = await diagram.evaluate((element: SVGSVGElement) => {
     const rect = element.getBoundingClientRect();
     const documentClientWidth = document.documentElement.clientWidth;
     return {
       height: rect.height,
-      intrinsicHeight: element.height,
-      intrinsicWidth: element.width,
+      intrinsicHeight: element.viewBox.baseVal.height,
+      intrinsicWidth: element.viewBox.baseVal.width,
       left: rect.left,
       parentWidth: element.parentElement?.clientWidth ?? 0,
       right: rect.right,
@@ -231,16 +231,16 @@ test("reflows review, confirmation, and multi-code selection at mobile widths", 
       width: rect.width,
     };
   });
-  expect(canvasGeometry.width).toBeGreaterThan(0);
-  expect(canvasGeometry.height).toBeGreaterThan(0);
-  expect(canvasGeometry.intrinsicWidth).toBeGreaterThan(0);
-  expect(canvasGeometry.intrinsicHeight).toBeGreaterThan(0);
-  expect(canvasGeometry.parentWidth).toBeGreaterThan(1);
-  expect(canvasGeometry.width).toBeCloseTo(canvasGeometry.parentWidth, 0);
-  expect(canvasGeometry.left).toBeGreaterThanOrEqual(-1);
-  expect(canvasGeometry.right).toBeLessThanOrEqual(canvasGeometry.viewportWidth + 1);
-  expect(canvasGeometry.width / canvasGeometry.height).toBeCloseTo(
-    canvasGeometry.intrinsicWidth / canvasGeometry.intrinsicHeight,
+  expect(mapGeometry.width).toBeGreaterThan(0);
+  expect(mapGeometry.height).toBeGreaterThan(0);
+  expect(mapGeometry.intrinsicWidth).toBeGreaterThan(0);
+  expect(mapGeometry.intrinsicHeight).toBeGreaterThan(0);
+  expect(mapGeometry.parentWidth).toBeGreaterThan(1);
+  expect(mapGeometry.width).toBeCloseTo(mapGeometry.parentWidth, 0);
+  expect(mapGeometry.left).toBeGreaterThanOrEqual(-1);
+  expect(mapGeometry.right).toBeLessThanOrEqual(mapGeometry.viewportWidth + 1);
+  expect(mapGeometry.width / mapGeometry.height).toBeCloseTo(
+    mapGeometry.intrinsicWidth / mapGeometry.intrinsicHeight,
     2,
   );
   await expectNoHorizontalOverflow(page, "multi-code selection");

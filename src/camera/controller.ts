@@ -1,3 +1,4 @@
+import { MAX_SELECTION_CODES } from "../decoder/types";
 import {
   matchConsecutiveFrames,
   type CameraDetection,
@@ -50,7 +51,6 @@ export type CameraDecodeResponse<Result> =
       readonly width: number;
       readonly height: number;
       readonly detections: readonly CameraDecodedDetection<Result>[];
-      readonly preview: ImageBitmap | null;
     };
 
 export interface CameraFrameDecoder<Result> {
@@ -71,7 +71,8 @@ export interface CameraFrameDecoder<Result> {
 export interface CameraAccepted<Result> {
   readonly kind: "single" | "selection";
   readonly detections: readonly CameraDecodedDetection<Result>[];
-  readonly preview: ImageBitmap | null;
+  readonly width: number;
+  readonly height: number;
   readonly epoch: number;
 }
 
@@ -793,9 +794,6 @@ export class CameraController<Result> {
         this.#decodeJob = null;
       }
       if (epoch !== this.#epoch || response.epoch !== epoch) {
-        if (response.kind === "detections") {
-          response.preview?.close();
-        }
         return;
       }
       dispatch = this.#handleResponse(response);
@@ -805,8 +803,7 @@ export class CameraController<Result> {
       this.#pendingFrame = null;
       if (submitted !== null) {
         // The worker may still hold this job even though the frame settled;
-        // watch it so later frames wait for the slot to free and any late
-        // payload is released instead of leaking.
+        // wait for its slot to free without accepting the stale result.
         this.#reapAbandonedDecode(submitted);
       }
       if (epoch === this.#epoch) {
@@ -851,8 +848,7 @@ export class CameraController<Result> {
       return { kind: "overflow" };
     }
 
-    if (response.detections.length < 1 || response.detections.length > 8) {
-      response.preview?.close();
+    if (response.detections.length < 1 || response.detections.length > MAX_SELECTION_CODES) {
       this.#pendingFrame = null;
       return null;
     }
@@ -864,52 +860,41 @@ export class CameraController<Result> {
     };
     const previous = this.#pendingFrame;
     if (previous === null) {
-      response.preview?.close();
       this.#pendingFrame = current;
       return null;
     }
 
     const match = matchConsecutiveFrames(previous, current);
     if (match.kind !== "accepted") {
-      response.preview?.close();
       this.#pendingFrame = current;
       return null;
     }
 
     this.#pendingFrame = null;
     const acceptedEpoch = response.epoch;
-    const isSelection = response.detections.length > 1;
-    if (!isSelection) {
-      response.preview?.close();
-    }
     this.#advanceEpoch();
     this.#teardownStream();
     return {
       kind: "accepted",
       value: {
-        kind: isSelection ? "selection" : "single",
+        kind: response.detections.length > 1 ? "selection" : "single",
         detections: response.detections,
-        preview: isSelection ? response.preview : null,
+        width: response.width,
+        height: response.height,
         epoch: acceptedEpoch,
       },
     };
   }
 
-  // A decode abandoned by an abort or deadline may settle long after its
-  // frame. Free the busy-worker tracking when it does, and close any preview
-  // bitmap it delivers because no live frame will consume it.
+  // A decode abandoned by an abort may settle long after its frame.
+  // Only release the slot if another job has not taken its place.
   #reapAbandonedDecode(job: Promise<CameraDecodeResponse<Result>>): void {
     const release = (): void => {
       if (this.#decodeJob === job) {
         this.#decodeJob = null;
       }
     };
-    void job.then((response) => {
-      release();
-      if (response.kind === "detections") {
-        response.preview?.close();
-      }
-    }, release);
+    void job.then(release, release);
   }
 
   #advanceEpoch(): number {
