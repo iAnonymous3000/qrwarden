@@ -85,18 +85,19 @@ describe("decoder worker request lifecycle", () => {
   it.each([
     { name: "a full-size opaque file", width: 2048, opaque: true, redraw: false },
     { name: "an image that can have alpha", width: 640, opaque: false, redraw: true },
+    { name: "a large image that can have alpha", width: 4096, opaque: false, redraw: true },
     { name: "a large opaque file", width: 2049, opaque: true, redraw: true },
   ])("uses at most two reads on a miss for $name", async ({ width, opaque, redraw }) => {
     const harness = await loadWorker();
     const original = {
-      width: Math.min(width, 2048), height: 400,
+      width: Math.min(width, opaque ? 2048 : 4096), height: 400,
       data: new Uint8ClampedArray([64, 64, 64, 255, 80, 80, 80, 255]),
     };
     const retry = { ...original, width, data: original.data.slice() };
     workerMocks.validateStaticImageStructure.mockResolvedValue({ width, height: 400, opaque });
     workerMocks.withRasterizedFile.mockImplementation((
-      _file, _header, edge, _pixels, consume: (image: typeof original) => Promise<unknown>,
-    ) => consume(edge === 2048 ? original : retry));
+      _file, _header, _edge, _pixels, consume: (image: typeof original) => Promise<unknown>, background,
+    ) => consume(background === "white" ? retry : original));
     workerMocks.readBarcodes.mockResolvedValue([]);
     harness.dispatch({ type: "decode-image", jobId: 7, epoch: 5, file: {} as File });
     await vi.waitFor(() => expect(harness.messages).toContainEqual({
@@ -111,7 +112,11 @@ describe("decoder worker request lifecycle", () => {
       binarizer: redraw ? "LocalAverage" : "FixedThreshold",
     });
     expect(workerMocks.withRasterizedFile).toHaveBeenCalledTimes(redraw ? 2 : 1);
+    expect(workerMocks.withRasterizedFile.mock.calls[0]!.slice(2, 4)).toEqual(
+      opaque ? [2048, 2048 ** 2] : [4096, 4096 ** 2],
+    );
     if (redraw) {
+      expect(workerMocks.withRasterizedFile.mock.calls[1]!.slice(2, 4)).toEqual([4096, 4096 ** 2]);
       expect(workerMocks.withRasterizedFile.mock.calls[1]![5]).toBe("white");
       expect(original.data).toEqual(retry.data);
     } else {

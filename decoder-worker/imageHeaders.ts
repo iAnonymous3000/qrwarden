@@ -596,8 +596,8 @@ async function validateWebpStructure(
 
   let offset = 12;
   let index = 0;
-  let sawExtended = false;
-  let sawPrimary = false;
+  let declaresAlpha = false;
+  let primaryType: "VP8 " | "VP8L" | null = null;
   let sawAlpha = false;
   let deferredOrientation: number | null = null;
 
@@ -615,17 +615,17 @@ async function validateWebpStructure(
     if (type === "ANIM" || type === "ANMF") fail("animated-image");
 
     if (type === "VP8X") {
-      if (index !== 0 || sawExtended || length !== 10) fail("malformed-structure");
+      if (index !== 0 || length !== 10) fail("malformed-structure");
       const extended = parseVp8x(await readAt(file, offset + 8, 10));
       if (extended.width !== header.width || extended.height !== header.height) {
         fail("malformed-structure");
       }
-      sawExtended = true;
+      declaresAlpha = (extended.flags & 0x10) !== 0;
     } else if (type === "ALPH") {
-      if (sawAlpha || sawPrimary) fail("malformed-structure");
+      if (sawAlpha || primaryType !== null) fail("malformed-structure");
       sawAlpha = true;
     } else if (type === "VP8 " || type === "VP8L") {
-      if (sawPrimary || (type === "VP8L" && sawAlpha)) fail("malformed-structure");
+      if (primaryType !== null || (type === "VP8L" && sawAlpha)) fail("malformed-structure");
       const needed = type === "VP8 " ? 10 : 5;
       if (length < needed) fail("malformed-structure");
       const primary =
@@ -635,7 +635,7 @@ async function validateWebpStructure(
       if (primary.width !== header.width || primary.height !== header.height) {
         fail("malformed-structure");
       }
-      sawPrimary = true;
+      primaryType = type;
     } else if (type === "EXIF" && header.orientationUnresolved === true) {
       if (deferredOrientation !== null || length > MAX_DEFERRED_EXIF_BYTES) {
         fail("malformed-structure");
@@ -652,17 +652,21 @@ async function validateWebpStructure(
     index += 1;
   }
 
-  if (!sawPrimary || offset !== file.size) fail("malformed-structure");
-  if (header.orientationUnresolved !== true) return header;
-  // The bounded header read saw a declared EXIF chunk it could not reach, so
-  // the complete file must carry one.
-  if (deferredOrientation === null) fail("malformed-structure");
+  if (primaryType === null || offset !== file.size) fail("malformed-structure");
+  if (header.orientationUnresolved && deferredOrientation === null) fail("malformed-structure");
+
+  // VP8 needs a separate ALPH chunk for transparency. Keep both backgrounds
+  // if the extension flags and chunks disagree. VP8L can carry alpha in its
+  // pixel stream even when the optional alpha hint is clear.
+  const opaque = primaryType === "VP8 " && !sawAlpha && !declaresAlpha;
+  if (deferredOrientation === null && opaque === (header.opaque === true)) return header;
   return Object.freeze({
     format: header.format,
     mime: header.mime,
     width: header.width,
     height: header.height,
-    orientation: deferredOrientation as ImageHeader["orientation"],
+    orientation: (deferredOrientation ?? header.orientation) as ImageHeader["orientation"],
+    ...(opaque ? { opaque: true as const } : {}),
   });
 }
 
@@ -683,7 +687,6 @@ export async function validateStaticImageStructure(
     return validatePngStructure(file, header, checkDeadline);
   }
   if (header.format === "webp") {
-    // WebP can carry embedded alpha. Keep the white-background retry.
     return validateWebpStructure(file, header, checkDeadline);
   }
   // JPEG has no transparency.

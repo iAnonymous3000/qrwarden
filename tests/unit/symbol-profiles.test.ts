@@ -4,7 +4,6 @@ import type { CapturedReaderResult } from "../../src/decoder/publicResultAdapter
 import { MAX_SYMBOL_BYTES } from "../../decoder-worker/model2";
 import {
   checkSupportedSymbol,
-  isValidSupportedSymbol,
   parseCanonicalSymbolVersion,
   SUPPORTED_READER_FORMATS,
 } from "../../decoder-worker/symbolProfiles";
@@ -126,11 +125,10 @@ describe("supported symbol profiles", () => {
     expect(parseCanonicalSymbolVersion("Unknown", '{"Version":"2"}')).toBeNull();
   });
 
-  it("gates on the supported symbology families only", () => {
-    expect(isValidSupportedSymbol(result({ symbology: "QRCode" }))).toBe(true);
-    expect(isValidSupportedSymbol(result({ symbology: "DataMatrix" }))).toBe(true);
-    expect(isValidSupportedSymbol(result({ symbology: "Aztec" }))).toBe(true);
-    expect(isValidSupportedSymbol(result({ symbology: "PDF417" }))).toBe(false);
-    expect(isValidSupportedSymbol(result({ isValid: false }))).toBe(false);
+  it("rejects invalid and unknown results even within a recognized family", () => {
+    expect(checkSupportedSymbol(result({ isValid: false }))).toMatchObject({ kind: "unsupported" });
+    expect(checkSupportedSymbol(result({ symbology: "QRCode", format: "Unknown" }))).toEqual({
+      kind: "unsupported", reason: "unexpected-format",
+    });
   });
 });

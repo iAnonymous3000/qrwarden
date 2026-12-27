@@ -20,7 +20,8 @@ import {
   validateStaticImageStructure,
 } from "./imageHeaders";
 import { createStrictLocateFile } from "./locateFile";
-import { isValidSupportedSymbol } from "./symbolProfiles";
+import { combineImageReads } from "./imageReads";
+import { enforceResultCount } from "./model2";
 import {
   PASS_1_MAX_EDGE,
   PASS_2_MAX_EDGE,
@@ -68,19 +69,22 @@ async function decodeImage(
   );
   assertBefore(deadline);
 
-  const sameRaster = resolved.opaque === true &&
+  // When the background matters, both reads need the same detail. A small
+  // light symbol can vanish on white and be unreadable at the lower scale.
+  const opaque = resolved.opaque === true;
+  const sameRaster = opaque &&
     Math.max(resolved.width, resolved.height) <= PASS_1_MAX_EDGE;
   const first = await withRasterizedFile(
     file,
     resolved,
-    PASS_1_MAX_EDGE,
-    PASS_1_MAX_EDGE * PASS_1_MAX_EDGE,
+    opaque ? PASS_1_MAX_EDGE : PASS_2_MAX_EDGE,
+    opaque ? PASS_1_MAX_EDGE * PASS_1_MAX_EDGE : PASS_2_MAX_PIXELS,
     async (imageData) => {
       assertBefore(deadline);
       let results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      if (!sameRaster && !results.some(isValidSupportedSymbol)) {
-        return { done: false as const };
+      if (!sameRaster && enforceResultCount(results).kind !== "overflow") {
+        return { done: false as const, results, width: imageData.width, height: imageData.height };
       }
       // A redraw at native size without transparency would repeat the
       // same read. Only adjust contrast after a clean miss. A detected
@@ -98,8 +102,8 @@ async function decodeImage(
   );
   if (first.done) return first.outcome;
 
-  // The first bitmap, canvas, ImageData and reader results are out of scope and
-  // released before the source File is decoded a second time.
+  // Only bounded reader evidence survives. The first bitmap, canvas and
+  // ImageData are released before allocating the second raster.
   assertBefore(deadline);
   return withRasterizedFile(
     file,
@@ -110,7 +114,9 @@ async function decodeImage(
       assertBefore(deadline);
       const results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      return buildWorkerOutcome(results, imageData);
+      const combined = combineImageReads(first, { results, width: imageData.width, height: imageData.height });
+      assertBefore(deadline);
+      return buildWorkerOutcome(combined, imageData);
     },
     "white",
   );

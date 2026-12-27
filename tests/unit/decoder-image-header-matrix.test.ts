@@ -71,6 +71,11 @@ function webpChunk(type: string, data: readonly number[], padding = 0): number[]
   ];
 }
 
+/** VP8 keyframe prefix. These structure tests stop before pixel decoding. */
+function vp8Data(width: number, height: number): number[] {
+  return [0x10, 0, 0, 0x9d, 0x01, 0x2a, width & 0xff, width >>> 8, height & 0xff, height >>> 8];
+}
+
 function vp8lData(width: number, height: number): number[] {
   const w = width - 1;
   const h = height - 1;
@@ -342,6 +347,58 @@ describe("encoded image header boundary matrix", () => {
     } as Blob;
     await expect(inspectImageHeader(empty)).rejects.toMatchObject({ code: "malformed-header" });
     await expect(inspectImageHeader(oversized)).rejects.toMatchObject({ code: "file-too-large" });
+  });
+});
+
+describe("WebP opacity after the complete structure walk", () => {
+  const lossy = webpChunk("VP8 ", vp8Data(3, 2));
+  const lossless = webpChunk("VP8L", vp8lData(3, 2));
+  const extended = (flags: number) => webpChunk("VP8X", vp8xData(3, 2, flags));
+  const alpha = webpChunk("ALPH", [0, 255, 0, 255, 0, 255, 0]);
+
+  it.each([
+    ["plain VP8", [lossy], true],
+    ["extended VP8", [extended(0), lossy], true],
+    ["VP8 with ALPH", [extended(0x10), alpha, lossy], false],
+    ["VP8 with undeclared ALPH", [extended(0), alpha, lossy], false],
+    ["VP8 with only the alpha flag", [extended(0x10), lossy], false],
+    ["VP8L without an alpha hint", [lossless], false],
+    ["extended VP8L with the alpha flag", [extended(0x10), lossless], false],
+  ] as const)("determines opacity of %s from the file", async (_label, chunks, opaque) => {
+    const bytes = webpFromChunks(chunks);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header.opaque).toBeUndefined();
+    const resolved = await validateStaticImageStructure(blobFrom(bytes), header);
+    expect(resolved.opaque === true).toBe(opaque);
+    expect(resolved.orientation).toBe(1);
+  });
+
+  it.each([
+    ["VP8", [extended(0x08), lossy], true],
+    ["VP8 with ALPH", [extended(0x18), alpha, lossy], false],
+    ["VP8L", [extended(0x08), lossless], false],
+  ] as const)("preserves immediate and deferred orientation for %s", async (_label, chunks, opaque) => {
+    const bytes = webpFromChunks([...chunks, webpChunk("EXIF", tiffOrientation(6, true))]);
+    for (const deferred of [false, true]) {
+      const header = parseImageHeaderBytes(deferred ? bytes.slice(0, -4) : bytes, bytes.length);
+      expect(header.orientationUnresolved === true).toBe(deferred);
+      expect(header.opaque).toBeUndefined();
+      const resolved = await validateStaticImageStructure(blobFrom(bytes), header);
+      expect(resolved.opaque === true).toBe(opaque);
+      expect(resolved.orientationUnresolved).toBeUndefined();
+      expect(resolved.orientation).toBe(6);
+      expect(orientationCorrectedDimensions(resolved)).toEqual({ width: 2, height: 3 });
+    }
+  });
+
+  it("rejects late alpha, duplicate primaries and invalid padding after a VP8 prefix", async () => {
+    for (const trailing of [alpha, lossy, lossless, extended(0), webpChunk("XMP ", [0], 1)]) {
+      const bytes = webpFromChunks([lossy, trailing]);
+      const header = parseImageHeaderBytes(bytes, bytes.length);
+      expect(header.opaque).toBeUndefined();
+      await expect(validateStaticImageStructure(blobFrom(bytes), header))
+        .rejects.toMatchObject({ code: "malformed-structure" });
+    }
   });
 });
 

@@ -23,13 +23,6 @@ export const SUPPORTED_READER_FORMATS = Object.freeze([
   "Aztec",
 ] as const);
 
-/** Symbology families covering the supported result formats. */
-const SUPPORTED_SYMBOLOGIES: ReadonlySet<string> = new Set([
-  "QRCode",
-  "DataMatrix",
-  "Aztec",
-]);
-
 export type SymbolCheck =
   | { readonly kind: "supported"; readonly version: number }
   | { readonly kind: "unsupported"; readonly reason: UnsupportedCodeReason };
@@ -156,9 +149,4 @@ export function checkSupportedSymbol(result: CapturedReaderResult): SymbolCheck 
   }
 
   return { kind: "supported", version };
-}
-
-/** True for any valid result within the supported symbology families. */
-export function isValidSupportedSymbol(result: CapturedReaderResult): boolean {
-  return result.isValid && SUPPORTED_SYMBOLOGIES.has(result.symbology);
 }
