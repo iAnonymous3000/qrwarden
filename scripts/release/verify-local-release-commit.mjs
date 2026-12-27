@@ -3,6 +3,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { isReleaseCommand } from "./release-contract.mjs";
+
 function runGit(root, args) {
   return execFileSync("git", args, {
     cwd: root,
@@ -27,4 +29,4 @@ function main() {
   process.stdout.write("release commit signature is locally verifiable\n");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (isReleaseCommand(import.meta)) main();

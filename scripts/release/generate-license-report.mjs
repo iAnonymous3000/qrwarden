@@ -18,6 +18,7 @@ import {
   compareBytes,
   normalizeUtf8Text,
   npmPurl,
+  isReleaseCommand,
   optionsFromArgs,
   sha256,
 } from "./release-contract.mjs";
@@ -496,6 +497,4 @@ async function main() {
   process.stdout.write(`${path.relative(root, outputFile)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

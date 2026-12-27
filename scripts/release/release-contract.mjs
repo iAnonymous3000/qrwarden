@@ -4,6 +4,16 @@ import path from "node:path";
 
 export const SBOM_NAMESPACE = "7ff18788-45d2-4d91-80a8-391cac338e88";
 
+// Node resolves a module URL to its real path, but argv can still contain a
+// symlinked ancestor. Use the runtime's entry-point flag and never let an
+// older runtime silently skip a release check with exit code zero.
+export function isReleaseCommand(meta) {
+  if (typeof meta.main !== "boolean") {
+    throw new Error("Release commands require import.meta.main. Use the Node.js version pinned in package.json.");
+  }
+  return meta.main;
+}
+
 export function compareBytes(left, right) {
   return Buffer.from(left, "utf8").compare(Buffer.from(right, "utf8"));
 }

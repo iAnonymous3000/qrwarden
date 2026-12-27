@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 import process from "node:process";
+import { isReleaseCommand } from "./release-contract.mjs";
 
 import { validateReleaseConstants } from "./release-identity.mjs";
 
@@ -110,6 +110,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

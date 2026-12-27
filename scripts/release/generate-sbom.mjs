@@ -19,6 +19,7 @@ import {
   assertReleaseVersion,
   compareBytes,
   npmPurl,
+  isReleaseCommand,
   optionsFromArgs,
   stableJson,
   uuidV5,
@@ -356,6 +357,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

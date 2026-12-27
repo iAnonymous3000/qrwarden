@@ -10,6 +10,7 @@ import {
   assertCommit,
   assertReleaseVersion,
   collectRegularFiles,
+  isReleaseCommand,
   optionsFromArgs,
   sha256,
   sha256File,
@@ -347,7 +348,7 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isReleaseCommand(import.meta)) {
   try {
     await main();
   } catch (error) {

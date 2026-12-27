@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
 import { publicUrl } from "./generate-dist-files-manifest.mjs";
 
 import {
   collectRegularFiles,
+  isReleaseCommand,
   optionsFromArgs,
   sha256,
 } from "./release-contract.mjs";
@@ -370,6 +370,4 @@ async function main() {
   );
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

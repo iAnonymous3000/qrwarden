@@ -24,6 +24,7 @@ import {
   assertSafeRelativePath,
   collectRegularFiles,
   compareBytes,
+  isReleaseCommand,
   optionsFromArgs,
 } from "./release-contract.mjs";
 import { generateDistFilesManifest } from "./generate-dist-files-manifest.mjs";
@@ -283,6 +284,4 @@ async function main() {
   process.stdout.write(`${tools.tar.version}\n${tools.gzip.version}\n${path.relative(root, outputDirectory)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

@@ -11,6 +11,7 @@ import {
   assertEpoch,
   assertReleaseVersion,
   collectRegularFiles,
+  isReleaseCommand,
   optionsFromArgs,
 } from "./release-contract.mjs";
 
@@ -111,4 +112,4 @@ async function main() {
   process.stdout.write(`release candidate contains ${names.length} locked files\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();

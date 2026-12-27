@@ -9,6 +9,7 @@ import {
   assertCommit,
   assertReleaseVersion,
   collectRegularFiles,
+  isReleaseCommand,
   optionsFromArgs,
   parseHashManifest,
   sha256,
@@ -59,25 +60,34 @@ async function verifyCandidate(directory, version, commit) {
       throw new Error(`archive manifest digest mismatch: ${name}`);
     }
   }
+  await verifyCandidateIdentity({
+    version, commit,
+    readText: (name) => readFile(path.join(directory, name), "utf8"),
+  });
+  return new Map(files.map(({ relative, absolute }) => [relative, absolute]));
+}
+
+// Both independent builds and downloaded signed sets must describe the same
+// release. The caller supplies the exact candidate bytes, never a live build.
+export async function verifyCandidateIdentity({ version, commit, readText }) {
   const distEntries = parseHashManifest(
-    await readFile(path.join(directory, `qrwarden-${version}-dist-files.sha256`), "utf8"),
+    await readText(`qrwarden-${version}-dist-files.sha256`),
     "dist",
   );
   const distNames = new Set(distEntries.map(({ name }) => name));
   if (!distNames.has("dist/index.html") || !distNames.has("dist/_headers")) {
     throw new Error("dist manifest lacks the canonical document or deployment headers");
   }
-  const sbom = JSON.parse(await readFile(path.join(directory, `qrwarden-${version}-sbom.cdx.json`), "utf8"));
+  const sbom = JSON.parse(await readText(`qrwarden-${version}-sbom.cdx.json`));
   if (sbom?.bomFormat !== "CycloneDX" || sbom.specVersion !== "1.6" || sbom.metadata?.component?.version !== version) {
     throw new Error("SBOM identity differs from the release candidate");
   }
-  const licenses = await readFile(path.join(directory, `qrwarden-${version}-licenses.txt`), "utf8");
+  const licenses = await readText(`qrwarden-${version}-licenses.txt`);
   if (!licenses.startsWith(`QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${commit}\n`)) {
     throw new Error("license report identity differs from the release candidate");
   }
-  const changelog = await readFile(path.join(directory, `qrwarden-${version}-changelog.md`), "utf8");
+  const changelog = await readText(`qrwarden-${version}-changelog.md`);
   if (!changelog.startsWith(`## [${version}] - `)) throw new Error("version changelog identity mismatch");
-  return new Map(files.map(({ relative, absolute }) => [relative, absolute]));
 }
 
 export async function compareReleaseCandidates({ first, second, output, version, commit }) {
@@ -131,4 +141,4 @@ async function main() {
   process.stdout.write(`approved ${names.length} byte-identical unsigned release files\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();

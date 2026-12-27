@@ -50,15 +50,23 @@ QRWarden vX.Y.Z commit <40hex> file <basename> sha256 <64hex>
 
 Sign any required transition/recovery statement first, then the source archive, dist archive, dist-files manifest, and archive manifest. Detached signatures append `.minisig`. The repository does not yet ship an automated signed-set finalizer.
 
-For an ordinary release, run the signed-set verifier against the signed directory before upload, and again against the downloaded draft assets before any deployment or publication:
+## Verify an ordinary signed set
+
+Start in a trusted QRWarden checkout for the release version. Use the Node.js and npm versions pinned in [package.json](package.json), including on the independent verification machine. Older Node.js versions may lack [entry point detection](https://nodejs.org/api/esm.html#importmetamain), which the verifier requires. Confirm the checkout's public key and fingerprint against the offline record. Keep the approved commit ID and the tool digest separate from the files under review.
+
+After [authenticating the upstream archive](#verify-the-release-tool) in a clean environment, extract the correct Minisign executable for the verification machine. Record the **executable's** lowercase SHA-256 using `shasum -a 256 /path/to/verified/minisign` on macOS or `sha256sum /path/to/verified/minisign` on Linux. The compressed archive has a different digest. Transfer the recorded executable digest independently of the copy installed on `PATH`. Never obtain the expected value from the unverified installation or the draft assets.
+
+Put that installation on an absolute `PATH` entry. Set `VERIFIED_MINISIGN_SHA256` to the independently recorded 64-character digest and `RELEASE_COMMIT` to the approved 40-character commit ID. Run the first check before uploading. Download all eleven draft assets into a fresh directory and run the second check before deployment or publication.
 
 ```sh
-npm run release:verify-signed-set -- <signed-artifact-directory> <release-commit-sha>
+export QRWARDEN_MINISIGN_SHA256="$VERIFIED_MINISIGN_SHA256"
+npm run release:verify-signed-set -- "$SIGNED_DIRECTORY" "$RELEASE_COMMIT"
+npm run release:verify-signed-set -- "$DOWNLOADED_DRAFT_DIRECTORY" "$RELEASE_COMMIT"
 ```
 
-It checks set membership in both directions, that every required artifact is present, and for each signature the untrusted comment, the trusted comment's version, commit and filename, that the trusted comment's digest equals the artifact's actual SHA-256, and the Minisign signature itself against the public key in `release/constants.json`. It fails closed when `minisign` is not on `PATH` rather than reporting a set as verified on structural checks alone.
+Each directory must contain exactly the [seven ordinary release artifacts](RELEASE.md) and four detached signatures. Keep every other file, directory and symbolic link outside it. The verifier checks the exact six sorted entries and digests of the archive manifest, the dist manifest, SBOM, license report and changelog identities, and the two comment lines of each signature. It checks the executable digest before every invocation and requires the [upstream 0.12 version string](https://github.com/jedisct1/minisign/blob/0.12/src/minisign.h#L21). For each signed file, it requires successful verification against the QRWarden public key and an exact match between [Minisign's authenticated comment](https://github.com/jedisct1/minisign/blob/0.12/src/minisign.c#L414-L477) and the expected version, commit, filename and SHA-256. It rechecks the directory and file digests after verification.
 
-The verifier does not replace the second human: a separate verifier still confirms the result independently, in a clean environment, at both points. It replaces the hand-checking of filenames, commits, digests, and comments, which is the part of that review a person performs least reliably.
+A second person must independently confirm the tool, inputs and result in a clean environment at both stages. Stop on any mismatch. The tool check depends on the independently obtained digest and a trusted verification machine.
 
 ## Rotation and recovery
 

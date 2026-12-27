@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   collectRegularFiles,
   compareBytes,
+  isReleaseCommand,
   optionsFromArgs,
   renderHashManifest,
   sha256File,
@@ -84,6 +85,4 @@ async function main() {
   process.stdout.write(`${path.relative(root, outputFile)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
-}
+if (isReleaseCommand(import.meta)) await main();

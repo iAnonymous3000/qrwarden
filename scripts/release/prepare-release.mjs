@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { extractVersionChangelog } from "./generate-version-changelog.mjs";
-import { assertReleaseVersion } from "./release-contract.mjs";
+import { assertReleaseVersion, isReleaseCommand } from "./release-contract.mjs";
 import {
   DEVELOPMENT_KEY_FILE, KEY_FILE, PENDING_KEY, releaseKeyOwner, signingFromPublicKey, validateReleaseConstants,
 } from "./release-identity.mjs";
@@ -159,7 +159,7 @@ async function main() {
   process.stdout.write("No signing or deployment. Run npm run release:status for outstanding checks.\n");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isReleaseCommand(import.meta)) {
   main().catch((error) => {
     process.stderr.write("release preparation: " + error.message + "\n");
     process.exitCode = 1;

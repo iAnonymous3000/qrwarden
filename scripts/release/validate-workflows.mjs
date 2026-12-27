@@ -3,6 +3,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { isReleaseCommand } from "./release-contract.mjs";
+
 export const ACTIONS = Object.freeze({
   checkout: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
   attest: "actions/attest@a1948c3f048ba23858d222213b7c278aabede763",
@@ -430,4 +432,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();

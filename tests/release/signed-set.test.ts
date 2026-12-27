@@ -1,11 +1,13 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
-import { renderHashManifest } from "../../scripts/release/release-contract.mjs";
+import { parseHashManifest, renderHashManifest } from "../../scripts/release/release-contract.mjs";
 import {
   parseSignature,
   signedArtifactNames,
@@ -15,10 +17,19 @@ import {
 
 const version = "0.1.0";
 const commit = "0123456789abcdef0123456789abcdef01234567";
-const publicKey = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+const publicKey = Buffer.concat([Buffer.from("Ed"), Buffer.alloc(40, 0x42)]).toString("base64");
 const directories: string[] = [];
+const base = `qrwarden-${version}`;
+const manifestName = `${base}-archive.sha256`;
+
+async function temporaryDirectory() {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "qrwarden-signed-set-"));
+  directories.push(directory);
+  return directory;
+}
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
@@ -37,16 +48,29 @@ function signature(file: string, digest: string, overrides: Partial<Record<"comm
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
+function artifactContents(name: string) {
+  switch (name) {
+    case `${base}-dist-files.sha256`: return renderHashManifest([
+      { name: "_headers", digest: "1".repeat(64) },
+      { name: "index.html", digest: "2".repeat(64) },
+    ], "dist");
+    case `${base}-sbom.cdx.json`: return JSON.stringify({
+      bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version } },
+    });
+    case `${base}-licenses.txt`: return `QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${commit}\n`;
+    case `${base}-changelog.md`: return `## [${version}] - 2026-12-27\n`;
+    default: return `contents of ${name}\n`;
+  }
+}
+
 /** Builds a complete, internally consistent candidate directory. */
-async function candidate(): Promise<string> {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "qrwarden-signed-set-"));
-  directories.push(directory);
+async function candidate(overrides: Readonly<Record<string, string>> = {}): Promise<string> {
+  const directory = await temporaryDirectory();
   const ordinary = ordinaryArtifactNames(version);
-  const manifestName = `qrwarden-${version}-archive.sha256`;
 
   const covered: { name: string; digest: string }[] = [];
   for (const name of ordinary) {
-    const bytes = Buffer.from(`contents of ${name}\n`);
+    const bytes = Buffer.from(overrides[name] ?? artifactContents(name));
     await writeFile(path.join(directory, name), bytes);
     covered.push({ name, digest: sha256(bytes) });
   }
@@ -63,13 +87,70 @@ async function candidate(): Promise<string> {
   return directory;
 }
 
-// These fixtures exercise the structural checks. The CLI still requires
-// cryptographic verification for real release artifacts.
-const options = { version, commit, publicKey, verifySignatures: false } as const;
+async function replaceManifest(directory: string, manifest: string) {
+  await writeFile(path.join(directory, manifestName), manifest);
+  await writeFile(path.join(directory, `${manifestName}.minisig`), signature(manifestName, sha256(Buffer.from(manifest))));
+}
+
+// Simulates the pinned CLI's process contract without a private key. The
+// production verifier has no flag for skipping cryptographic verification.
+async function fixtureTool({
+  versionOutput = "minisign 0.12\n",
+  behavior = "return-comment",
+}: {
+  versionOutput?: string;
+  behavior?: "return-comment" | "fail" | "silent" | "wrong-comment" | "change-set" | "change-tool";
+} = {}) {
+  const directory = await temporaryDirectory();
+  const command = path.join(directory, "minisign");
+  const log = path.join(directory, "calls.jsonl");
+  const script = Buffer.from(`#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const behavior = ${JSON.stringify(behavior)};
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+if (args[0] === "-v") {
+  process.stdout.write(${JSON.stringify(versionOutput)});
+  if (behavior === "change-tool") fs.appendFileSync(__filename, "\\n");
+} else if (behavior === "fail") {
+  process.exitCode = 1;
+} else if (behavior !== "silent") {
+  const comment = fs.readFileSync(args[5], "utf8").split("\\n")[2].slice("trusted comment: ".length);
+  process.stdout.write((behavior === "wrong-comment" ? "other release" : comment) + "\\n");
+  if (behavior === "change-set") fs.appendFileSync(args[5], "\\n");
+}
+`);
+  await writeFile(log, "");
+  await writeFile(command, script, { mode: 0o755 });
+  vi.stubEnv("PATH", directory);
+  vi.stubEnv("QRWARDEN_MINISIGN_SHA256", sha256(script));
+  return async () => (await readFile(log, "utf8")).trim().split("\n")
+    .filter(Boolean).map((line) => JSON.parse(line) as string[]);
+}
+
+const options = { version, commit, publicKey } as const;
 
 describe("signed release set", () => {
-  it("accepts a complete, internally consistent signed set", async () => {
-    expect(await verifySignedSet({ directory: await candidate(), ...options })).toEqual([]);
+  it("locks six archive subjects and four directly signed files", () => {
+    expect(ordinaryArtifactNames(version).sort()).toEqual([
+      `${base}-source.tar.gz`, `${base}-dist.tar.gz`, `${base}-dist-files.sha256`,
+      `${base}-sbom.cdx.json`, `${base}-licenses.txt`, `${base}-changelog.md`,
+    ].sort());
+    expect(signedArtifactNames(version)).toEqual([
+      `${base}-source.tar.gz`, `${base}-dist.tar.gz`, `${base}-dist-files.sha256`, manifestName,
+    ]);
+  });
+
+  it("requires the pinned verifier's authenticated comment for each of four signatures", async () => {
+    const calls = await fixtureTool();
+    const directory = await candidate();
+    expect(await verifySignedSet({ directory, ...options })).toEqual([]);
+    expect(await calls()).toEqual([
+      ["-v"],
+      ...signedArtifactNames(version).map((name: string) => [
+        "-V", "-Q", "-P", publicKey, "-x", path.join(directory, name + ".minisig"), "-m", path.join(directory, name),
+      ]),
+    ]);
   });
 
   it("rejects a swapped artifact whose signature still names the old digest", async () => {
@@ -85,9 +166,7 @@ describe("signed release set", () => {
   it("rejects a signature carried over from another release or commit", async () => {
     const directory = await candidate();
     const target = `qrwarden-${version}-source.tar.gz`;
-    const digest = createHash("sha256")
-      .update(Buffer.from(`contents of ${target}\n`))
-      .digest("hex");
+    const digest = sha256(await readFile(path.join(directory, target)));
     await writeFile(
       path.join(directory, `${target}.minisig`),
       signature(target, digest, {
@@ -103,9 +182,7 @@ describe("signed release set", () => {
   it("rejects a signature that names a different file than it signs", async () => {
     const directory = await candidate();
     const target = `qrwarden-${version}-dist-files.sha256`;
-    const digest = createHash("sha256")
-      .update(Buffer.from(`contents of ${target}\n`))
-      .digest("hex");
+    const digest = sha256(await readFile(path.join(directory, target)));
     await writeFile(
       path.join(directory, `${target}.minisig`),
       signature(`qrwarden-${version}-licenses.txt`, digest),
@@ -129,6 +206,38 @@ describe("signed release set", () => {
     expect(errors).toContainEqual(expect.stringContaining("unexpected signature not in the signed set"));
   });
 
+  it("rejects unexpected ordinary files and empty directories before running any tool", async () => {
+    const calls = await fixtureTool();
+    const directory = await candidate();
+    await writeFile(path.join(directory, ".DS_Store"), "unexpected");
+    await mkdir(path.join(directory, "empty"));
+    const errors = await verifySignedSet({ directory, ...options });
+    expect(errors).toContainEqual(expect.stringContaining('unexpected release entry: ".DS_Store"'));
+    expect(errors).toContainEqual(expect.stringContaining('unexpected release entry: "empty"'));
+    expect(await calls()).toEqual([]);
+  });
+
+  it.each([
+    `${base}-source.tar.gz`, `${base}-sbom.cdx.json`, manifestName, `${manifestName}.minisig`,
+  ])("rejects a link to otherwise matching %s", async (name) => {
+    const directory = await candidate();
+    const original = path.join(directory, name);
+    const external = path.join(await temporaryDirectory(), name);
+    await rename(original, external);
+    await symlink(external, original);
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(
+      expect.stringContaining("signed set requires regular files"),
+    );
+  });
+
+  it("rejects a linked artifact directory even with a trailing separator", async () => {
+    const directory = path.join(await temporaryDirectory(), "link");
+    await symlink(await candidate(), directory, "dir");
+    expect(await verifySignedSet({ directory: directory + path.sep, ...options })).toContainEqual(
+      expect.stringContaining("symbolic link"),
+    );
+  });
+
   it("rejects a swapped artifact that carries no signature of its own", async () => {
     // The SBOM, the license report and the changelog are unsigned; only the
     // signed archive manifest's digests stand between them and substitution.
@@ -148,19 +257,53 @@ describe("signed release set", () => {
 
   it("rejects an archive manifest that does not cover every required artifact", async () => {
     const directory = await candidate();
-    const manifestName = `qrwarden-${version}-archive.sha256`;
     const dropped = `qrwarden-${version}-licenses.txt`;
     const kept = (ordinaryArtifactNames(version) as string[])
       .filter((name: string) => name !== dropped)
       .map((name: string) => ({
         name,
-        digest: sha256(Buffer.from(`contents of ${name}\n`)),
+        digest: sha256(Buffer.from(artifactContents(name))),
       }));
-    await writeFile(path.join(directory, manifestName), renderHashManifest(kept));
+    await replaceManifest(directory, renderHashManifest(kept));
 
     expect(await verifySignedSet({ directory, ...options })).toContainEqual(
       expect.stringContaining(`does not cover required artifact ${dropped}`),
     );
+  });
+
+  it("rejects an extra digest naming an existing detached signature", async () => {
+    const directory = await candidate();
+    const manifest = parseHashManifest(await readFile(path.join(directory, manifestName), "utf8"));
+    const name = `${base}-source.tar.gz.minisig`;
+    const digest = sha256(await readFile(path.join(directory, name)));
+    await replaceManifest(directory, renderHashManifest([...manifest, { name, digest }]));
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(
+      expect.stringContaining("unexpected archive entry"),
+    );
+  });
+
+  it.each([
+    ["wrong order", (text: string) => text.trimEnd().split("\n").reverse().join("\n") + "\n", "bytewise sorted"],
+    ["duplicate", (text: string) => text.split("\n")[0] + "\n" + text, "unique"],
+    ["uppercase hash", (text: string) => "A" + text.slice(1), "invalid manifest line"],
+    ["traversal", (text: string) => text.replace("  qrwarden-", "  ../qrwarden-"), "non-normalized release path"],
+    ["Windows newlines", (text: string) => text.replaceAll("\n", "\r\n"), "BOM-free LF"],
+    ["no final newline", (text: string) => text.trimEnd(), "BOM-free LF"],
+    ["BOM", (text: string) => "\ufeff" + text, "BOM-free LF"],
+  ] as const)("rejects a freshly wrapped noncanonical archive manifest with %s", async (_label, change, reason) => {
+    const directory = await candidate();
+    await replaceManifest(directory, change(await readFile(path.join(directory, manifestName), "utf8")));
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(expect.stringContaining(reason));
+  });
+
+  it.each([
+    ["sbom.cdx.json", '{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"version":"9.0.0"}}}', "SBOM identity"],
+    ["changelog.md", "## [9.0.0] - 2026-12-27\n", "version changelog identity"],
+    ["licenses.txt", `QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${"f".repeat(40)}\n`, "license report identity"],
+    ["dist-files.sha256", `${"f".repeat(64)}  dist/index.html\n`, "deployment headers"],
+  ])("checks %s against the unsigned release identity even when every digest matches", async (suffix, value, reason) => {
+    const directory = await candidate({ [`${base}-${suffix}`]: value });
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(expect.stringContaining(reason));
   });
 
   it("rejects a candidate missing an unsigned but required artifact", async () => {
@@ -176,15 +319,17 @@ describe("signed release set", () => {
     const directory = await candidate();
     // Exercise the missing-binary branch even on a maintainer's signing machine.
     vi.stubEnv("PATH", directory);
-    try {
-      const errors = await verifySignedSet({ directory, version, commit, publicKey });
-      expect(errors).toContainEqual(expect.stringContaining("minisign is not available"));
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const errors = await verifySignedSet({ directory, ...options, verifySignatures: false });
+    expect(errors).toContainEqual(expect.stringContaining("minisign is not available"));
   });
 
   it("rejects a malformed or re-commented signature file", async () => {
+    const valid = signature("a", "0".repeat(64));
+    for (const malformed of [valid.trimEnd(), valid + "\n", valid.replace("\n", "\n\n"), valid.replaceAll("\n", "\r\n")]) {
+      expect(parseSignature(malformed, "a.minisig").errors).toContainEqual(
+        expect.stringContaining("expected exactly four lines"),
+      );
+    }
     expect(parseSignature("untrusted comment: x\nsig\n", "a.minisig").errors).toContainEqual(
       expect.stringContaining("expected exactly four lines"),
     );
@@ -213,6 +358,74 @@ describe("signed release set", () => {
         "a.minisig",
       ).errors,
     ).toContainEqual(expect.stringContaining("does not match the signature contract"));
+  });
+});
+
+describe("Minisign executable and process checks", () => {
+  it("checks a downloaded directory from a separate trusted checkout through the CLI", async () => {
+    const calls = await fixtureTool();
+    const checkout = await temporaryDirectory();
+    const scripts = path.join(checkout, "scripts", "release");
+    await mkdir(scripts, { recursive: true });
+    for (const name of [
+      "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
+      "generate-archive-manifest", "release-contract", "release-identity",
+    ]) {
+      await copyFile(new URL(`../../scripts/release/${name}.mjs`, import.meta.url), path.join(scripts, name + ".mjs"));
+    }
+    await mkdir(path.join(checkout, "release"));
+    await mkdir(path.join(checkout, "public", ".well-known"), { recursive: true });
+    const signing = {
+      minisignPublicKey: `untrusted comment: fixture only\n${publicKey}\n`,
+      sha256Fingerprint: sha256(Buffer.from(publicKey, "base64")),
+    };
+    await writeFile(path.join(checkout, "package.json"), JSON.stringify({ version }));
+    await writeFile(path.join(checkout, "release", "constants.json"), JSON.stringify({ signing }));
+    await writeFile(path.join(checkout, "public", ".well-known", "qrwarden-release-key.pub"), signing.minisignPublicKey);
+
+    // The trusted checkout can be reached through a symlinked ancestor.
+    // A path-string entry-point guard would silently skip the entire check.
+    const linkedScripts = path.join(checkout, "linked-scripts");
+    await symlink(scripts, linkedScripts, "dir");
+    const args = [path.join(linkedScripts, "verify-signed-set.mjs"), await candidate(), commit];
+    const invoke = promisify(execFile);
+    const result = await invoke(process.execPath, args, { cwd: checkout });
+    expect(result.stdout).toBe(`verified the complete signed set for v${version} at commit ${commit}\n`);
+    expect((await calls()).slice(1).every((args) => args[3] === publicKey)).toBe(true);
+    await expect(invoke(process.execPath, [...args, "--skip-verification"], { cwd: checkout }))
+      .rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("QRWARDEN_MINISIGN_SHA256") });
+    expect(await calls()).toHaveLength(5);
+  });
+
+  it.each([undefined, "A".repeat(64), "0".repeat(64)])(
+    "rejects missing, malformed or mismatched executable pins before running the tool (%s)", async (digest) => {
+      const calls = await fixtureTool();
+      vi.stubEnv("QRWARDEN_MINISIGN_SHA256", digest);
+      const errors = await verifySignedSet({ directory: await candidate(), ...options });
+      expect(errors).toContainEqual(expect.stringContaining("QRWARDEN_MINISIGN_SHA256"));
+      expect(await calls()).toEqual([]);
+    },
+  );
+
+  it.each(["", "0.12\n", "minisign 0.11\n", "minisign 0.120\n", "minisign 0.12\nextra\n"])(
+    "accepts no other version response (%j)", async (versionOutput) => {
+      const calls = await fixtureTool({ versionOutput });
+      const errors = await verifySignedSet({ directory: await candidate(), ...options });
+      expect(errors).toContainEqual(expect.stringContaining("expected exactly minisign 0.12"));
+      expect(await calls()).toEqual([["-v"]]);
+    },
+  );
+
+  it.each([
+    ["fail", "verification failed"],
+    ["silent", "unexpected authenticated comment"],
+    ["wrong-comment", "unexpected authenticated comment"],
+    ["change-set", "release file changed during verification"],
+    ["change-tool", "executable differs"],
+  ] as const)("fails closed on %s", async (behavior, reason) => {
+    await fixtureTool({ behavior });
+    const errors = await verifySignedSet({ directory: await candidate(), ...options });
+    expect(errors).toContainEqual(expect.stringContaining(reason));
   });
 });
 

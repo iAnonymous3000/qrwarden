@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { assertReleaseVersion, optionsFromArgs } from "./release-contract.mjs";
+import { assertReleaseVersion, isReleaseCommand, optionsFromArgs } from "./release-contract.mjs";
 
 export function extractVersionChangelog(markdown, version) {
   assertReleaseVersion(version);
@@ -68,4 +68,4 @@ async function main() {
   process.stdout.write(`${path.relative(root, output)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();

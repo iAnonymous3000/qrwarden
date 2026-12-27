@@ -4,7 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { assertCommit, assertReleaseVersion } from "./release-contract.mjs";
+import { assertCommit, assertReleaseVersion, isReleaseCommand } from "./release-contract.mjs";
 
 function required(environment, name) {
   const value = environment[name];
@@ -105,4 +105,4 @@ async function main() {
   process.stdout.write(`verified protected release-candidate context v${version} at ${commit}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();

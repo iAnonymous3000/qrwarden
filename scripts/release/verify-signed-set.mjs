@@ -1,13 +1,15 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { constants as fs } from "node:fs";
+import { access, lstat, open, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { releaseCandidateNames } from "./assemble-release-candidate.mjs";
+import { verifyCandidateIdentity } from "./compare-release-candidates.mjs";
 import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
-import { parseHashManifest } from "./release-contract.mjs";
+import { assertCommit, isReleaseCommand, parseHashManifest, renderHashManifest, sha256 } from "./release-contract.mjs";
 import { checkKeyFile, KEY_FILE } from "./release-identity.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -39,9 +41,9 @@ export const UNTRUSTED_COMMENT = "QRWarden release signature";
  */
 export function parseSignature(text, label) {
   const errors = [];
-  const lines = text.split("\n").filter((line) => line !== "");
-  if (lines.length !== 4) {
-    errors.push(`${label}: expected exactly four lines, found ${lines.length}`);
+  const lines = text.slice(0, -1).split("\n");
+  if (!text.endsWith("\n") || lines.length !== 4 || lines.some((line) => !line || line.includes("\r"))) {
+    errors.push(`${label}: expected exactly four lines, each nonempty and LF-terminated`);
     return { errors, trusted: null };
   }
   const [untrusted, , trusted] = lines;
@@ -55,19 +57,58 @@ export function parseSignature(text, label) {
   const value = trusted.slice("trusted comment: ".length);
   const match = TRUSTED_COMMENT.exec(value);
   if (match === null) {
-    errors.push(`${label}: trusted comment does not match the signature contract: ${value}`);
+    errors.push(`${label}: trusted comment does not match the signature contract`);
     return { errors, trusted: null };
   }
   return { errors, trusted: match.groups };
 }
 
-async function minisignAvailable() {
+async function readRegularFile(file) {
+  // Do not follow a replaced link or block on a pipe between enumeration
+  // and open. Inspect the descriptor from which we read the actual bytes.
+  const handle = await open(file, fs.O_RDONLY | fs.O_NOFOLLOW | fs.O_NONBLOCK);
   try {
-    await execFileAsync("minisign", ["-v"]);
-    return true;
-  } catch {
-    return false;
+    if (!(await handle.stat()).isFile()) throw new Error(`not a regular file: ${file}`);
+    return await handle.readFile();
+  } finally {
+    await handle.close();
   }
+}
+
+async function locateMinisign() {
+  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!path.isAbsolute(directory)) continue;
+    try {
+      const command = await realpath(path.join(directory, "minisign"));
+      if (!(await lstat(command)).isFile()) continue;
+      await access(command, fs.X_OK);
+      return command;
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR", "EACCES"].includes(error.code)) throw error;
+    }
+  }
+  throw new Error("minisign is not available on PATH. Follow SIGNING.md.");
+}
+
+async function verifiedMinisign() {
+  const command = await locateMinisign();
+  const expected = process.env.QRWARDEN_MINISIGN_SHA256;
+  if (!/^[0-9a-f]{64}$/.test(expected ?? "")) {
+    throw new Error("set QRWARDEN_MINISIGN_SHA256 to the independently verified executable digest from SIGNING.md");
+  }
+  const run = async (args) => {
+    // A version string is not evidence of provenance. Check the resolved
+    // executable against the operator's independent pin before every use.
+    if (sha256(await readRegularFile(command)) !== expected) {
+      throw new Error("minisign executable differs from QRWARDEN_MINISIGN_SHA256");
+    }
+    const { stdout, stderr } = await execFileAsync(command, args, { timeout: 30_000, maxBuffer: 65_536 });
+    if (stderr !== "") throw new Error("unexpected minisign diagnostic");
+    return stdout;
+  };
+  // Upstream 0.12 src/minisign.c prints VERSION_STRING from src/minisign.h.
+  if (await run(["-v"]) !== "minisign 0.12\n") throw new Error("expected exactly minisign 0.12");
+  return run;
 }
 
 // Minisign -P takes just the Base64 line. The reviewed .pub file used by
@@ -82,144 +123,135 @@ export function bareMinisignKey(publicKey) {
   return line ?? publicKey.trim();
 }
 
-export async function verifySignedSet({
-  directory,
-  version,
-  commit,
-  publicKey,
-  verifySignatures = true,
-}) {
+async function readSet(directory, version) {
+  const signatures = signedArtifactNames(version).map((name) => `${name}.minisig`);
+  const expected = new Set([...releaseCandidateNames(version), ...signatures]);
   const errors = [];
-  const required = signedArtifactNames(version);
-  const present = (await readdir(directory)).filter((name) => name.endsWith(".minisig")).sort();
-  const expected = required.map((name) => `${name}.minisig`).sort();
+  const digests = new Map();
+  const text = new Map();
+  if (!(await lstat(directory)).isDirectory()) {
+    throw new Error("signed set requires a directory and forbids a symbolic link");
+  }
 
-  // Set membership is checked in both directions: a missing signature leaves an
-  // artifact unsigned, and an unexpected one is an artifact nobody reviewed.
+  // Reject all extra entries, including empty directories. Enumerate the
+  // flat set before opening anything and only open contract-owned names.
+  const entries = await readdir(directory, { withFileTypes: true });
+  const present = new Set(entries.map(({ name }) => name));
   for (const name of expected) {
-    if (!present.includes(name)) errors.push(`missing signature: ${name}`);
+    if (present.has(name)) continue;
+    errors.push(name.endsWith(".minisig") ? `missing signature: ${name}` : `missing release artifact: ${name}`);
   }
-  for (const name of present) {
-    if (!expected.includes(name)) errors.push(`unexpected signature not in the signed set: ${name}`);
+  for (const entry of entries) {
+    const name = JSON.stringify(entry.name);
+    if (!expected.has(entry.name)) {
+      errors.push(entry.name.endsWith(".minisig")
+        ? `unexpected signature not in the signed set: ${name}`
+        : `unexpected release entry: ${name}`);
+    }
+    if (!entry.isFile()) errors.push(`signed set requires regular files: ${name}`);
   }
-
-  // Every ordinary artifact must exist even when it is not itself signed, so a
-  // set that verifies cannot also be silently incomplete.
-  for (const name of [...ordinaryArtifactNames(version), `qrwarden-${version}-archive.sha256`]) {
-    try {
-      await readFile(path.join(directory, name));
-    } catch {
-      errors.push(`missing release artifact: ${name}`);
+  if (errors.length === 0) {
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    for (const name of expected) {
+      const bytes = await readRegularFile(path.join(directory, name));
+      digests.set(name, sha256(bytes));
+      if (!name.endsWith(".tar.gz")) text.set(name, decoder.decode(bytes));
     }
   }
+  return { errors, digests, text };
+}
 
-  const canVerify = verifySignatures ? await minisignAvailable() : false;
-  if (verifySignatures && !canVerify) {
-    errors.push(
-      "minisign is not available on PATH, so signatures cannot be cryptographically verified; install the pinned minisign from SIGNING.md",
-    );
-  }
-
-  for (const name of required) {
-    const signatureName = `${name}.minisig`;
-    if (!present.includes(signatureName)) continue;
-    const artifactPath = path.join(directory, name);
-    const signaturePath = path.join(directory, signatureName);
-
-    let bytes;
-    try {
-      bytes = await readFile(artifactPath);
-    } catch {
-      errors.push(`${signatureName}: signs an artifact that is not present`);
-      continue;
+function checkArchiveManifest(version, { text, digests }) {
+  const label = `qrwarden-${version}-archive.sha256`;
+  const entries = ordinaryArtifactNames(version).map((name) => ({ name, digest: digests.get(name) }));
+  // Regenerate the exact bytes using the same six inputs as the unsigned
+  // candidate. Never open a path taken from a downloaded manifest.
+  const manifest = text.get(label);
+  if (manifest === renderHashManifest(entries)) return [];
+  const errors = [];
+  const listed = new Map(parseHashManifest(manifest).map(({ name, digest }) => [name, digest]));
+  for (const { name, digest } of entries) {
+    if (!listed.has(name)) {
+      errors.push(`${label}: does not cover required artifact ${name}`);
+    } else if (listed.get(name) !== digest) {
+      errors.push(`${label}: lists ${name} as ${listed.get(name)}, but its actual sha256 is ${digest}`);
     }
-    const digest = createHash("sha256").update(bytes).digest("hex");
+    listed.delete(name);
+  }
+  for (const name of listed.keys()) {
+    errors.push(`${label}: unexpected archive entry ${JSON.stringify(name)}`);
+  }
+  return errors.length ? errors : [`${label}: archive manifest is not canonical`];
+}
 
-    const { errors: parseErrors, trusted } = parseSignature(
-      await readFile(signaturePath, "utf8"),
-      signatureName,
-    );
-    errors.push(...parseErrors);
+function checkSignatureComments(version, commit, { text, digests }) {
+  const errors = [];
+  for (const name of signedArtifactNames(version)) {
+    const signature = `${name}.minisig`;
+    const parsed = parseSignature(text.get(signature), signature);
+    errors.push(...parsed.errors);
+    const trusted = parsed.trusted;
     if (trusted === null) continue;
-
-    if (trusted.version !== version) {
-      errors.push(`${signatureName}: trusted comment names version ${trusted.version}, expected ${version}`);
-    }
-    if (trusted.commit !== commit) {
-      errors.push(`${signatureName}: trusted comment names commit ${trusted.commit}, expected ${commit}`);
-    }
-    if (trusted.file !== name) {
-      errors.push(`${signatureName}: trusted comment names file ${trusted.file}, expected ${name}`);
-    }
-    // The digest is what ties the signed statement to these exact bytes; a
-    // trusted comment naming the right file with the wrong digest is precisely
-    // what a swapped artifact looks like.
-    if (trusted.digest !== digest) {
-      errors.push(
-        `${signatureName}: trusted comment digest ${trusted.digest} does not match the artifact's sha256 ${digest}`,
-      );
-    }
-
-    if (canVerify) {
-      try {
-        await execFileAsync("minisign", [
-          "-V",
-          "-P",
-          bareMinisignKey(publicKey),
-          "-x",
-          signaturePath,
-          "-m",
-          artifactPath,
-        ]);
-      } catch (error) {
-        errors.push(`${signatureName}: minisign verification failed: ${String(error.stderr ?? error).trim()}`);
+    for (const [field, expected] of Object.entries({ version, commit, file: name })) {
+      if (trusted[field] !== expected) {
+        errors.push(`${signature}: trusted comment names ${field} ${trusted[field]}, expected ${expected}`);
       }
+    }
+    if (trusted.digest !== digests.get(name)) {
+      errors.push(`${signature}: trusted comment digest does not match the artifact's sha256`);
     }
   }
-
-  // Only four artifacts are signed directly. The SBOM, the license report and
-  // the changelog carry no signature of their own and are covered solely by
-  // the digests inside the signed archive manifest, so verifying that
-  // manifest's own bytes is not enough: its contents must be checked against
-  // the artifacts it claims to describe, or those three could be replaced
-  // wholesale and the set would still verify.
-  const manifestName = `qrwarden-${version}-archive.sha256`;
-  try {
-    const manifest = parseHashManifest(await readFile(path.join(directory, manifestName), "utf8"));
-    const listed = new Set(manifest.map((entry) => entry.name));
-    for (const name of ordinaryArtifactNames(version)) {
-      if (!listed.has(name)) {
-        errors.push(`${manifestName}: does not cover required artifact ${name}`);
-      }
-    }
-    for (const entry of manifest) {
-      let bytes;
-      try {
-        bytes = await readFile(path.join(directory, entry.name));
-      } catch {
-        errors.push(`${manifestName}: lists ${entry.name}, which is not present`);
-        continue;
-      }
-      const digest = createHash("sha256").update(bytes).digest("hex");
-      if (digest !== entry.digest) {
-        errors.push(
-          `${manifestName}: lists ${entry.name} as ${entry.digest}, but its actual sha256 is ${digest}`,
-        );
-      }
-    }
-  } catch (error) {
-    errors.push(`${manifestName}: ${error instanceof Error ? error.message : "cannot be parsed"}`);
-  }
-
   return errors;
+}
+
+export async function verifySignedSet({ directory, version, commit, publicKey }) {
+  try {
+    assertCommit(commit);
+    const root = path.resolve(directory);
+    const input = await readSet(root, version);
+    if (input.errors.length) return input.errors;
+    const errors = [
+      ...checkSignatureComments(version, commit, input),
+      ...checkArchiveManifest(version, input),
+    ];
+    if (errors.length) return errors;
+    await verifyCandidateIdentity({ version, commit, readText: (name) => input.text.get(name) });
+
+    const minisign = await verifiedMinisign();
+    for (const name of signedArtifactNames(version)) {
+      const file = path.join(root, name);
+      const expected = `QRWarden v${version} commit ${commit} file ${name} sha256 ${input.digests.get(name)}`;
+      try {
+        // -Q returns only the authenticated comment. Require the exact
+        // statement computed independently from these artifact bytes.
+        const output = await minisign([
+          "-V", "-Q", "-P", bareMinisignKey(publicKey), "-x", `${file}.minisig`, "-m", file,
+        ]);
+        if (output !== `${expected}\n`) throw new Error("unexpected authenticated comment");
+      } catch (error) {
+        return [`${name}.minisig: minisign verification failed: ${error.message}`];
+      }
+    }
+
+    // Minisign opens files by pathname. Reject a directory whose membership
+    // or bytes no longer match the inputs after those subprocesses finish.
+    const final = await readSet(root, version);
+    if (final.errors.length) return final.errors;
+    for (const [name, digest] of input.digests) {
+      if (final.digests.get(name) !== digest) return [`release file changed during verification: ${name}`];
+    }
+    return [];
+  } catch (error) {
+    return [error.message];
+  }
 }
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const [directory, commit] = process.argv.slice(2);
-  if (directory === undefined || commit === undefined) {
+  const [directory, commit, extra] = process.argv.slice(2);
+  if (!directory || !commit || extra !== undefined) {
     process.stderr.write(
-      "usage: node scripts/release/verify-signed-set.mjs <signed-artifact-directory> <release-commit-sha>\n",
+      "usage: QRWARDEN_MINISIGN_SHA256=<verified-executable-sha256> node scripts/release/verify-signed-set.mjs <signed-artifact-directory> <release-commit-sha>\n",
     );
     process.exitCode = 2;
     return;
@@ -257,4 +289,4 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isReleaseCommand(import.meta)) await main();
