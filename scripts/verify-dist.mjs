@@ -75,26 +75,23 @@ if (createHash("sha256").update(notFound).digest("hex") !==
     "9bad4b23dcd4b42b40d931edb2fddf3afade6a3189e2474e1f4045464d10d968") {
   throw new Error("404.html differs from the reviewed inert error document");
 }
-if (/<style\b|\sstyle=|\son[a-z]+=|javascript:/i.test(html)) {
-  throw new Error("generated document contains forbidden inline markup");
+// Only the two Vite fingerprints vary. Match their complete tags against
+// actual emitted files and pin everything else, including the insertion
+// point. This avoids having to recognize every HTML spelling of a script,
+// inline handler, style or speculative resource hint.
+const modules = files.filter((file) => /^assets\/app-[A-Za-z0-9_-]{8}\.js$/u.test(file));
+const styles = files.filter((file) => /^assets\/app-[A-Za-z0-9_-]{8}\.css$/u.test(file));
+if (modules.length !== 1 || styles.length !== 1) {
+  throw new Error("expected exactly one application module and stylesheet");
 }
-const inlineScripts = [
-  ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
-];
-if (
-  inlineScripts.some(
-    (match) =>
-      !/\bsrc=/.test(match[1] ?? "") || (match[2] ?? "").trim() !== "",
-  )
-) {
-  throw new Error("generated document contains an inline script");
-}
-if (
-  /rel=["'](?:modulepreload|prefetch|preconnect|dns-prefetch|prerender)["']/i.test(
-    html,
-  )
-) {
-  throw new Error("generated document contains a speculative resource hint");
+const entryTags = [
+  `<script type="module" crossorigin src="/${modules[0]}"></script>`,
+  `<link rel="stylesheet" crossorigin href="/${styles[0]}">`,
+].join("\n    ");
+const shell = html.split(entryTags);
+if (shell.length !== 2 || createHash("sha256").update(shell.join("\0")).digest("hex") !==
+    "0f0cd2a765636982788d8a40bcac18b4cbfe215ddb247fa641215b1e6df215ec") {
+  throw new Error("index.html differs from the reviewed application document");
 }
 
 const headers = await readFile(path.join(dist, "_headers"), "utf8");

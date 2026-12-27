@@ -95,6 +95,12 @@ App copy is deliberately hash-pinned by `tests/unit/copy-contract.test.ts` so th
 
 Re-pinning hashes without reviewing the rendered diff defeats the contract and will be rejected in review.
 
+## Reviewing the built HTML
+
+After a shell, CSP or bundler change, compare the complete generated `dist/index.html` and `dist/404.html` with the last reviewed build. Inspect the startup recovery link, policy placement and every resource reference. The error page must stay inert on any path.
+
+In `scripts/verify-dist.mjs` the index check requires the exact module and stylesheet tags for the two emitted entry files. Its SHA-256 input is the UTF-8 document with that one pair of tags replaced by a single NUL byte, preserving their position. The error page uses its complete bytes. Update a pin only after reviewing the corresponding diff. Keep the release fixture in `tests/release/csp-contract.test.ts` aligned and run `npm run validate` and `npm run build`.
+
 ## Security-sensitive expectations
 
 - **Fail closed.** Verification scripts reject rather than warn. Do not convert a hard failure into a warning or a default.

@@ -30,6 +30,16 @@ const generatedHeaders = await readFile(
   path.join(import.meta.dirname, "fixtures/_headers"),
   "utf8",
 );
+// Reproduce Vite's two entry tags with the fixture's asset names. The
+// deployed build independently exercises real Vite output and fingerprints.
+const generatedIndex = (await readFile(path.join(projectRoot, "index.html"), "utf8"))
+  .replace("<head>", `<head>\n    ${documentPolicyMeta(contract.cspClasses)}`)
+  .replace('    <script type="module" src="/src/main.tsx"></script>\n', "")
+  .replace("  </head>", [
+    '    <script type="module" crossorigin src="/assets/app-abcdefgh.js"></script>',
+    '    <link rel="stylesheet" crossorigin href="/assets/app-abcdefgh.css">',
+    "  </head>",
+  ].join("\n"));
 
 function assertDocumentCsp(source: string): void {
   const headers = expectedHeadersForPath(parseHeaderRules(source), "/");
@@ -53,7 +63,7 @@ async function createDistFixture(): Promise<string> {
     path.join(root, "release/artifact-contract.json"),
   );
   await Promise.all([
-    writeFile(path.join(dist, "index.html"), `<!doctype html>\n<head>\n    ${documentPolicyMeta(contract.cspClasses)}\n</head>`),
+    writeFile(path.join(dist, "index.html"), generatedIndex),
     copyFile(path.join(projectRoot, "public/404.html"), path.join(dist, "404.html")),
     writeFile(path.join(dist, "app.webmanifest"), "{}\n"),
     writeFile(path.join(dist, "decoder-worker.js"), "export {};\n"),
@@ -211,6 +221,47 @@ describe("exact CSP release contract", () => {
       expect(result.stderr).toContain(
         "CSP for / does not match the exact document policy",
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["extra data block", "</head>", '<script type="application/json">{}</script></head>'],
+    ["space before the closing bracket", "</head>", '<script type="application/json">{}</script ></head>'],
+    ["line break before the closing bracket", "</head>", '<script type="text/plain">fixture</script\n></head>'],
+    ["second module", "</head>", '<script type="module" src="/sw.js"></script></head>'],
+    ["missing module", "/assets/app-abcdefgh.js", "/assets/app-stale123.js"],
+    ["missing stylesheet", "/assets/app-abcdefgh.css", "/assets/app-stale123.css"],
+    ["unexpected resource hint", "</head>", '<link rel="preload" href="/sw.js"></head>'],
+  ])("rejects a changed application document even with matching cache metadata: %s", async (_label, before, after) => {
+    const root = await createDistFixture();
+    try {
+      const dist = path.join(root, "dist");
+      const changed = generatedIndex.replace(before, after);
+      expect(changed).not.toBe(generatedIndex);
+      await writeFile(path.join(dist, "index.html"), changed);
+      await writeFile(path.join(dist, "sw.js"), await precacheManifestSource(dist));
+      const result = runVerifyDist(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("index.html differs from the reviewed application document");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["js", "css"])("rejects two competing application .%s entries", async (extension) => {
+    const root = await createDistFixture();
+    try {
+      const dist = path.join(root, "dist");
+      await copyFile(
+        path.join(dist, `assets/app-abcdefgh.${extension}`),
+        path.join(dist, `assets/app-second01.${extension}`),
+      );
+      await writeFile(path.join(dist, "sw.js"), await precacheManifestSource(dist));
+      const result = runVerifyDist(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("expected exactly one application module and stylesheet");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
