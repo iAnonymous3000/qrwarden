@@ -79,7 +79,7 @@ async function locateMinisign() {
   throw new Error("minisign is not available on PATH. Follow SIGNING.md.");
 }
 
-async function verifiedMinisign() {
+export async function verifiedMinisign() {
   const command = await locateMinisign();
   const expected = process.env.QRWARDEN_MINISIGN_SHA256;
   if (!/^[0-9a-f]{64}$/.test(expected ?? "")) {
@@ -193,9 +193,12 @@ function checkSignatureComments(version, commit, { text, digests }) {
   return errors;
 }
 
-export async function verifySignedSet({ directory, version, commit, publicKey }) {
+export async function verifySignedSet({ directory, version, commit, publicKey, approvedManifestSha256 }) {
   try {
     assertCommit(commit);
+    if (typeof approvedManifestSha256 !== "string" || !/^[0-9a-f]{64}$/u.test(approvedManifestSha256)) {
+      throw new Error("provide the independently approved archive manifest SHA-256");
+    }
     const root = path.resolve(directory);
     const input = await readSet(root, version);
     if (input.errors.length) return input.errors;
@@ -206,6 +209,11 @@ export async function verifySignedSet({ directory, version, commit, publicKey })
     if (errors.length) return errors;
     await verifyCandidateIdentity({ version, commit, readText: (name) => input.text.get(name) });
     verifyDistArchive(input.dist, version);
+    // Even a complete set with authentic signatures can be for a different
+    // build of this commit. The approval record lives outside the download.
+    if (input.digests.get(`qrwarden-${version}-archive.sha256`) !== approvedManifestSha256) {
+      throw new Error("archive manifest differs from the independently approved SHA-256");
+    }
 
     const minisign = await verifiedMinisign();
     for (const name of signedArtifactNames(version)) {
@@ -238,10 +246,10 @@ export async function verifySignedSet({ directory, version, commit, publicKey })
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const [directory, commit, extra] = process.argv.slice(2);
-  if (!directory || !commit || extra !== undefined) {
+  const [directory, commit, approvedManifestSha256, extra] = process.argv.slice(2);
+  if (!directory || !commit || !/^[0-9a-f]{64}$/u.test(approvedManifestSha256 ?? "") || extra !== undefined) {
     process.stderr.write(
-      "usage: QRWARDEN_MINISIGN_SHA256=<verified-executable-sha256> node scripts/release/verify-signed-set.mjs <signed-artifact-directory> <release-commit-sha>\n",
+      "usage: QRWARDEN_MINISIGN_SHA256=<verified-executable-sha256> node scripts/release/verify-signed-set.mjs <signed-artifact-directory> <release-commit-sha> <independently-approved-archive-manifest-sha256>\n",
     );
     process.exitCode = 2;
     return;
@@ -268,6 +276,7 @@ async function main() {
     version: packageJson.version,
     commit,
     publicKey,
+    approvedManifestSha256,
   });
   if (errors.length > 0) {
     errors.forEach((error) => process.stderr.write(`signed-set verification: ${error}\n`));

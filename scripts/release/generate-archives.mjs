@@ -26,6 +26,7 @@ import {
   compareBytes,
   isReleaseCommand,
   optionsFromArgs,
+  sha256File,
 } from "./release-contract.mjs";
 import { generateDistFilesManifest } from "./generate-dist-files-manifest.mjs";
 
@@ -135,7 +136,7 @@ export function parseGitTree(buffer) {
 }
 
 async function gitBuffer(root, args) {
-  const { stdout } = await execFileAsync("git", args, {
+  const { stdout } = await execFileAsync("git", ["--no-replace-objects", ...args], {
     cwd: root,
     encoding: "buffer",
     maxBuffer: 128 * 1024 * 1024,
@@ -146,6 +147,8 @@ async function gitBuffer(root, args) {
 async function stageSource({ root, commit, epoch, stage, rootName }) {
   const resolved = (await gitBuffer(root, ["rev-parse", `${commit}^{commit}`])).toString("utf8").trim();
   if (resolved !== commit) throw new Error("release commit does not resolve exactly");
+  const head = (await gitBuffer(root, ["rev-parse", "HEAD"])).toString("utf8").trim();
+  if (head !== commit) throw new Error("source archive requires HEAD at the exact release commit");
   const commitEpoch = Number((await gitBuffer(root, ["show", "-s", "--format=%ct", commit])).toString("utf8").trim());
   if (commitEpoch !== epoch) throw new Error("SOURCE_DATE_EPOCH must equal the release commit committer timestamp");
   const dirty = (await gitBuffer(root, ["status", "--porcelain=v1", "--untracked-files=all"])).toString("utf8");
@@ -199,6 +202,8 @@ async function createNormalizedArchive({ tools, stage, rootName, epoch, outputFi
   const temporary = `${outputFile}.tmp-${process.pid}`;
   const environment = { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" };
   delete environment.GZIP;
+  delete environment.TAR_OPTIONS;
+  delete environment.POSIXLY_CORRECT;
   const tar = spawn(tools.tar.command, normalizedTarArguments(rootName, epoch, { distribution }), {
     cwd: stage,
     env: environment,
@@ -222,6 +227,32 @@ async function createNormalizedArchive({ tools, stage, rootName, epoch, outputFi
   }
 }
 
+async function createSourceArchive({ root, commit, version, epoch, stage, tools, outputDirectory }) {
+  const rootName = `qrwarden-${version}`;
+  const outputFile = path.join(outputDirectory, rootName + "-source.tar.gz");
+  await stageSource({ root, commit, epoch, stage, rootName });
+  await createNormalizedArchive({ tools, stage, rootName, epoch, outputFile });
+  return outputFile;
+}
+
+// Run on a fresh exact checkout without installing dependencies or using
+// either build's source archive, environment or declared digests.
+export async function reconstructSourceDigest({ root, commit, version }) {
+  assertCommit(commit);
+  assertReleaseVersion(version);
+  const epoch = assertEpoch((await gitBuffer(root, ["show", "-s", "--format=%ct", commit])).toString("utf8").trim());
+  const tools = locateArchiveTools();
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "qrwarden-reference-"));
+  try {
+    const archive = await createSourceArchive({
+      root, commit, version, epoch, tools, stage: path.join(temporary, "tree"), outputDirectory: temporary,
+    });
+    return await sha256File(archive);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
 export async function generateArchives({ root, distDirectory, contractFile, outputDirectory, version, commit, epoch }) {
   assertReleaseVersion(version);
   assertCommit(commit);
@@ -229,21 +260,13 @@ export async function generateArchives({ root, distDirectory, contractFile, outp
   const tools = locateArchiveTools();
   const temporary = await mkdtemp(path.join(os.tmpdir(), "qrwarden-archives-"));
   try {
-    const sourceStage = path.join(temporary, "source");
     const distStage = path.join(temporary, "dist");
-    const sourceRoot = `qrwarden-${version}`;
     const distRoot = `qrwarden-${version}-dist`;
-    await mkdir(sourceStage, { recursive: true, mode: 0o755 });
     await mkdir(distStage, { recursive: true, mode: 0o755 });
-    await stageSource({ root, commit, epoch: normalizedEpoch, stage: sourceStage, rootName: sourceRoot });
-    await stageDist({ distDirectory, contractFile, stage: distStage, rootName: distRoot });
-    await createNormalizedArchive({
-      tools,
-      stage: sourceStage,
-      rootName: sourceRoot,
-      epoch: normalizedEpoch,
-      outputFile: path.join(outputDirectory, `qrwarden-${version}-source.tar.gz`),
+    await createSourceArchive({
+      root, commit, version, epoch: normalizedEpoch, tools, stage: path.join(temporary, "source"), outputDirectory,
     });
+    await stageDist({ distDirectory, contractFile, stage: distStage, rootName: distRoot });
     await createNormalizedArchive({
       tools,
       stage: distStage,

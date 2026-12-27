@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertExpectedRelease,
@@ -17,6 +17,12 @@ import {
 } from "../../scripts/release/header-rules.mjs";
 
 const release = "v0.1.0+0123456789abcdef0123456789abcdef01234567";
+const preview = "https://dc8dcd28-qrwarden.test-account.workers.dev";
+const access = {
+  accessPreviewOrigin: preview,
+  accessClientId: "access-id.example",
+  accessClientSecret: "access-secret",
+};
 const generatedHeadersFixture = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "fixtures",
@@ -44,10 +50,12 @@ async function fixture(): Promise<{
   await mkdir(path.join(dist, "assets"), { recursive: true });
   const bodies = new Map([
     ["/", "<!doctype html>\n"],
+    ["/404", "<!doctype html><title>Missing</title>\n"],
     ["/app.webmanifest", '{"version":"0.1.0"}\n'],
     ["/assets/app-abcdefgh.js", "export {};\n"],
   ]);
   await writeFile(path.join(dist, "index.html"), bodies.get("/") ?? "");
+  await writeFile(path.join(dist, "404.html"), bodies.get("/404") ?? "");
   await writeFile(path.join(dist, "app.webmanifest"), bodies.get("/app.webmanifest") ?? "");
   await writeFile(path.join(dist, "assets/app-abcdefgh.js"), bodies.get("/assets/app-abcdefgh.js") ?? "");
   await writeFile(
@@ -57,6 +65,10 @@ async function fixture(): Promise<{
   X-QRWarden-Release: ${release}
 
 /
+  Content-Security-Policy: default-src 'none'
+  Cache-Control: no-cache, must-revalidate
+
+/404
   Content-Security-Policy: default-src 'none'
   Cache-Control: no-cache, must-revalidate
 
@@ -88,6 +100,17 @@ async function fixture(): Promise<{
           kind: "dist",
           sourcePattern: "^index\\.html$",
           canonicalUrlRule: "exact:/",
+          expectedStatus: 200,
+          mediaType: "text/html; charset=utf-8",
+          cacheClass: "revalidate",
+          cspClass: "document",
+          releaseMarker: true,
+        },
+        {
+          id: "not-found",
+          kind: "dist",
+          sourcePattern: "^404\\.html$",
+          canonicalUrlRule: "exact:/404",
           expectedStatus: 200,
           mediaType: "text/html; charset=utf-8",
           cacheClass: "revalidate",
@@ -152,16 +175,18 @@ async function fixture(): Promise<{
 }
 
 function responseFor(pathname: string, bodies: Map<string, string>, tamper = false): Response {
-  if (pathname === "/index.html") {
-    return new Response(null, { status: 307, headers: { Location: "/" } });
+  const [page, query] = pathname.split("?");
+  if (page === "/index.html" || page === "/404.html") {
+    const location = (page === "/index.html" ? "/" : "/404") + (query ? "?" + query : "");
+    return new Response(null, { status: 307, headers: { Location: location } });
   }
   const body = bodies.get(pathname);
-  if (body === undefined) return new Response("Not found\n", { status: 404 });
+  if (body === undefined) return new Response(null, { status: 404 });
   const headers = new Headers({
     "Referrer-Policy": "no-referrer",
     "X-QRWarden-Release": release,
   });
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/404") {
     headers.set("Content-Security-Policy", "default-src 'none'");
     headers.set("Cache-Control", "no-cache, must-revalidate");
     headers.set("Content-Type", "text/html; charset=utf-8");
@@ -189,38 +214,45 @@ describe("Cloudflare live release verifier", () => {
       expectedRelease: release,
       workerName: "qrwarden",
       versionId: "dc8dcd28-271b-4367-9840-6c244f84cb40",
-      accessClientId: "access-id.example",
-      accessClientSecret: "access-secret",
       fetchImplementation: (input: URL | RequestInfo, init?: RequestInit) => {
         const url = new URL(input.toString());
         requests.push({
-          pathname: url.pathname,
+          pathname: url.pathname + url.search,
           headers: new Headers(init?.headers),
           ...(init?.redirect === undefined ? {} : { redirect: init.redirect }),
         });
-        return Promise.resolve(responseFor(url.pathname, bodies));
+        return Promise.resolve(responseFor(url.pathname + url.search, bodies));
       },
     });
 
-    expect(count).toBe(10);
+    expect(count).toBe(17);
     expect(requests.map(({ pathname }) => pathname)).toEqual([
+      "/404",
       "/app.webmanifest",
       "/assets/app-abcdefgh.js",
       "/",
       "/index.html",
+      "/index.html?qrwarden_probe=1",
+      "/404.html",
+      "/404.html?qrwarden_probe=1",
       "/_headers",
       "/assets/app-abcdefgh.js.map",
       "/assets/qrwarden-live-probe-missing.map",
       "/.well-known/qrwarden-live-probe-missing",
       "/qrwarden-live-probe-missing",
+      "/qrwarden-live-probe-missing/nested",
       "/assets/qrwarden-live-probe-missing.js",
+      "/assets/qrwarden-live-probe-missing.css",
+      "/assets/qrwarden-live-probe-missing.wasm",
     ]);
     expect(requests.every(({ redirect }) => redirect === "manual")).toBe(true);
     expect(requests[0]?.headers.get("Cloudflare-Workers-Version-Overrides")).toBe(
       'qrwarden="dc8dcd28-271b-4367-9840-6c244f84cb40"',
     );
-    expect(requests[0]?.headers.get("CF-Access-Client-Id")).toBe("access-id.example");
-    expect(requests[0]?.headers.get("CF-Access-Client-Secret")).toBe("access-secret");
+    for (const { headers } of requests) {
+      expect(headers.has("CF-Access-Client-Id")).toBe(false);
+      expect(headers.has("CF-Access-Client-Secret")).toBe(false);
+    }
   });
 
   it("fails when Cloudflare serves bytes other than the verified dist", async () => {
@@ -237,6 +269,63 @@ describe("Cloudflare live release verifier", () => {
         },
       }),
     ).rejects.toThrow("body differs from the verified dist bytes");
+  });
+
+  it("sends Access only to the independently pinned version origin and never follows redirects", async () => {
+    const { dist, contract, bodies } = await fixture();
+    const fetchImplementation = vi.fn(async (url: URL, _options: RequestInit) =>
+      responseFor(url.pathname + url.search, bodies));
+    const options = {
+      ...access, origin: preview, distDirectory: dist, contractFile: contract, expectedRelease: release, fetchImplementation,
+    };
+    const count = await verifyCloudflareLive(options);
+    expect(fetchImplementation).toHaveBeenCalledTimes(count);
+    for (const [url, init] of fetchImplementation.mock.calls) {
+      expect(url.origin).toBe(preview);
+      expect(init.redirect).toBe("manual");
+      const headers = new Headers(init.headers);
+      expect(headers.get("CF-Access-Client-Id")).toBe(access.accessClientId);
+      expect(headers.get("CF-Access-Client-Secret")).toBe(access.accessClientSecret);
+    }
+    fetchImplementation.mockClear().mockResolvedValueOnce(new Response(null, {
+      status: 302, headers: { Location: "https://other.example/" },
+    }));
+    await expect(verifyCloudflareLive(options)).rejects.toThrow("returned 302");
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an absent, changed or noncanonical Access destination before the first request", async () => {
+    const { dist, contract } = await fixture();
+    const fetchImplementation = vi.fn();
+    const options = {
+      ...access, origin: preview, distDirectory: dist, contractFile: contract, expectedRelease: release, fetchImplementation,
+    };
+    for (const change of [
+      { accessPreviewOrigin: undefined },
+      { origin: preview.replace("dc8dcd28", "aaaaaaaa") },
+      { origin: preview.replace("test-account", "different-account") },
+      { accessPreviewOrigin: preview + "/" },
+      { workerName: "qrwarden", versionId: "dc8dcd28-271b-4367-9840-6c244f84cb40" },
+      ...[
+        "https://canonical.example", "https://qrwarden.pages.dev", "https://qrwarden.test-account.workers.dev",
+        preview.replace("qrwarden", "other"), preview + ".example", preview + "/", preview + ":443",
+        preview.toUpperCase(), preview.replace("test-account", "test-\taccount"), preview + "?", preview + "#",
+      ].map((origin) => ({ origin, accessPreviewOrigin: origin })),
+    ]) {
+      await expect(verifyCloudflareLive({ ...options, ...change })).rejects.toThrow("pinned QRWarden version preview");
+    }
+    expect(fetchImplementation).not.toHaveBeenCalled();
+  });
+
+  it("preflights all probe URLs before any Access request", async () => {
+    const { dist, contract } = await fixture();
+    const source = await readFile(contract, "utf8");
+    await writeFile(contract, source.replace("exact:/index.html", "exact://other.example/index.html"));
+    const fetchImplementation = vi.fn();
+    await expect(verifyCloudflareLive({
+      ...access, origin: preview, distDirectory: dist, contractFile: contract, expectedRelease: release, fetchImplementation,
+    })).rejects.toThrow("canonical path on the verified origin");
+    expect(fetchImplementation).not.toHaveBeenCalled();
   });
 
   it("rejects a generated CSP that differs from the exact release contract", async () => {
@@ -303,7 +392,8 @@ describe("Cloudflare live release verifier", () => {
     let error: unknown;
     try {
       await verifyCloudflareLive({
-        origin: "https://qrwarden.example",
+        origin: preview,
+        accessPreviewOrigin: preview,
         distDirectory: dist,
         contractFile: contract,
         expectedRelease: release,
@@ -317,7 +407,7 @@ describe("Cloudflare live release verifier", () => {
       error = caught;
     }
     expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toBe("Error: /app.webmanifest request failed");
+    expect(String(error)).toBe("Error: /404 request failed");
     expect(String(error)).not.toContain(secret);
   });
 
@@ -357,14 +447,41 @@ describe("Cloudflare live release verifier", () => {
 
   it.each([
     ["Content-Type", "text/javascript; charset=utf-8"],
+    ["Content-Type", "text/css"],
+    ["Content-Type", "text/html"],
+    ["Content-Type", "application/wasm"],
+    ["Content-Type", "image/svg+xml"],
+    ["Content-Length", "13"],
+    ["Content-Disposition", "attachment"],
+    ["Location", "/"],
+    ["Refresh", "0; url=/"],
+    ["Link", "</app.js>; rel=preload"],
     ["Cache-Control", "public, immutable"],
     ["Cache-Control", "max-age=31536000"],
     ["Cache-Control", "s-maxage=3600"],
+    ["Cache-Control", "max-age=0, stale-while-revalidate=60"],
+    ["Expires", "Fri, 31 Dec 2099 23:59:59 GMT"],
+    ["CDN-Cache-Control", "max-age=60"],
+    ["Cloudflare-CDN-Cache-Control", "public"],
   ])("rejects a missing resource that inherits %s %s", async (name, value) => {
     await expect(verifyProbeResponse({
       probe: { pathname: "/assets/missing.js", expectedStatus: 404 },
       response: new Response("", { status: 404, headers: { [name]: value } }),
     })).rejects.toThrow("asset headers on a missing resource");
+  });
+
+  it("requires a zero-byte Workers 404 even for plain text and control paths", async () => {
+    for (const pathname of ["/_headers", "/absent", "/assets/absent.js.map"]) {
+      const probe = { pathname, expectedStatus: 404 };
+      for (const body of ["x", "Not found\n", "<!doctype html>", "/*\n  X-Probe: value\n"]) {
+        await expect(verifyProbeResponse({ probe, response: new Response(body, { status: 404 }) }))
+          .rejects.toThrow("exceeds 0 bytes");
+      }
+      for (const cache of ["no-store", "no-cache, must-revalidate", "public, max-age=0, must-revalidate"]) {
+        const response = new Response("", { status: 404, headers: { "Cache-Control": cache } });
+        await expect(verifyProbeResponse({ probe, response })).resolves.toBeUndefined();
+      }
+    }
   });
 
   it("limits immutable caching and script type to published paths", async () => {

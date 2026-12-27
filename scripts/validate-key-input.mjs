@@ -1,89 +1,82 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import recovery from "../release/key-recovery-input.schema.json" with { type: "json" };
+import transition from "../release/key-transition-input.schema.json" with { type: "json" };
+import { readRegularFile } from "./release/dist-archive.mjs";
+import { isReleaseCommand } from "./release/release-contract.mjs";
+import { releaseKeyOwner, signingFromPublicKey } from "./release/release-identity.mjs";
 
-const [kind, inputPath] = process.argv.slice(2);
-if (!(["transition", "recovery"].includes(kind)) || !inputPath) {
-  throw new Error("usage: node scripts/validate-key-input.mjs transition|recovery <input.json>");
-}
+const schemas = { transition, recovery };
 
-const input = JSON.parse(await readFile(inputPath, "utf8"));
-const commonKeys = [
-  "project",
-  "canonical-domain",
-  "fingerprint-scheme",
-  "successor-key-sha256",
-  "successor-minisign-public-key",
-  "dns-owner"
-];
-const kindKeys = kind === "transition"
-  ? ["effective-tag", "previous-key-sha256"]
-  : ["recovery-tag", "compromised-key-sha256", "last-trusted-tag", "last-trusted-commit", "incident-url"];
-const expectedKeys = [...commonKeys, ...kindKeys].sort();
-const actualKeys = Object.keys(input).sort();
-const errors = [];
-
-if (expectedKeys.join("\0") !== actualKeys.join("\0")) {
-  errors.push(`input keys must be exactly: ${expectedKeys.join(", ")}`);
-}
-if (input.project !== "qrwarden") errors.push("project must be qrwarden");
-if (input["fingerprint-scheme"] !== "sha256-minisign-decoded-key-blob") {
-  errors.push("fingerprint-scheme must be sha256-minisign-decoded-key-blob");
-}
-
-const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/;
-const tagPattern = /^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
-const hashPattern = /^[a-f0-9]{64}$/;
-const domain = input["canonical-domain"];
-if (!domainPattern.test(domain)) errors.push("canonical-domain is not a canonical lowercase hostname");
-if (input["dns-owner"] !== `_qrwarden-release-key.${domain}.`) {
-  errors.push("dns-owner must exactly match _qrwarden-release-key.<canonical-domain>.");
-}
-for (const key of kind === "transition"
-  ? ["previous-key-sha256", "successor-key-sha256"]
-  : ["compromised-key-sha256", "successor-key-sha256"]) {
-  if (!hashPattern.test(input[key])) errors.push(`${key} must be 64 lowercase hexadecimal characters`);
-}
-if (!tagPattern.test(input[kind === "transition" ? "effective-tag" : "recovery-tag"])) {
-  errors.push(`${kind === "transition" ? "effective-tag" : "recovery-tag"} must be a stable vX.Y.Z tag`);
-}
-
-const keyLine = input["successor-minisign-public-key"];
-if (typeof keyLine !== "string" || !/^[A-Za-z0-9+/]{56}$/.test(keyLine)) {
-  errors.push("successor-minisign-public-key must be one canonical base64 key line");
-} else {
-  const keyBlob = Buffer.from(keyLine, "base64");
-  if (keyBlob.length !== 42 || keyBlob.subarray(0, 2).toString("ascii") !== "Ed" || keyBlob.toString("base64") !== keyLine) {
-    errors.push("successor-minisign-public-key must decode canonically to a 42-byte Ed25519 Minisign key blob");
-  } else if (createHash("sha256").update(keyBlob).digest("hex") !== input["successor-key-sha256"]) {
-    errors.push("successor-key-sha256 does not match the decoded successor key blob");
+export function validateKeyInput(kind, input) {
+  if (!Object.hasOwn(schemas, kind)) throw new Error("expected transition or recovery");
+  const { required, properties } = schemas[kind];
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      Object.keys(input).length !== required.length || !required.every((key) => Object.hasOwn(input, key))) {
+    throw new Error(`expected exactly the fields of the key ${kind} input schema`);
   }
-}
-
-if (kind === "transition" && input["previous-key-sha256"] === input["successor-key-sha256"]) {
-  errors.push("previous and successor key fingerprints must differ");
-}
-if (kind === "recovery") {
-  if (input["compromised-key-sha256"] === input["successor-key-sha256"]) {
-    errors.push("compromised and successor key fingerprints must differ");
-  }
-  const tagIsNone = input["last-trusted-tag"] === "none";
-  const commitIsNone = input["last-trusted-commit"] === "none";
-  if (tagIsNone !== commitIsNone) errors.push("last-trusted-tag and last-trusted-commit must both be none or both be immutable values");
-  if (!tagIsNone && !tagPattern.test(input["last-trusted-tag"])) errors.push("last-trusted-tag is invalid");
-  if (!commitIsNone && !/^[a-f0-9]{40}$/.test(input["last-trusted-commit"])) errors.push("last-trusted-commit is invalid");
-  try {
-    const incident = new URL(input["incident-url"]);
-    if (incident.protocol !== "https:" || incident.username || incident.password || incident.hash) {
-      errors.push("incident-url must be a permanent HTTPS URL without credentials or a fragment");
+  // Both contracts are closed, flat objects of required strings. Apply the
+  // actual schema literals and patterns, then check their relationships.
+  for (const key of required) {
+    const rule = properties[key];
+    const value = input[key];
+    if (typeof value !== "string" || (rule.const !== undefined && value !== rule.const) ||
+        (rule.pattern && !new RegExp(rule.pattern, "u").test(value))) {
+      throw new Error(`invalid ${key} in key ${kind} input`);
     }
-  } catch {
-    errors.push("incident-url must be a valid permanent HTTPS URL");
+  }
+  if (input["dns-owner"] !== releaseKeyOwner(input["canonical-domain"]) + ".") {
+    throw new Error("dns-owner must be the absolute release key owner for canonical-domain");
+  }
+
+  const successor = signingFromPublicKey(
+    "untrusted comment: QRWarden successor\n" + input["successor-minisign-public-key"] + "\n",
+  );
+  if (successor.sha256Fingerprint !== input["successor-key-sha256"]) {
+    throw new Error("successor-key-sha256 does not match the successor public key");
+  }
+  const prior = kind === "transition" ? "previous-key-sha256" : "compromised-key-sha256";
+  if (input[prior] === successor.sha256Fingerprint) throw new Error("key fingerprints must differ");
+
+  if (kind === "recovery") {
+    if ((input["last-trusted-tag"] === "none") !== (input["last-trusted-commit"] === "none")) {
+      throw new Error("last-trusted-tag and last-trusted-commit must both be none or both be supplied");
+    }
+    const value = input["incident-url"];
+    const url = URL.parse(value);
+    if (!url || !url.hostname || url.username || url.password || !/^https:\/\/[^/@?#]+(?:[/?]|$)/u.test(value) ||
+        /[\\\x00-\x1f\x7f]/u.test(value)) {
+      throw new Error("incident-url must be an HTTPS URL without credentials or a fragment");
+    }
   }
 }
 
-if (errors.length > 0) {
-  for (const error of errors) process.stderr.write(`key ${kind} input: ${error}\n`);
-  process.exitCode = 1;
-} else {
-  process.stdout.write(`key ${kind} input is valid\n`);
+export async function readKeyInput(kind, file) {
+  const bytes = await readRegularFile(file, 64 * 1024);
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  let input;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    throw new Error("expected a UTF-8 JSON key input");
+  }
+  validateKeyInput(kind, input);
+  // JSON.parse keeps only the last duplicate. Each surviving name/value
+  // pair accounts for exactly two string tokens in these flat schemas.
+  if (text.match(/"(?:[^"\\]|\\.)*"/gu)?.length !== 2 * Object.keys(input).length) {
+    throw new Error("duplicate key input field");
+  }
+  return input;
+}
+
+if (isReleaseCommand(import.meta)) {
+  try {
+    const [kind, file, extra] = process.argv.slice(2);
+    if (!Object.hasOwn(schemas, kind) || !file || extra !== undefined) {
+      throw new Error("usage: node scripts/validate-key-input.mjs transition|recovery <input.json>");
+    }
+    await readKeyInput(kind, file);
+    process.stdout.write(`key ${kind} input is valid\n`);
+  } catch (error) {
+    process.stderr.write(`key input: ${error.message}\n`);
+    process.exitCode = 1;
+  }
 }

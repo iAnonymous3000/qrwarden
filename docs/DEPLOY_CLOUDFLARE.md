@@ -7,7 +7,7 @@ A push to `main` starts GitHub Actions and a Pages build. The public development
 1. Pages verifies the script against a SHA-256 pin stored in its build command. The script checks the branch and checked-out commit, then reads [public GitHub workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository) for that exact `main` push. It requires a successful CI run, successful `validate` and `browser` jobs and success for every other returned push workflow and job. PRs and manual runs cannot substitute for push CI.
 2. Once GitHub confirms success and the commit is still current, Pages installs the locked dependencies and builds. The [distribution manifest](../REPRODUCIBLE_BUILDS.md) must match the digest from the browser job’s successful **Verify Pages manifest** step. Pages checks the workflow attempts and the head of `main` again before finishing.
 3. Missing evidence, skipped or failed jobs, a superseded revision, a changed attempt or a digest mismatch blocks publication. Both the shipped tree and toolchain must pass the high-severity advisory checks.
-4. [Development readback](../.github/workflows/pages-readback.yml) runs after successful push CI. It rebuilds the exact main revision with the Pages install policy, compares the digest with the browser job and waits up to eight minutes for the new release header. It checks every public file, the HTML redirects, `/_headers`, absent source maps, missing scripts, styles, WASM and nested routes. A missing asset must return the verified inert 404 document without immutable caching. This is a check after publication. A failure requires investigation and, if needed, rollback. For a local recheck on the current clean `main`, export `QRWARDEN_COMMIT="$(git rev-parse HEAD)"`, run `npm run build` and then `npm run verify:pages`.
+4. [Development readback](../.github/workflows/pages-readback.yml) runs after successful push CI. It rebuilds the exact main revision with the Pages install policy, compares the digest with the browser job and waits up to eight minutes for the new release header. It checks every public file, the HTML redirects, `/_headers`, absent source maps, missing scripts, styles, WASM and nested routes. A missing asset must return the verified inert 404 document with `Cache-Control: no-store`. This is a check after publication. A failure requires investigation and, if needed, rollback. For a local recheck on the current clean `main`, export `QRWARDEN_COMMIT="$(git rev-parse HEAD)"`, run `npm run build` and then `npm run verify:pages`.
 
 The unsigned host uses permanent HTML redirects. Its observed Cloudflare failure-reporting policy is [disclosed](../PRIVACY.md#network-traffic) and checked separately. The signed Workers verifier still rejects any reporting endpoint. Before relying on the deployment gate, confirm the build command, branch controls, project access, deployment permissions and pin in the account. Public responses alone cannot prove those settings.
 
@@ -37,7 +37,7 @@ The remaining procedures cover a future signed release using Cloudflare Workers 
 
 Do not create the canonical deployment until all of these values are real and reviewed:
 
-- the cleared canonical domain;
+- a public, operator-controlled custom domain. Preparation rejects special-use names, `.arpa`, `.internal` and Cloudflare's shared Pages and Workers hostnames. Check ownership separately.
 - the public Cloudflare account ID in `release/constants.json`;
 - two public maintainer identities;
 - the offline-generated Minisign public key and its fingerprint;
@@ -119,7 +119,7 @@ Never enable shell xtrace in the release shell. The `cloudflare_api` helper stre
 
 ## Verify and stage the signed dist
 
-On a clean release-verification machine, verify the Minisign signatures and their trusted comments for the source archive, dist archive, dist-files manifest, and archive manifest. Regenerate and verify the archive manifest before extraction.
+On a clean release-verification machine, [verify the downloaded draft against the independently retained approval digest](../SIGNING.md#verify-an-ordinary-signed-set) before extraction. Stop on any failure or missing evidence. Use that same verified set for staging.
 
 Inspect the signed tar before extracting it. It must contain exactly one `qrwarden-$VERSION-dist/` root; normalized relative UTF-8 paths; only directories and regular files; no duplicate paths, links, devices, absolute paths, `..`, or unexpected modes. Extract into the new private staging directory without restoring archive ownership or broader permissions, then rename the extracted root to `$STAGE/dist`.
 
@@ -137,6 +137,28 @@ cmp \
 ```
 
 Do not modify `$STAGE/dist` after this comparison. Use that exact directory for upload and every live verification.
+
+## Live verification and preview credentials
+
+The verifier compares each file to the staged bytes. It checks the redirects for `/index.html` and `/404.html` with and without a query. Both must preserve the query. Workers must return 307 and Pages must return 308. The public `/404` route serves the verified HTML document with status 200.
+
+Missing resources include `/_headers`, source maps, scripts, CSS, WASM and nested paths. On signed Workers, `not_found_handling: none` requires an empty 404 response. The verifier rejects asset types, redirects, resource hints, positive cache lifetimes, nonzero `Expires` values and reporting endpoints. Workers may omit cache directives on an empty 404. A cache can then choose a heuristic lifetime, so check previously missing paths again after deployment. Development Pages must return the exact verified 404 document, HTML media type and `Cache-Control: no-store`, subject to the [development reporting policy](../PRIVACY.md#network-traffic).
+
+For each protected preview, obtain the exact version URL `PREVIEW` from the candidate record. Independently read the account's Workers subdomain label `PREVIEW_SUBDOMAIN` from the verified account settings. Verify the full `NEW` version ID, release tag and Worker identity through a separate readback. Use those values to pin the expected origin. Never derive the pin or account label from `PREVIEW`.
+
+After verifying the Access policies, run the credentialed check once with command-scoped variables. Keep the three environment variables below unset in the parent shell.
+
+```sh
+QRWARDEN_ACCESS_PREVIEW_ORIGIN="https://$(printf '%.8s' "$NEW")-$WORKER.$PREVIEW_SUBDOMAIN.workers.dev" \
+CF_ACCESS_CLIENT_ID="$ACCESS_CLIENT_ID" \
+CF_ACCESS_CLIENT_SECRET="$ACCESS_CLIENT_SECRET" \
+npm run release:verify:live -- \
+  --origin "$PREVIEW" \
+  --dist "$STAGE/dist" \
+  --expected-release "$RELEASE_ID"
+```
+
+The credentialed destination must exactly match the pinned bare HTTPS origin, including the version prefix and account hostname. The verifier refuses aliases, trailing slashes, canonical hosts, version overrides and changed origins. It never follows a redirect. If the pin fails, reconcile both records before retrying. Separately verify that an unauthenticated request receives an Access denial. A network error alone cannot establish denial.
 
 ## Custom-domain evidence and mandatory detach
 
@@ -190,6 +212,19 @@ jq -e \
 
 The final trigger commands close preview URLs after the API has removed the domain; they do not perform the detach themselves. Require `workers_dev == false`, previews disabled, and no matching custom domain on the final readback.
 
+## If a release check fails
+
+Stop promotion and publication. Read back the actual domain and deployment state before retrying any operation with an uncertain result.
+
+| Observed state | Recovery |
+| --- | --- |
+| First launch, canonical domain absent | Keep it detached. Close any enabled previews with `wrangler.triggers.closed.jsonc` and verify the result. |
+| First launch, domain attached | Use the [mandatory detach procedure](#custom-domain-evidence-and-mandatory-detach) immediately. Verify absence before closing previews. |
+| Repeat release, OLD still alone at 100% | Verify ordinary traffic against OLD's signed bytes. Leave traffic unchanged. |
+| Repeat release, NEW in the deployment at any percentage | Follow [repeat-release rollback](#repeat-release-rollback) and verify OLD. |
+
+If state or recovery cannot be verified, escalate to the release operator. Preserve the evidence and revoke temporary access. A failed release remains unpublished, including after a successful rollback.
+
 ## First signed beta or rehearsal
 
 The first deployment has no OLD Worker version. Its rollback is API detachment of the captured canonical-domain ID, not a claim that an earlier application version was restored.
@@ -217,18 +252,7 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
 
    Require `workers_dev == false`, previews enabled, and no custom domain. If the uploaded version has no discoverable version preview after this transition, stop the rehearsal; do not attach production. Rehearse that platform behavior before the signed launch window.
 
-5. Verify the Access-protected preview. Access credentials come only from the paired environment variables:
-
-   ```sh
-   CF_ACCESS_CLIENT_ID="$ACCESS_CLIENT_ID" \
-   CF_ACCESS_CLIENT_SECRET="$ACCESS_CLIENT_SECRET" \
-   npm run release:verify:live -- \
-     --origin "$PREVIEW" \
-     --dist "$STAGE/dist" \
-     --expected-release "$RELEASE_ID"
-   ```
-
-   Repeat without credentials and require denial. Do not accept a login page, Access error page, or redirect as an application response.
+5. Run the [pinned preview check](#live-verification-and-preview-credentials) and verify denial without credentials.
 
 6. Deploy NEW at 100% while the canonical domain is still detached:
 
@@ -261,7 +285,7 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
      --expected-release "$RELEASE_ID"
    ```
 
-9. Complete fresh-profile, installed-PWA, offline, update, camera, image, no-egress, and physical-device checks. If any check fails, immediately run the mandatory API detach procedure above with the captured `DOMAIN_ID`; do not rely on an empty Wrangler route list. Read back that previews and the exact custom domain are absent before continuing.
+9. Complete fresh-profile, installed-PWA, offline, update, camera, image, no-egress, and physical-device checks. On any failure, [abort the launch](#if-a-release-check-fails).
 
 10. On success, disable previews while retaining production:
 
@@ -298,7 +322,7 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
      --message "QRWarden v$VERSION commit $COMMIT"
    ```
 
-6. Extract exactly one NEW version ID and protected preview URL from the machine-readable output. If inspection is needed, use `versions list -c wrangler.triggers.release.jsonc --json`. Verify the preview with Access and the signed tree, then require denial without Access credentials.
+6. Extract exactly one NEW version ID and protected preview URL from the machine-readable output. Use `versions list -c wrangler.triggers.release.jsonc --json` for the version readback. Run the [pinned preview check](#live-verification-and-preview-credentials) and verify denial without credentials.
 7. Create the explicit zero-percent deployment:
 
    ```sh
@@ -351,15 +375,16 @@ Before or after promotion, restore the independently verified OLD version determ
   --yes
 ```
 
-Poll until exactly OLD at 100%, then byte-verify ordinary production against OLD's signed dist. If NEW's service worker reached any client, infrastructure rollback is not complete remediation; build and publish a forward corrective release.
+Poll until OLD alone serves 100% of traffic. Verify ordinary production against OLD's signed dist. If NEW's service worker reached any client, prepare a separate corrective release through the full review process. Continue to cleanup only.
 
 ## Cleanup and final publication
 
-After successful promotion or a verified rollback:
+Clean up every release window, including an aborted launch or rollback.
 
-1. Apply `wrangler.triggers.production.jsonc` to retain the canonical domain while disabling preview URLs. If the first launch was aborted after attachment, run the mandatory domain-ID deletion and readback first, then apply `wrangler.triggers.closed.jsonc`.
-2. Read back workers.dev, preview, deployment, custom-domain, and live response-header state. Confirm the preview URL no longer serves candidate bytes and that canonical responses still omit `NEL`, `Report-To`, and `Reporting-Endpoints`.
+1. When retaining an attached domain, apply `wrangler.triggers.production.jsonc` to disable previews. An aborted first launch must stay detached. Use only the closed profile after confirming domain absence.
+2. Read back workers.dev, preview, deployment and custom-domain state. Confirm the preview no longer serves candidate bytes. If the domain remains attached, verify its live responses against the signed release it should now serve, including the reporting-header checks.
 3. Remove only the release-window Service Auth policy from the QRWarden-specific application, then revoke its ephemeral service token. Unset the Cloudflare and Access token environment variables and remove the `cloudflare_api` shell function. Keep both persistent Access applications and both catch-all Block policies in place, and read them back after cleanup.
 4. Preserve version, deployment, domain, Access, Wrangler machine-output, live-verification, DNSSEC, TLS, and cleanup evidence outside the public repository. Do not retain secrets.
-5. Arm the external drift watchdog and verify it detects a deliberately wrong expected release ID without logging response bodies or credentials.
-6. Publish the immutable GitHub release and tag only after final production verification and cleanup succeed. Never replace an existing release, asset, signature, or tag.
+5. For a live domain, arm the external drift watchdog for the active release and verify it detects a deliberately wrong expected release ID without logging response bodies or credentials.
+
+**Stop here after any abort or rollback.** Publish the immutable GitHub release and tag only when NEW alone serves 100% of ordinary production traffic, the complete release checks passed and cleanup was verified. Never replace an existing release, asset, signature, or tag.

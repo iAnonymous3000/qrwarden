@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -38,7 +38,7 @@ async function assertAbsent(target) {
   throw new Error(`approved output already exists: ${target}`);
 }
 
-async function verifyCandidate(directory, version, commit) {
+export async function verifyCandidate(directory, version, commit) {
   if (!(await lstat(directory)).isDirectory()) throw new Error("candidate requires a real directory");
   const files = await readdir(directory, { withFileTypes: true });
   const actual = files.map(({ name }) => name).sort();
@@ -92,14 +92,16 @@ export async function verifyCandidateIdentity({ version, commit, readText }) {
   if (!changelog.startsWith(`## [${version}] - `)) throw new Error("version changelog identity mismatch");
 }
 
-export async function compareReleaseCandidates({ first, second, output, version, commit, testedDigest }) {
+export async function verifyReplicaPair({ first, second, version, commit, testedDigest, sourceDigest }) {
   assertReleaseVersion(version);
   assertCommit(commit);
   if (typeof testedDigest !== "string" || !/^[a-f0-9]{64}$/u.test(testedDigest)) {
     throw new Error("browser-tested distribution digest is required");
   }
-  assertSeparate(first, second, output);
-  await assertAbsent(output);
+  if (typeof sourceDigest !== "string" || !/^[a-f0-9]{64}$/u.test(sourceDigest)) {
+    throw new Error("independently reconstructed Git source digest is required");
+  }
+  if (path.resolve(first) === path.resolve(second)) throw new Error("replica directories must be distinct");
   const [firstFiles, secondFiles] = await Promise.all([
     verifyCandidate(first, version, commit),
     verifyCandidate(second, version, commit),
@@ -113,9 +115,23 @@ export async function compareReleaseCandidates({ first, second, output, version,
     }
   }
 
-  const temporary = `${output}.tmp-${process.pid}`;
-  await rm(temporary, { recursive: true, force: true });
-  await mkdir(temporary, { recursive: true, mode: 0o755 });
+  if (sha256(firstFiles.get(`qrwarden-${version}-source.tar.gz`)) !== sourceDigest) {
+    throw new Error("release candidates differ from the independently reconstructed Git source archive");
+  }
+  const approvedManifestSha256 = sha256(firstFiles.get(`qrwarden-${version}-archive.sha256`));
+  return { firstFiles, approvedManifestSha256 };
+}
+
+export async function compareReleaseCandidates({ output, screenedDigest, ...replicas }) {
+  const { first, second, version } = replicas;
+  assertSeparate(first, second, output);
+  await assertAbsent(output);
+  const { firstFiles, approvedManifestSha256 } = await verifyReplicaPair(replicas);
+  if (approvedManifestSha256 !== screenedDigest) {
+    throw new Error("candidate changed since the pre-attestation comparison");
+  }
+  await mkdir(path.dirname(output), { recursive: true });
+  const temporary = await mkdtemp(`${output}.tmp-`);
   try {
     for (const name of releaseCandidateNames(version)) {
       await writeFile(path.join(temporary, name), firstFiles.get(name), { flag: "wx", mode: 0o644 });
@@ -125,27 +141,40 @@ export async function compareReleaseCandidates({ first, second, output, version,
     await rm(temporary, { recursive: true, force: true });
     throw error;
   }
-  return releaseCandidateNames(version);
+  return { names: releaseCandidateNames(version), approvedManifestSha256 };
 }
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const options = optionsFromArgs(
-    process.argv.slice(2),
-    new Set(["--first", "--second", "--output", "--version", "--commit", "--tested-digest"]),
-  );
-  for (const required of ["--first", "--second", "--output", "--version", "--commit", "--tested-digest"]) {
+  const flags = new Set(["--first", "--second", "--output", "--version", "--commit", "--tested-digest", "--screened-digest"]);
+  const options = optionsFromArgs(process.argv.slice(2), flags);
+  for (const required of flags) {
     if (options[required] === undefined) throw new Error(`missing required option: ${required}`);
   }
-  const names = await compareReleaseCandidates({
+  const { reconstructSourceDigest } = await import("./generate-archives.mjs");
+  const version = options["--version"];
+  const commit = options["--commit"];
+  const sourceDigest = await reconstructSourceDigest({ root, version, commit });
+  const { names, approvedManifestSha256 } = await compareReleaseCandidates({
     first: path.resolve(root, options["--first"]),
     second: path.resolve(root, options["--second"]),
     output: path.resolve(root, options["--output"]),
-    version: options["--version"],
-    commit: options["--commit"],
+    version, commit, sourceDigest,
+    screenedDigest: options["--screened-digest"],
     testedDigest: options["--tested-digest"],
   });
   process.stdout.write(`approved ${names.length} byte-identical unsigned release files\n`);
+  const record = [
+    `QRWarden v${version} at ${commit}`,
+    `Git source SHA-256 ${sourceDigest}`,
+    `Tested dist manifest SHA-256 ${options["--tested-digest"]}`,
+    `Approved archive manifest SHA-256 ${approvedManifestSha256}`,
+  ].join("\n");
+  process.stdout.write(record + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, "### Retain separately after a successful run\n\n~~~\n" +
+      record + "\n~~~\n");
+  }
 }
 
 if (isReleaseCommand(import.meta)) await main();

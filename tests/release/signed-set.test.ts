@@ -9,6 +9,7 @@ import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
 
 import { ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
 import { parseHashManifest, renderHashManifest } from "../../scripts/release/release-contract.mjs";
+import { verifyUnsignedSet } from "../../scripts/release/verify-unsigned-set.mjs";
 import {
   parseSignature,
   signedArtifactNames,
@@ -66,7 +67,7 @@ function artifactContents(name: string) {
 }
 
 /** Builds a complete, internally consistent candidate directory. */
-async function candidate(overrides: Readonly<Record<string, string | Buffer>> = {}): Promise<string> {
+async function unsignedCandidate(overrides: Readonly<Record<string, string | Buffer>> = {}) {
   const directory = await temporaryDirectory();
   const ordinary = ordinaryArtifactNames(version);
 
@@ -80,9 +81,13 @@ async function candidate(overrides: Readonly<Record<string, string | Buffer>> = 
   // so the fixture has to be a real manifest over real bytes.
   const manifest = Buffer.from(renderHashManifest(covered));
   await writeFile(path.join(directory, manifestName), manifest);
+  return { directory, files: [...covered, { name: manifestName, digest: sha256(manifest) }] };
+}
 
+async function candidate(overrides: Readonly<Record<string, string | Buffer>> = {}): Promise<string> {
+  const { directory, files } = await unsignedCandidate(overrides);
   const signed = new Set(signedArtifactNames(version));
-  for (const { name, digest } of [...covered, { name: manifestName, digest: sha256(manifest) }]) {
+  for (const { name, digest } of files) {
     if (!signed.has(name)) continue;
     await writeFile(path.join(directory, `${name}.minisig`), signature(name, digest));
   }
@@ -130,7 +135,50 @@ if (args[0] === "-v") {
     .filter(Boolean).map((line) => JSON.parse(line) as string[]);
 }
 
-const options = { version, commit, publicKey } as const;
+// A fixed reference derived from fixture definitions, never the directory
+// handed to the verifier.
+const approvedManifestSha256 = sha256(Buffer.from(renderHashManifest(
+  ordinaryArtifactNames(version).map((name: string) => ({
+    name, digest: sha256(Buffer.from(artifactContents(name))),
+  })),
+)));
+const options = { version, commit, publicKey, approvedManifestSha256 } as const;
+
+describe("before signing", () => {
+  it("checks all seven files without accepting an unsigned set as signed", async () => {
+    const calls = await fixtureTool();
+    const { directory, files } = await unsignedCandidate();
+    await expect(verifyUnsignedSet({ directory, ...options })).resolves.toBeUndefined();
+    expect(await verifySignedSet({ directory, ...options })).toHaveLength(4);
+    for (const { name } of files) {
+      const file = path.join(directory, name);
+      const original = await readFile(file);
+      await writeFile(file, Buffer.concat([original, Buffer.from("changed")]));
+      await expect(verifyUnsignedSet({ directory, ...options })).rejects.toThrow();
+      await writeFile(file, original);
+    }
+    await expect(verifyUnsignedSet({ directory: await candidate(), ...options })).rejects.toThrow("candidate file set");
+    expect(await calls()).toEqual([]);
+  });
+
+  it("binds a consistent set to the separate approval and the expected commit", async () => {
+    const { directory } = await unsignedCandidate();
+    await expect(verifyUnsignedSet({ directory, ...options, commit: "a".repeat(40) })).rejects.toThrow("license report identity");
+    for (const approval of [undefined, "A".repeat(64), "0".repeat(64)]) {
+      await expect(verifyUnsignedSet({ directory, ...options, approvedManifestSha256: approval }))
+        .rejects.toThrow("independently approved");
+    }
+    const changed = await unsignedCandidate({ [`${base}-source.tar.gz`]: "different build" });
+    await expect(verifyUnsignedSet({ directory: changed.directory, ...options })).rejects.toThrow("independently approved");
+  });
+
+  it("rejects changed distribution members even with a matching outer manifest", async () => {
+    const { directory } = await unsignedCandidate({
+      [`${base}-dist.tar.gz`]: gzipTar(tarFixture({ ...standardFiles, "index.html": "changed" })),
+    });
+    await expect(verifyUnsignedSet({ directory, ...options })).rejects.toThrow("distribution archive");
+  });
+});
 
 describe("signed release set", () => {
   it("locks six archive subjects and four directly signed files", () => {
@@ -164,6 +212,26 @@ describe("signed release set", () => {
       expect.stringContaining("does not match the artifact's sha256"),
     );
   });
+
+  it("requires external approval even for a consistently re-signed set of the same commit", async () => {
+    const calls = await fixtureTool();
+    const directory = await candidate({ [`${base}-source.tar.gz`]: "another build" });
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(
+      expect.stringContaining("differs from the independently approved"),
+    );
+    expect(await calls()).toEqual([]);
+  });
+
+  it.each([undefined, "", "A".repeat(64), "f".repeat(63)])(
+    "refuses an absent or malformed approval digest (%s)", async (approval) => {
+      const calls = await fixtureTool();
+      const directory = await candidate();
+      expect(await verifySignedSet({ directory, ...options, approvedManifestSha256: approval })).toContainEqual(
+        expect.stringContaining("independently approved archive manifest"),
+      );
+      expect(await calls()).toEqual([]);
+    },
+  );
 
   it.each([
     ["an extra member", { ...standardFiles, "unexpected.js": "extra" }],
@@ -388,7 +456,7 @@ describe("Minisign executable and process checks", () => {
     const scripts = path.join(checkout, "scripts", "release");
     await mkdir(scripts, { recursive: true });
     for (const name of [
-      "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
+      "verify-unsigned-set", "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
       "generate-archive-manifest", "release-contract", "release-identity", "dist-archive",
     ]) {
       await copyFile(new URL(`../../scripts/release/${name}.mjs`, import.meta.url), path.join(scripts, name + ".mjs"));
@@ -407,13 +475,23 @@ describe("Minisign executable and process checks", () => {
     // A path-string entry-point guard would silently skip the entire check.
     const linkedScripts = path.join(checkout, "linked-scripts");
     await symlink(scripts, linkedScripts, "dir");
-    const args = [path.join(linkedScripts, "verify-signed-set.mjs"), await candidate(), commit];
     const invoke = promisify(execFile);
+    const { directory } = await unsignedCandidate();
+    const unsigned = [path.join(linkedScripts, "verify-unsigned-set.mjs"), directory, commit, approvedManifestSha256];
+    await expect(invoke(process.execPath, unsigned, { cwd: checkout })).resolves.toMatchObject({
+      stdout: `verified seven unsigned files for v${version} at commit ${commit}\n`,
+    });
+    await expect(invoke(process.execPath, [...unsigned.slice(0, -1), "0".repeat(64)], { cwd: checkout }))
+      .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("independently approved") });
+    expect(await calls()).toEqual([]);
+    const args = [path.join(linkedScripts, "verify-signed-set.mjs"), await candidate(), commit, approvedManifestSha256];
     const result = await invoke(process.execPath, args, { cwd: checkout });
     expect(result.stdout).toBe(`verified the complete signed set for v${version} at commit ${commit}\n`);
     expect((await calls()).slice(1).every((args) => args[3] === publicKey)).toBe(true);
     await expect(invoke(process.execPath, [...args, "--skip-verification"], { cwd: checkout }))
       .rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("QRWARDEN_MINISIGN_SHA256") });
+    await expect(invoke(process.execPath, args.slice(0, -1), { cwd: checkout }))
+      .rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("independently-approved") });
     expect(await calls()).toHaveLength(5);
   });
 

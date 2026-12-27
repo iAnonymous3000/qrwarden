@@ -39,10 +39,15 @@ jobs:
     outputs:
       ci_attempt: ${{ steps.context.outputs.attempt }}
       ci_digest: ${{ steps.context.outputs.digest }}
+      source_digest: ${{ steps.context.outputs.source_digest }}
+      approver: ${{ steps.context.outputs.approver }}
     container:
       image: node:24.18.0-bookworm-slim@sha256:d45d78e7929b46875bbd4e29bea672d5bc48186c6c3588306521c815e78352d6
       options: --platform linux/amd64
     steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
       - name: Install the exact source-archive Git tool
         run: |
           set -euo pipefail
@@ -61,6 +66,8 @@ jobs:
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
+          # The runner may own this bind mount outside the job container.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Check out the exact release commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -84,8 +91,6 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read
-      attestations: write
-      id-token: write
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -102,6 +107,9 @@ jobs:
       LC_ALL: C
       LANG: C
     steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
       - name: Install the exact source-archive Git tool
         run: |
           set -euo pipefail
@@ -120,6 +128,8 @@ jobs:
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
+          # The runner may own this bind mount outside the job container.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Check out the exact release commit in a clean workspace
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -186,6 +196,100 @@ jobs:
           set -euo pipefail
           echo "$EXPECTED_CI_DIGEST  release-output/qrwarden-$QRWARDEN_RELEASE_VERSION-dist-files.sha256" | sha256sum --check --strict -
 
+      - name: Upload this independent unsigned set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-release-${{ matrix.replica }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          include-hidden-files: false
+
+  # Verify both snapshots against evidence from outside the build runners.
+  screen:
+    name: Check the complete replicas before granting attestation authority
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      archive_digest: ${{ steps.compare.outputs.archive_digest }}
+    env:
+      EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}
+      EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}
+    steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
+      - name: Check out the exact replica verifier
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          clean: true
+          persist-credentials: false
+
+      - name: Install the locked Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Download the first independent set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release-first-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidates/first
+          digest-mismatch: error
+
+      - name: Download the second independent set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release-second-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidates/second
+          digest-mismatch: error
+
+      - name: Require matching replicas, tested distribution and Git source
+        id: compare
+        run: node scripts/release/screen-release-candidates.mjs
+
+  # No checkout, dependency installation or execution of downloaded code.
+  attest:
+    name: Attest checked files (${{ matrix.replica }})
+    needs: screen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        replica: [first, second]
+    env:
+      SCREENED_DIGEST: ${{ needs.screen.outputs.archive_digest }}
+    steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
+      - name: Download the screened replica
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release-${{ matrix.replica }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-output/
+          digest-mismatch: error
+
+      - name: Verify every subject against the independently checked manifest
+        run: |
+          set -euo pipefail
+          cd release-output
+          manifest="qrwarden-$QRWARDEN_RELEASE_VERSION-archive.sha256"
+          echo "$SCREENED_DIGEST  $manifest" | sha256sum --check --strict -
+          sha256sum --check --strict "$manifest"
+
       - name: Attest independent build provenance
         id: provenance
         uses: actions/attest@a1948c3f048ba23858d222213b7c278aabede763 # v4.1.1
@@ -227,30 +331,23 @@ jobs:
       - name: Upload this replica's attestation evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: attestation-evidence-${{ matrix.replica }}-${{ github.run_attempt }}
+          name: attestation-evidence-${{ matrix.replica }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload this independent unsigned set
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unsigned-release-${{ matrix.replica }}
-          path: release-output/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-          include-hidden-files: false
-
   verify-attestations:
     name: Read back and verify release attestations
-    needs: build
+    needs: attest
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       attestations: read
     steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
       - name: Check out the exact attestation verifier
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -262,25 +359,26 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Download one byte-locked independent candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-release-first
+          name: unsigned-release-first-${{ github.run_id }}-${{ github.run_attempt }}
           path: attestation-candidate
           digest-mismatch: error
 
       - name: Download attestation evidence from the first replica
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: attestation-evidence-first-${{ github.run_attempt }}
+          name: attestation-evidence-first-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/first
           digest-mismatch: error
 
       - name: Download attestation evidence from the second replica
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: attestation-evidence-second-${{ github.run_attempt }}
+          name: attestation-evidence-second-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/second
           digest-mismatch: error
 
@@ -314,11 +412,13 @@ jobs:
 
   finalize:
     name: Compare and approve unsigned candidate
-    needs: [preflight, build, verify-attestations]
+    needs: [preflight, screen, verify-attestations]
     permissions:
       contents: read
       actions: read
     env:
+      EXPECTED_APPROVER: ${{ needs.preflight.outputs.approver }}
+      SCREENED_DIGEST: ${{ needs.screen.outputs.archive_digest }}
       EXPECTED_CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}
       EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}
     runs-on: ubuntu-24.04
@@ -327,6 +427,9 @@ jobs:
       image: node:24.18.0-bookworm-slim@sha256:d45d78e7929b46875bbd4e29bea672d5bc48186c6c3588306521c815e78352d6
       options: --platform linux/amd64
     steps:
+      - name: Require a fresh release dispatch
+        run: test "$GITHUB_RUN_ATTEMPT" = "1"
+
       - name: Install the exact source-archive Git tool
         run: |
           set -euo pipefail
@@ -345,6 +448,8 @@ jobs:
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
+          # The runner may own this bind mount outside the job container.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Check out the exact finalizer
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -362,14 +467,14 @@ jobs:
       - name: Download the first independent set
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-release-first
+          name: unsigned-release-first-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidates/first
           digest-mismatch: error
 
       - name: Download the second independent set
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-release-second
+          name: unsigned-release-second-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidates/second
           digest-mismatch: error
 
@@ -383,12 +488,13 @@ jobs:
             --output approved-unsigned-release \
             --version "$QRWARDEN_RELEASE_VERSION" \
             --commit "$QRWARDEN_RELEASE_COMMIT" \
-            --tested-digest "$EXPECTED_CI_DIGEST"
+            --tested-digest "$EXPECTED_CI_DIGEST" \
+            --screened-digest "$SCREENED_DIGEST"
 
       - name: Upload the approved unsigned release candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: approved-unsigned-release
+          name: approved-unsigned-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: approved-unsigned-release/
           if-no-files-found: error
           compression-level: 0

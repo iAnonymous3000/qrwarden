@@ -94,7 +94,8 @@ export async function requireReleaseControls(read) {
     rules.some((rule) => rule.type === type))) {
     throw new Error("main must be protected against deletion and force pushes");
   }
-  const checks = rules.filter((rule) => rule.type === "required_status_checks")
+  const checks = rules.filter((rule) => rule.type === "required_status_checks" &&
+    rule.parameters?.strict_required_status_checks_policy === true)
     .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
   if (!["validate", "browser"].every((name) =>
     checks.some((check) => check.context === name && check.integration_id === ACTIONS_APP))) {
@@ -102,7 +103,8 @@ export async function requireReleaseControls(read) {
   }
   const endpoint = "/environments/production-release";
   const env = await read(endpoint);
-  if (env?.name !== "production-release" || env.can_admins_bypass !== false ||
+  if (env?.name !== "production-release" || !Number.isSafeInteger(env.id) || env.id <= 0 ||
+      env.can_admins_bypass !== false ||
       env.deployment_branch_policy?.custom_branch_policies !== true ||
       !env.protection_rules?.some((rule) => rule.type === "required_reviewers" &&
         rule.prevent_self_review === true && rule.reviewers?.some((row) =>
@@ -115,4 +117,20 @@ export async function requireReleaseControls(read) {
   if (policy.name !== "main" || policy.type !== "branch") {
     throw new Error("production-release must be restricted to the main branch");
   }
+  return env;
+}
+
+export async function requireReleaseApproval({ runId, actorId, environment, read }) {
+  if (![runId, actorId].every((value) => typeof value === "string" && /^[1-9]\d*$/u.test(value))) {
+    throw new Error("expected a release run ID and dispatching actor ID");
+  }
+  const approval = exactlyOne(await read(`/actions/runs/${runId}/approvals`), "release approval");
+  const target = exactlyOne(approval?.environments, "reviewed release environment");
+  const approver = approval?.user;
+  if (approval.state !== "approved" || target?.name !== "production-release" || target.id !== environment.id ||
+      approver?.type !== "User" || !Number.isSafeInteger(approver.id) || approver.id <= 0 ||
+      String(approver.id) === actorId) {
+    throw new Error("release run lacks independent production-release approval");
+  }
+  return String(approver.id);
 }

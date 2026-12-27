@@ -24,7 +24,7 @@ Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an
 ## What it does
 
 - **Scan or import.** Use the camera, choose a file, or paste or drop an image. If an older installation still appears in the [system share menu](PRIVACY.md#sharing-from-another-app), open QRWarden and use **Choose an image** instead. QRWarden reads QR, Micro QR, rMQR, Data Matrix and Aztec codes. When several appear, match the number and position on the map or list to your image. The map shows positions without displaying the image or scannable codes. A single result can miss a small or damaged neighbor. If in doubt, crop around the code you want and leave a clear border.
-- **Decide what to do.** Check the first site against a source you trust. Sites under the same ending can have different owners. For every link you can open, **Review link…** displays the complete destination on your device, even if there are no warnings. Check the path, query and fragment. Two codes on one site can lead to different places. Choose **Cancel** to stay in QRWarden or **Open link** to pass the complete address to your browser or another app. Some links and all non-web codes are for inspection only. QRWarden gives no safety verdict.
+- **Decide what to do.** Check the first site against a source you trust. Sites under the same ending can have different owners. For every link you can open, **Review link…** displays the complete destination on your device, even if there are no warnings. Check the path, query and fragment. Two codes on one site can lead to different places. Choose **Cancel** to stay in QRWarden or **Open link** to pass the complete address to your browser or another app. Some links and all non-web codes are for inspection only. The look-alike check can miss spelling imitations made entirely with ordinary ASCII characters, such as a zero in place of the letter o. QRWarden gives no safety verdict.
 - **Check payment details separately.** Some payment codes, including EMV and SEPA transfer details, may appear as text. QRWarden cannot verify the recipient or amount.
 - **Choose what to copy.** Copy the original text when offered or a complete field as displayed, including visible escapes. The redacted summary omits private fields, embedded hosts, path segments and parameter names and values. Preview the summary first. It can still include identifying site names, with dots written as `[.]` to reduce automatic linking. Check before pasting.
 - **Work offline.** Wait for **Ready offline** in the tab or installed app you’ll use. Keep a private tab open. A new tab may need an internet connection. If the browser removes a required file, reload while online and scan again. QRWarden can repair offline files when you load the app or prepare an update. A missing decoder during a scan prompts you to reload.
@@ -32,11 +32,11 @@ Save [this sample QR image](tests/corpus/before-at.png), then select **Choose an
 <details>
 <summary>Image limits and text encoding</summary>
 
-Choose one still JPEG, PNG or WebP up to 25,000,000 bytes, 16,777,216 pixels and 8,192 pixels per side. Crop larger photos around the whole code and leave a clear border. For files, QRWarden can combine detections from two resolutions or two backgrounds. It can still miss a code. If two readings at one position conflict, try another image.
+The scanner shows the limits before you choose a file. Choose one still JPEG, PNG or WebP up to 25,000,000 bytes, 16,777,216 pixels and 8,192 pixels per side. A 24 MP image at full resolution exceeds the pixel limit. Crop larger photos around the whole code and leave a clear border. For files, QRWarden can combine detections from two resolutions or two backgrounds. It can still miss a code. If two readings at one position conflict, try another image.
 
 QRWarden aims to sample the camera six times per second and can skip intermediate video frames. To confirm a result, two consecutive samples from distinct frames must agree. If new frames stop arriving during scanning, QRWarden stops the camera and offers **Resume scanning**.
 
-QRWarden checks encoding markers against the original bytes. QR Kanji requires a strict Shift JIS reading that agrees with the reader. Some unmarked bytes have several possible readings. When available, the alternative Japanese interpretation stays hidden until requested. Mixed encodings can remain undecodable.
+QRWarden checks encoding markers against the original bytes. QR Kanji requires a strict Shift JIS reading that agrees with the reader. Some unmarked bytes have several possible readings. When available, the alternative Japanese interpretation stays hidden until requested. A mixed Kanji and byte-mode address can be inspected without opening it. When the encodings disagree and no whole reading can be confirmed, QRWarden shows bytes.
 
 </details>
 
@@ -58,7 +58,7 @@ On this site, browsers that support network error reporting can send Cloudflare 
 
 QRWarden is pre-release software. Production use remains unsupported. The [candidate checklist](RELEASE.md#candidate-gate) covers name and domain clearance, operator and privacy details, the DNS record, offline signing key, two consenting maintainers, protected release settings, a dated changelog, independent review and physical-device tests.
 
-The workflow produces an unsigned candidate and checks provenance and SBOM attestations. [Signing and verification](SIGNING.md) require two people. A second maintainer must independently verify the signed files offline before upload and again after downloading the draft. The repository includes a verifier for an ordinary signed release. Final assembly, upload, deployment and publication are manual. Automated finalization and key recovery tooling are still pending.
+The workflow produces an unsigned candidate and checks provenance and SBOM attestations. [Signing and verification](SIGNING.md) require two people. Both maintainers check the [unsigned candidate](SIGNING.md#check-the-unsigned-candidate-before-signing) before signing. A second maintainer independently verifies the signed files offline before upload and again after downloading the draft. Verification uses the approved archive manifest digest retained separately from the download. [Key changes](docs/KEY_CHANGE.md) require additional signed files and independent recovery drills. Assembly, upload, deployment and publication are manual.
 
 ### Pending before stable v1
 
@@ -100,7 +100,7 @@ For a comparison with the Linux CI build, follow [Reproducible builds](REPRODUCI
 
 Run `npm run release:status` to see pending public inputs, commit signature, release context and Wrangler configuration. This check is read-only. [Local preparation](RELEASE.md#prepare-the-first-release-locally) lets you preview each approved input before writing changes.
 
-The development build accepts placeholders. The release checks reject them and require a locally verifiable signed commit and a clean, reproducible environment. Follow the [release process](RELEASE.md) for the automated checks, two independent builds, attestation checks and manual approvals.
+The operator can run `npm run release:policy` with GitHub CLI access to [check the repository settings](docs/REPOSITORY_POLICY.md). The development build accepts placeholders. The release checks reject them and require a locally verifiable signed commit and a clean, reproducible environment. Follow the [release process](RELEASE.md) for the automated checks, two independent builds, attestation checks and manual approvals.
 
 ## Documentation
 
@@ -113,5 +113,7 @@ The development build accepts placeholders. The release checks reject them and r
 Do not open a public issue for a suspected vulnerability. Follow the private-reporting instructions in [SECURITY.md](SECURITY.md).
 
 ## License
+
+In **About → Source code and licenses**, find the source revision and open the offline notices file. The [development site’s notices](https://qrwarden.pages.dev/notices.txt) identify its deployed revision.
 
 QRWarden's original source code and documentation are licensed under AGPL-3.0-or-later except where a file says otherwise. Vendored packages and analyzer data retain their upstream licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [DEPENDENCIES.md](DEPENDENCIES.md). Copyright remains with the respective contributors and upstream rightsholders.

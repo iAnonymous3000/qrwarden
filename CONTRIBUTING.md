@@ -65,6 +65,16 @@ npm run test:browser
 
 For the long offline camera and image check, run `npm run test:endurance` separately. See [release acceptance](docs/RELEASE_ACCEPTANCE.md) for the recorded evidence and its limits. After editing `assets/icon-source.svg`, run `node scripts/render-maskable-icon.mjs` with the pinned Chromium installed and check the generated PNG. The manifest test measures the opaque background and safe circle in the served icon.
 
+Run the [photo benchmark](tests/acceptance/photos.md) on a quiet machine. To compare simulated WebKit camera starts in a plain player, a player with the decoder, and the full scanner, select the comparison option when manually running CI or run this separately.
+
+```sh
+QRWARDEN_CAMERA_COMPARISON=1 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
+  --project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 \
+  --output=test-results/comparison
+```
+
+Keep `test-results/camera-preview.json` from the regular suite and `test-results/comparison/camera-preview.json` from the comparison. The reports separate initial starts, stalls, recovery attempts, intentional resumes and test retries. For each project and workload with at least 24 initial starts, fewer than 75% ready on the first try fails the run even if every stall recovers. This is a regression threshold for the simulator. Physical Safari acceptance remains separate.
+
 `scripts/lint-source.mjs` enforces project-specific bans in `src/` and `decoder-worker/`: `innerHTML`-style sinks, inline `style` attributes and Preact style props, console output, `window.open`, dynamic `href`/`src` attribute bindings, and `javascript:` URLs. These are not style preferences; do not add suppressions.
 
 ## Repository layout
@@ -87,7 +97,7 @@ App copy is deliberately hash-pinned by `tests/unit/copy-contract.test.ts` so th
 
 1. Update `src/copy/index.ts` and review the wording in the app. All interface text is in US English. Preserve the original language and spelling of decoded values.
 2. If you add a function-valued key (parameterized copy), add an explicit `case` for it in the `materialize()` switch in `tests/unit/copy-contract.test.ts` with representative snapshot inputs. Unknown function keys throw on purpose.
-3. Run `npm run test -- copy-contract`. It will fail with the actual values for the pinned constants. Review the failure output to confirm the rendered-string diff is exactly the change you intended, then update:
+3. Review the actual source and rendered wording against the prior revision, including parameterized messages. Run `npm run test -- copy-contract`. It reports the first changed hash or count and does not print the text. After review, update each affected value and rerun the test to reach the next check. The pinned values are
    - `SOURCE_SHA256` — SHA-256 of `src/copy/index.ts`
    - `COPY_KEY_COUNT` — the number of top-level keys
    - `RUNTIME_CONTRACT_SHA256` — the hash of the fully rendered snapshot

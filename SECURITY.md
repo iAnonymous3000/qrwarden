@@ -14,7 +14,9 @@ Reports should contain affected revision/version, impact, minimal reproduction s
 
 At the review date GitHub reported private reporting and secret scanning enabled. The private form redirected signed-out visitors to sign in. This checks routing only. Before a signed release, a non-admin and a receiving maintainer must independently confirm private delivery and notifications with a prearranged, content-free test. Verify and publish a separate fallback and escalation route, check [security.txt](public/.well-known/security.txt) before its expiry and repeat the check after any ownership or permission change.
 
-Review both dependency audits in CI. GitHub reported automatic Dependabot security updates disabled at review time. The [weekly version checks](.github/dependabot.yml) are separate. Keep alerts monitored, review exact pins and rerun both audits after an update.
+The repository owner is responsible for reviewing security alerts and proposed fixes until a second maintainer accepts that role. Review the private security inbox and Dependabot alerts each working day. Record triage and ownership privately. Reassign outstanding items and verify delivery to a named backup before an absence or release. If the alert or reporting channel is unavailable, pause releases and confirm access through the repository owner.
+
+On 2026-12-27, GitHub reported automatic Dependabot security updates enabled. The [weekly version checks](.github/dependabot.yml) are separate. Require review of the actual dependency, lockfile, install scripts, provenance and affected code. Both CI audits block high and critical findings. Rebuild, repeat the relevant tests, confirm the resulting alert status and retain the decision. An automatic proposal does not authorize a merge.
 
 ## Response expectations
 
@@ -22,7 +24,7 @@ Maintainers aim to acknowledge a report within three business days, provide an i
 
 ## Supported versions
 
-Before the first signed public release, no version is supported for production use. After launch, only the latest stable release receives security fixes unless an advisory says otherwise. A compromised signing-key event stops releases; [SIGNING.md](SIGNING.md) documents the required recovery contract and the tooling that must still be completed before a recovery release can proceed.
+Before the first signed public release, no version is supported for production use. After launch, only the latest stable release receives security fixes unless an advisory says otherwise. Stop releases if a signing key may be compromised. Follow [the signing procedure](SIGNING.md) and [the recovery checklist](docs/KEY_CHANGE.md) with an independent maintainer.
 
 ## Disclosure
 

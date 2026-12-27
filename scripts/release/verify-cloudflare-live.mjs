@@ -20,6 +20,9 @@ import {
 const RELEASE_ID = /^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\+[0-9a-f]{40}$/u;
 const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const WORKER_NAME = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+// Wrangler version previews use the first eight hex digits of the version
+// UUID. Alias, production, and unrelated Worker hosts never receive Access.
+const VERSION_PREVIEW = /^https:\/\/[0-9a-f]{8}-qrwarden\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/u;
 const MAX_FAILURE_BODY_BYTES = 64 * 1024;
 
 function assertHeaderToken(value, label) {
@@ -66,6 +69,8 @@ export function assertExpectedRelease(value) {
 }
 
 export function buildRequestHeaders({
+  origin,
+  accessPreviewOrigin,
   workerName,
   versionId,
   accessClientId,
@@ -91,11 +96,14 @@ export function buildRequestHeaders({
     );
   }
   if (accessClientId !== undefined && accessClientSecret !== undefined) {
-    headers.set("CF-Access-Client-Id", assertHeaderToken(accessClientId, "Access client ID"));
-    headers.set(
-      "CF-Access-Client-Secret",
-      assertHeaderToken(accessClientSecret, "Access client secret"),
-    );
+    const id = assertHeaderToken(accessClientId, "Access client ID");
+    const secret = assertHeaderToken(accessClientSecret, "Access client secret");
+    if (typeof origin !== "string" || origin !== accessPreviewOrigin ||
+        !VERSION_PREVIEW.test(origin) || origin !== assertOrigin(origin) || workerName !== undefined) {
+      throw new Error("Cloudflare Access requires the independently pinned QRWarden version preview origin without an override");
+    }
+    headers.set("CF-Access-Client-Id", id);
+    headers.set("CF-Access-Client-Secret", secret);
   }
   return headers;
 }
@@ -180,12 +188,19 @@ export async function loadLiveProbes({
   }
 
   const indexRedirect = requireEntry(contract, "index-redirect");
-  probes.push({
-    id: indexRedirect.id,
-    pathname: exactPath(indexRedirect),
-    expectedStatus: indexRedirect.expectedStatus,
-    expectedLocation: indexRedirect.location,
-  });
+  for (const [pathname, location] of [
+    [exactPath(indexRedirect), indexRedirect.location],
+    ["/404.html", exactPath(requireEntry(contract, "not-found"))],
+  ]) {
+    for (const search of ["", "?qrwarden_probe=1"]) {
+      probes.push({
+        id: pathname === "/404.html" ? "not-found-redirect" : indexRedirect.id,
+        pathname: pathname + search,
+        expectedStatus: indexRedirect.expectedStatus,
+        expectedLocation: location + search,
+      });
+    }
+  }
 
   const platformHeaders = requireEntry(contract, "platform-headers");
   probes.push({
@@ -214,7 +229,10 @@ export async function loadLiveProbes({
   for (const pathname of [
     "/.well-known/qrwarden-live-probe-missing",
     "/qrwarden-live-probe-missing",
+    "/qrwarden-live-probe-missing/nested",
     "/assets/qrwarden-live-probe-missing.js",
+    "/assets/qrwarden-live-probe-missing.css",
+    "/assets/qrwarden-live-probe-missing.wasm",
   ]) {
     probes.push({ id: "unknown-path", pathname, expectedStatus: contract.unmatchedPublicStatus });
   }
@@ -222,7 +240,7 @@ export async function loadLiveProbes({
   return probes;
 }
 
-async function readBoundedBody(response, limit) {
+async function readBoundedBody(response, limit, pathname) {
   if (response.body === null) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks = [];
@@ -234,7 +252,7 @@ async function readBoundedBody(response, limit) {
       size += value.byteLength;
       if (size > limit) {
         await reader.cancel().catch(() => undefined);
-        throw new Error(`response body exceeds ${limit} bytes`);
+        throw new Error(`${pathname} response body exceeds ${limit} bytes`);
       }
       chunks.push(Buffer.from(value));
     }
@@ -244,16 +262,37 @@ async function readBoundedBody(response, limit) {
   return Buffer.concat(chunks, size);
 }
 
+function permitsCaching(value) {
+  if (value === null) return false;
+  const directives = value.toLowerCase().split(",").map((part) => part.trim().replace(/\s*=\s*(?:"0"|0)$/u, "=0"));
+  const revalidate = ["no-cache", "no-store", "max-age=0"];
+  const allowed = [...revalidate, "public", "private", "must-revalidate", "s-maxage=0"];
+  return !directives.some((part) => revalidate.includes(part)) || directives.some((part) => !allowed.includes(part));
+}
+
+function invalidMissingHeaders(probe, headers) {
+  // Workers uses not_found_handling = none. Only Pages supplies a known
+  // 404 document, whose exact body and media type are verified below.
+  const type = headers.get("content-type");
+  if (headers.has("expires") && headers.get("expires") !== "0") return true;
+  if (probe.expectedBody === undefined) {
+    if (type !== null && !/^text\/plain(?:;\s*charset=utf-8)?$/iu.test(type)) return true;
+    if (headers.has("content-length") && headers.get("content-length") !== "0") return true;
+  } else if (!headers.get("cache-control")?.split(",").some((part) => part.trim().toLowerCase() === "no-store")) {
+    return true;
+  }
+  return ["location", "refresh", "link", "sourcemap", "x-sourcemap", "service-worker-allowed", "content-disposition"]
+    .some((name) => headers.has(name)) ||
+    ["cache-control", "cdn-cache-control", "cloudflare-cdn-cache-control"]
+      .some((name) => permitsCaching(headers.get(name)));
+}
+
 export async function verifyProbeResponse({ probe, response }) {
   if (response.status !== probe.expectedStatus) {
     throw new Error(`${probe.pathname} returned ${response.status}, expected ${probe.expectedStatus}`);
   }
-  if (response.status === 404) {
-    const cache = response.headers.get("cache-control") ?? "";
-    const type = response.headers.get("content-type") ?? "";
-    if (/\bimmutable\b|\b(?:s-maxage|max-age)\s*=\s*"?0*[1-9]/iu.test(cache) || /(?:java|ecma)script/iu.test(type)) {
-      throw new Error(`${probe.pathname} returned asset headers on a missing resource`);
-    }
+  if (response.status === 404 && invalidMissingHeaders(probe, response.headers)) {
+    throw new Error(`${probe.pathname} returned asset headers on a missing resource`);
   }
   if (probe.expectedLocation !== undefined) {
     const location = response.headers.get("location");
@@ -286,17 +325,20 @@ export async function verifyProbeResponse({ probe, response }) {
     }
   }
   if (probe.expectedBody !== undefined) {
-    const actual = await readBoundedBody(response, probe.expectedBody.byteLength + 1);
+    const actual = await readBoundedBody(response, probe.expectedBody.byteLength + 1, probe.pathname);
     if (actual.byteLength !== probe.expectedBody.byteLength || sha256(actual) !== sha256(probe.expectedBody)) {
       throw new Error(`${probe.pathname} body differs from the verified dist bytes`);
     }
+  } else if (response.status === 404) {
+    await readBoundedBody(response, 0, probe.pathname);
   } else {
-    await readBoundedBody(response, MAX_FAILURE_BODY_BYTES);
+    await readBoundedBody(response, MAX_FAILURE_BODY_BYTES, probe.pathname);
   }
 }
 
 export async function verifyCloudflareLive({
   origin,
+  accessPreviewOrigin,
   distDirectory,
   contractFile,
   expectedRelease,
@@ -313,15 +355,26 @@ export async function verifyCloudflareLive({
   }
   const probes = await loadLiveProbes({ distDirectory, contractFile, expectedRelease });
   const headers = buildRequestHeaders({
+    origin,
+    accessPreviewOrigin,
     workerName,
     versionId,
     accessClientId,
     accessClientSecret,
   });
-  for (const probe of probes) {
+  // Preflight the entire route set. A malformed contract must not turn a
+  // protocol-relative path into a different origin for the shared headers.
+  const requests = probes.map((probe) => {
+    const url = new URL(probe.pathname, normalizedOrigin);
+    if (url.origin !== normalizedOrigin || url.href !== normalizedOrigin + probe.pathname) {
+      throw new Error("live probe must be a canonical path on the verified origin");
+    }
+    return { probe, url };
+  });
+  for (const { probe, url } of requests) {
     let response;
     try {
-      response = await fetchImplementation(new URL(probe.pathname, normalizedOrigin), {
+      response = await fetchImplementation(url, {
         method: "GET",
         redirect: "manual",
         headers,
@@ -361,6 +414,7 @@ async function main() {
     versionId: options["--version-id"],
     accessClientId: process.env.CF_ACCESS_CLIENT_ID,
     accessClientSecret: process.env.CF_ACCESS_CLIENT_SECRET,
+    accessPreviewOrigin: process.env.QRWARDEN_ACCESS_PREVIEW_ORIGIN,
     timeoutMs: options["--timeout-ms"] === undefined
       ? 15_000
       : Number(options["--timeout-ms"]),

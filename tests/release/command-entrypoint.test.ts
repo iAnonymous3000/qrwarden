@@ -49,6 +49,7 @@ describe("release command entry points", () => {
   it.each([
     ["render-wrangler-configs", "Usage: render-wrangler-configs.mjs"],
     ["verify-release-context", "QRWARDEN_RELEASE_COMMIT is required"],
+    ["screen-release-candidates", "expected the first release screening job"],
     ["verify-local-release-commit", "release commit must have a locally verifiable signature"],
   ])("runs %s and fails closed without its prerequisites", async (script, expected) => {
     await expect(invoke(script)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(expected) });
@@ -57,6 +58,15 @@ describe("release command entry points", () => {
   it("runs the preparation command exactly once", async () => {
     const { stdout } = await invoke("prepare-release", "--help");
     expect(stdout.match(/npm run release:prepare/g)).toHaveLength(1);
+  });
+
+  it.each([
+    [], ["files", "a".repeat(40)], ["files", "main", "c".repeat(64)],
+    ["files", "a".repeat(40), "C".repeat(64)], ["files", "a".repeat(40), "c".repeat(64), "--extra"],
+  ])("requires all three exact pre-signing arguments (case %#)", async (...args) => {
+    await expect(invoke("verify-unsigned-set", ...args)).rejects.toMatchObject({
+      code: 2, stderr: expect.stringContaining("usage: node scripts/release/verify-unsigned-set.mjs"),
+    });
   });
 
   it("runs workflow validation through a symlinked checkout", async () => {

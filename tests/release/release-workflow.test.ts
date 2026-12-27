@@ -28,6 +28,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, "../..");
 const commit = "0123456789abcdef0123456789abcdef01234567";
+const sourceDigest = sha256("source\n");
 const temporaryDirectories: string[] = [];
 
 async function temporary(): Promise<string> {
@@ -125,8 +126,53 @@ describe("release workflow policy", () => {
     );
   });
 
+  it.each(["--retries=0", "--workers=1", "--repeat-each=24", "&& inputs.camera_comparison"])(
+    "requires the opt-in comparison to keep %s", async (required) => {
+      const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+      expect(validateCiWorkflow(ci.replace(required, ""))).toContain(
+        "manual camera comparison must retain all 144 trials without retries",
+      );
+    },
+  );
+
+  it.each(["preflight", "build", "screen", "attest", "verify-attestations", "finalize"])(
+    "rejects a partial rerun entering the %s job", async (job) => {
+      const text = await readFile(path.join(root, ".github/workflows/release.yml"), "utf8");
+      const start = text.indexOf("\n  " + job + ":\n");
+      expect(start).toBeGreaterThan(0);
+      const changed = text.slice(0, start) + text.slice(start).replace('test "$GITHUB_RUN_ATTEMPT" = "1"', "true");
+      expect(validateReleaseWorkflow(changed)).toContain(job + " must first reject release reruns");
+    },
+  );
+
+  it.each([
+    ["    needs: screen", "    needs: build"],
+    ["    needs: attest", "    needs: build"],
+    ["    needs: [preflight, build]", "    needs: build"],
+    ["      contents: read\n    strategy:", "      contents: read\n      id-token: write\n    strategy:"],
+    ["          cd release-output", "          npm ci\n          cd release-output"],
+    ["sha256sum --check --strict \"$manifest\"", "true"],
+    ["      - name: Download the screened replica", "      - run: npm test\n      - name: Download the screened replica"],
+    ["      attestations: write\n      id-token: write", "      attestations: read"],
+    ["  build:\n", "  build:\n    permissions: write-all\n"],
+    ["  contents: read\n\nenv:", "  contents: write\n\nenv:"],
+    ["    needs: preflight", "    needs: []"],
+    ["screen-release-candidates.mjs", "skip.mjs"],
+    ["steps.context.outputs.approver", "github.actor_id"],
+    ["needs.preflight.outputs.source_digest", "github.sha"],
+    ["needs.screen.outputs.archive_digest", "github.sha"],
+    ["${{ github.run_id }}-${{ github.run_attempt }}", "1"],
+    ["approved-unsigned-release-${{ github.run_id }}-${{ github.run_attempt }}", "approved-unsigned-release"],
+    ["--screened-digest", "--ignored"],
+  ])("requires isolated, screened, same-attempt attestations (%s)", async (required, replacement) => {
+    const text = await readFile(path.join(root, ".github/workflows/release.yml"), "utf8");
+    expect(text).toContain(required);
+    expect(validateReleaseWorkflow(text.replace(required, replacement))).not.toEqual([]);
+  });
+
   it.each([
     ["ref: ${{ github.sha }}", "ref: ${{ inputs.release_commit }}"],
+    ['safe.directory "$GITHUB_WORKSPACE"', 'safe.directory "*"'],
     ["ci_digest: ${{ steps.context.outputs.digest }}", "ci_digest: stale"],
     ["ci_attempt: ${{ steps.context.outputs.attempt }}", "ci_attempt: 1"],
     ["EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}", "EXPECTED_CI_DIGEST: missing"],
@@ -306,7 +352,7 @@ describe("release workflow policy", () => {
     ).toContain("release attestation readback must execute the exact verifier command");
     expect(
       validateReleaseWorkflow(
-        release.replace("needs: [preflight, build, verify-attestations]", "needs: build"),
+        release.replace("needs: [preflight, screen, verify-attestations]", "needs: build"),
       ),
     ).toContain("candidate finalization must depend on successful attestation readback");
     expect(
@@ -500,14 +546,19 @@ describe("release candidate finalization", () => {
     await cp(first, second, { recursive: true });
     for (const testedDigest of ["", "f".repeat(64)]) {
       await expect(compareReleaseCandidates({
-        first, second, output: approved, version: "0.1.0", commit, testedDigest,
+        first, second, output: approved, version: "0.1.0", commit, testedDigest, sourceDigest,
       })).rejects.toThrow("browser-tested distribution");
       await expect(readdir(approved)).rejects.toMatchObject({ code: "ENOENT" });
     }
     const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
-    const names = await compareReleaseCandidates({
-      first, second, output: approved, version: "0.1.0", commit, testedDigest,
-    });
+    const replicas = { first, second, output: approved, version: "0.1.0", commit, testedDigest, sourceDigest };
+    for (const screenedDigest of [undefined, "", "d".repeat(64)]) {
+      await expect(compareReleaseCandidates({ ...replicas, screenedDigest })).rejects.toThrow("pre-attestation");
+      await expect(readdir(approved)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    const screenedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-archive.sha256")));
+    const { names, approvedManifestSha256 } = await compareReleaseCandidates({ ...replicas, screenedDigest });
+    expect(approvedManifestSha256).toBe(sha256(await readFile(path.join(first, "qrwarden-0.1.0-archive.sha256"))));
     expect(await readdir(approved)).toEqual(names);
     for (const name of names) {
       expect(await readFile(path.join(approved, name))).toEqual(await readFile(path.join(first, name)));
@@ -535,7 +586,7 @@ describe("release candidate finalization", () => {
     const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
     await change(second);
     await expect(compareReleaseCandidates({
-      first, second, output, version: "0.1.0", commit, testedDigest,
+      first, second, output, version: "0.1.0", commit, testedDigest, sourceDigest,
     })).rejects.toThrow(reason);
     await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -553,8 +604,22 @@ describe("release candidate finalization", () => {
     await cp(first, second, { recursive: true });
     const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
     await expect(compareReleaseCandidates({
-      first, second, output, version: "0.1.0", commit, testedDigest,
+      first, second, output, version: "0.1.0", commit, testedDigest, sourceDigest,
     })).rejects.toThrow(/distribution archive/u);
+    await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each([undefined, "", sourceDigest])("rejects two identical rewrapped sources without a Git match (%s)", async (pin) => {
+    const work = await temporary();
+    const first = path.join(work, "first");
+    const second = path.join(work, "second");
+    const output = path.join(work, "approved");
+    await writeCandidate(first, "consistent but unrelated source\n");
+    await cp(first, second, { recursive: true });
+    const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
+    await expect(compareReleaseCandidates({
+      first, second, output, version: "0.1.0", commit, testedDigest, sourceDigest: pin,
+    })).rejects.toThrow("independently reconstructed Git source");
     await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -569,6 +634,7 @@ describe("release candidate finalization", () => {
         first,
         second,
         output: path.join(work, "approved"),
+        sourceDigest,
         testedDigest: sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256"))),
         version: "0.1.0",
         commit,

@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      camera_comparison:
+        description: Also run 144 matched WebKit camera trials after the normal checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -128,14 +133,22 @@ jobs:
           node scripts/release/generate-dist-files-manifest.mjs --output dist.sha256
           echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -
 
-      # Playwright retains a failed first attempt even when its retry passes.
-      # Upload on green flaky runs too, so the original Firefox state is not
-      # discarded merely because the clean-browser retry recovered.
+      - name: Compare WebKit camera previews on request
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.camera_comparison }}
+        env:
+          QRWARDEN_CAMERA_COMPARISON: "1"
+        run: |
+          npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
+            --project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 \
+            --output=test-results/comparison
+
+      # Keep first-preview counts, including every recovery, even on green
+      # runs. Playwright also retains a failed first attempt if a retry passes.
       - name: Upload retained failure traces and screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-failure-artifacts
+          name: playwright-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: test-results/
           retention-days: 14
           if-no-files-found: ignore

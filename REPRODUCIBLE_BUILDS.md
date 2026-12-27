@@ -32,6 +32,10 @@ Run two builds in separate clean workspaces, containers, caches, and jobs. Requi
 
 `npm run verify:reproducible` is the fast local guard: it performs two complete production builds and byte-compares the closed dist trees. It does not replace the independent-workspace, independent-cache, digest-pinned container gate above.
 
+The app version comes from `package.json`. Validation checks both lockfile entries and the web manifest. The decoder identity also covers its source inputs, build configuration and lockfile. The precached notices are regenerated from the runtime packages, pinned data and first-party license and checked against the release marker.
+
 Source archives contain exactly the Git-tracked release files under `qrwarden-X.Y.Z/` using the normalized POSIX tar format. Distribution archives contain the verified output under `qrwarden-X.Y.Z-dist/` in a limited ustar format. Both require bytewise order, UID/GID 0, empty owner/group, normalized modes, `SOURCE_DATE_EPOCH`, GNU tar and `gzip -n -9`. Reject traversal, absolute paths, duplicates, normalization collisions, symlinks, hard links and special files.
 
 The validation job computes a SHA-256 over the complete dist-files manifest, including `dist/_headers`. The browser job independently rebuilds and compares the same manifest after testing. Use the successful `Verify Pages manifest` step for the exact main push attempt as the reference. Two identical replicas alone cannot establish that the tested files were packaged. Check the manifest digest and the archived files before accepting the result.
+
+For a release, two dependency-free checkouts reconstruct the normalized source archive directly from Git, before the build and again at final approval. A separate job checks the replica bytes before either attestation job starts. Confirm the final archive manifest SHA-256 independently and retain it with the [release evidence](RELEASE.md#candidate-gate) outside the downloaded set.

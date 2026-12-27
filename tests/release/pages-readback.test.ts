@@ -15,7 +15,13 @@ const probes = [
   document,
   { id: "not-found", pathname: "/404", expectedStatus: 200, expectedBody: missing, expectedMediaType: html },
   { id: "index-redirect", pathname: "/index.html", expectedStatus: 307, expectedLocation: "/" },
+  { id: "index-redirect", pathname: "/index.html?qrwarden_probe=1", expectedStatus: 307, expectedLocation: "/?qrwarden_probe=1" },
+  { id: "not-found-redirect", pathname: "/404.html", expectedStatus: 307, expectedLocation: "/404" },
+  { id: "not-found-redirect", pathname: "/404.html?qrwarden_probe=1", expectedStatus: 307, expectedLocation: "/404?qrwarden_probe=1" },
   { id: "unknown-path", pathname: "/assets/absent.js", expectedStatus: 404 },
+  { id: "unknown-path", pathname: "/assets/qrwarden-live-probe-missing.css", expectedStatus: 404 },
+  { id: "unknown-path", pathname: "/assets/qrwarden-live-probe-missing.wasm", expectedStatus: 404 },
+  { id: "unknown-path", pathname: "/qrwarden-live-probe-missing/nested", expectedStatus: 404 },
 ];
 const nel = { report_to: "cf-nel", success_fraction: 0, max_age: 604800 };
 const reportTo = {
@@ -30,10 +36,14 @@ function app(headers: Record<string, string> = {}) {
 
 async function get(route: string) {
   if (route === "/") return app(policies);
-  if (route.endsWith(".html")) {
-    return new Response(null, { status: 308, headers: { location: route === "/index.html" ? "/" : "/404" } });
+  const url = new URL(route, "https://qrwarden.pages.dev");
+  if (url.pathname.endsWith(".html")) {
+    const location = (url.pathname === "/index.html" ? "/" : "/404") + url.search;
+    return new Response(null, { status: 308, headers: { location } });
   }
-  return new Response(missing, { status: route === "/404" ? 200 : 404, headers: { "content-type": html } });
+  return new Response(missing, {
+    status: route === "/404" ? 200 : 404, headers: { "content-type": html, "cache-control": "no-store" },
+  });
 }
 
 describe("development Pages readback", () => {
@@ -42,11 +52,19 @@ describe("development Pages readback", () => {
     const request = vi.fn(get).mockResolvedValueOnce(app({ "x-qrwarden-release": "previous" }));
     await expect(verifyPagesDeployment({
       probes, expectedRelease: release, get: request, pause, attempts: 2,
-    })).resolves.toEqual({ routes: 8, reportingCount: 1 });
+    })).resolves.toEqual({ routes: probes.length, reportingCount: 1 });
     expect(pause).toHaveBeenCalledOnce();
-    expect(request.mock.calls.flat()).toEqual(["/", "/", ...pagesProbes(probes).map(
-      (probe: { pathname: string }) => probe.pathname,
-    )]);
+    expect(request.mock.calls.flat()).toEqual(["/", "/", ...probes.map((probe) => probe.pathname)]);
+  });
+
+  it("preserves queries on both permanent HTML redirects and rejects a dropped query", async () => {
+    const redirects = pagesProbes(probes).filter((probe: { pathname: string }) => probe.pathname.includes("?"));
+    expect(redirects).toHaveLength(2);
+    for (const probe of redirects) {
+      expect(probe.expectedStatus).toBe(308);
+      const response = new Response(null, { status: 308, headers: { location: probe.expectedLocation.split("?")[0] } });
+      await expect(verifyPagesResponse(probe, response)).rejects.toThrow("unexpected redirect location");
+    }
   });
 
   it("limits waiting to previous versions and refuses a mixed deployment", async () => {
@@ -87,8 +105,10 @@ describe("development Pages readback", () => {
 
   it.each([
     [200, "app", html, "public, max-age=0"],
-    [404, "app", html, "no-cache"],
-    [404, "inert 404", "text/javascript", "no-cache"],
+    [404, "", html, "no-store"],
+    [404, "app", html, "no-store"],
+    [404, "inert 404", "text/javascript", "no-store"],
+    [404, "inert 404", html, "no-cache"],
     [404, "inert 404", html, "public, max-age=31536000"],
     [404, "inert 404", html, "immutable"],
   ] as const)("rejects fallback drift on a missing asset %#", async (status, body, type, cache) => {
@@ -96,6 +116,19 @@ describe("development Pages readback", () => {
       ? new Response(body, { status, headers: { "content-type": type, "cache-control": cache } })
       : get(route);
     await expect(verifyPagesDeployment({ probes, expectedRelease: release, get: request })).rejects.toThrow();
+  });
+
+  it("requires explicit no-store without an expiry date on the Pages fallback", async () => {
+    for (const headers of [
+      { "content-type": html },
+      { "content-type": html, "cache-control": "no-store", expires: "Fri, 31 Dec 2099 23:59:59 GMT" },
+    ] as const) {
+      const request = async (route: string) => route === "/assets/absent.js"
+        ? new Response(missing, { status: 404, headers })
+        : get(route);
+      await expect(verifyPagesDeployment({ probes, expectedRelease: release, get: request }))
+        .rejects.toThrow("asset headers on a missing resource");
+    }
   });
 
   it("only reads back a trusted completed push without write permissions, caches or artifacts", async () => {

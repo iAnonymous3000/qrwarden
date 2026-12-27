@@ -49,16 +49,9 @@ export async function verifyPagesResponse(probe, response) {
 export function pagesProbes(probes) {
   const missing = probes.find((probe) => probe.id === "not-found");
   if (!missing?.expectedBody) throw new Error("missing verified 404 document");
-  const routes = [
-    ...probes,
-    { pathname: "/404.html", expectedStatus: 308, expectedLocation: "/404" },
-    { pathname: "/assets/qrwarden-live-probe-missing.css", expectedStatus: 404 },
-    { pathname: "/assets/qrwarden-live-probe-missing.wasm", expectedStatus: 404 },
-    { pathname: "/qrwarden-live-probe-missing/nested", expectedStatus: 404 },
-  ];
-  return routes.map((probe) => {
+  return probes.map((probe) => {
     // Pages canonicalizes HTML with a permanent redirect. Workers uses 307.
-    if (probe.id === "index-redirect") return { ...probe, expectedStatus: 308 };
+    if (probe.expectedLocation !== undefined) return { ...probe, expectedStatus: 308 };
     if (probe.expectedStatus === 404) {
       return { ...probe, expectedBody: missing.expectedBody, expectedMediaType: missing.expectedMediaType };
     }

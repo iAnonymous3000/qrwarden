@@ -19,7 +19,7 @@ export function checksumHeader(header: Buffer) {
 
 // Build small independent fixtures without requiring GNU tools on a Mac.
 // Object insertion order is intentional so tests can exercise wrong order.
-export function tarFixture(files: Record<string, string | Buffer | null> = standardFiles) {
+export function tarFixture(files: Record<string, string | Buffer | null> = standardFiles, root = distRoot) {
   const parts: Buffer[] = [];
   const number = (value: number, length: number) => value.toString(8).padStart(length - 1, "0") + "\0";
   for (const [name, data] of Object.entries({ "": null, ...files })) {
@@ -27,7 +27,7 @@ export function tarFixture(files: Record<string, string | Buffer | null> = stand
     const bytes = Buffer.from(data ?? "");
     const header = Buffer.alloc(512);
     header.write([
-      `${distRoot}/${name}`.padEnd(100, "\0"),
+      `${root}/${name}`.padEnd(100, "\0"),
       number(directory ? 0o755 : 0o644, 8), number(0, 8), number(0, 8),
       number(bytes.length, 12), number(epoch, 12), "        ",
       directory ? "5" : "0", "\0".repeat(100), "ustar\0", "00",

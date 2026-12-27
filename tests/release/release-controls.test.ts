@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireReleaseControls } from "../../scripts/release/ci-evidence.mjs";
-import { verifyReleaseContext } from "../../scripts/release/verify-release-context.mjs";
+import { readReleaseEvidence, verifyReleaseContext } from "../../scripts/release/verify-release-context.mjs";
 import { validateReleaseWorkflow } from "../../scripts/release/validate-workflows.mjs";
 import { digest, jobPath, jobs, ref, refPath, runPath, runs, sha } from "./ci-fixture";
 
@@ -19,7 +19,9 @@ function fixture() {
   const rules = [
     { type: "deletion" },
     { type: "non_fast_forward" },
-    { type: "required_status_checks", parameters: { required_status_checks: checks } },
+    { type: "required_status_checks", parameters: {
+      required_status_checks: checks, strict_required_status_checks_policy: true,
+    } },
   ];
   const reviewer = {
     type: "required_reviewers",
@@ -27,6 +29,7 @@ function fixture() {
     reviewers: [{ type: "User", reviewer: { id: 12 } }],
   };
   const environment = {
+    id: 1234,
     name: "production-release",
     can_admins_bypass: false,
     protection_rules: [reviewer],
@@ -57,12 +60,17 @@ describe("candidate preflight and final approval", () => {
     const env = {
       QRWARDEN_RELEASE_COMMIT: sha, QRWARDEN_RELEASE_VERSION: version,
       GITHUB_REF: "refs/heads/main", GITHUB_REF_PROTECTED: "true",
+      GITHUB_RUN_ID: "31", GITHUB_RUN_ATTEMPT: "1", GITHUB_ACTOR_ID: "7",
       GITHUB_SHA: sha, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: repository,
       GITHUB_API_URL: "https://api.github.com", GITHUB_TOKEN: token, GITHUB_JOB: "preflight",
     };
     const { data, reviewer } = fixture();
     const verification = { verified: true, signature: "signature", payload: "commit" };
+    const approval = {
+      state: "approved", environments: [{ name: "production-release", id: 1234 }], user: { type: "User", id: 12 },
+    };
     const existing = new Map<string, unknown>([
+      ["/actions/runs/31/approvals", [approval]],
       ["/commits/" + sha, { sha, commit: { verification } }],
       [runPath.replace("/actions/runs", "/actions/workflows/314134110/runs"), runs],
       [jobPath, jobs], [refPath, ref],
@@ -85,19 +93,44 @@ describe("candidate preflight and final approval", () => {
     const check = (overrides = {}) => verifyReleaseContext({
       root: fileURLToPath(root), environment: { ...env, ...overrides },
     });
-    return { check, verification, existing, absent, reviewer, version };
+    return { check, verification, existing, absent, reviewer, version, approval };
   }
 
   it("rechecks the same CI attempt, digest and reviewer policy without privileged policy reads", async () => {
     const { check, reviewer } = await dispatch();
     const preflight = await check();
     expect(preflight.evidence).toEqual({ attempt: "11/2", digest });
-    const approval = { GITHUB_JOB: "finalize", EXPECTED_CI_ATTEMPT: "11/2", EXPECTED_CI_DIGEST: digest };
+    const approval = {
+      GITHUB_JOB: "finalize", EXPECTED_CI_ATTEMPT: "11/2", EXPECTED_CI_DIGEST: digest, EXPECTED_APPROVER: "12",
+    };
+    expect(preflight.approver).toBe("12");
+    await expect(check({ ...approval, EXPECTED_APPROVER: "15" })).rejects.toThrow("approver changed");
     await expect(check(approval)).resolves.toEqual(preflight);
     await expect(check({ ...approval, EXPECTED_CI_ATTEMPT: "11/1" })).rejects.toThrow("changed");
     await expect(check({ ...approval, EXPECTED_CI_DIGEST: "c".repeat(64) })).rejects.toThrow("changed");
     reviewer.prevent_self_review = false;
     await expect(check(approval)).rejects.toThrow("independent review");
+  });
+
+  it.each(["0", "01", "2", "100"])("requires a fresh dispatch, refusing attempt %s", async (attempt) => {
+    const { check } = await dispatch();
+    for (const job of ["preflight", "finalize"]) {
+      await expect(check({ GITHUB_RUN_ATTEMPT: attempt, GITHUB_JOB: job })).rejects.toThrow("fresh dispatch");
+    }
+  });
+
+  it("requires an unambiguous independent human decision on this exact run and environment", async () => {
+    const { check, existing, approval } = await dispatch();
+    for (const value of [[], [approval, approval], [{ ...approval, state: "rejected" }],
+      [{ ...approval, environments: [] }], [{ ...approval, environments: [{ name: "production-release", id: 9 }] }],
+      [{ ...approval, environments: [{ name: "another", id: 1234 }] }],
+      ...[0, 7, "12", null].map((id) => [{ ...approval, user: { id, type: "User" } }]),
+      [{ ...approval, user: { id: 12, type: "Bot" } }]]) {
+      existing.set("/actions/runs/31/approvals", value);
+      await expect(check()).rejects.toThrow(/approval|reviewed release environment/u);
+    }
+    await expect(check({ GITHUB_RUN_ID: "12/3" })).rejects.toThrow("run ID");
+    await expect(check({ GITHUB_ACTOR_ID: "0" })).rejects.toThrow("actor ID");
   });
 
   it("refuses an unsigned commit, an existing identity or a moved tip", async () => {
@@ -115,6 +148,34 @@ describe("candidate preflight and final approval", () => {
   });
 });
 
+describe("read-only release evidence requests", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("permits two bounded retries for timed out requests and upstream gateway errors", async () => {
+    const pause = vi.fn();
+    const fetch = vi.fn().mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await readReleaseEvidence("/commits/main", { pause })).toEqual({ ok: true });
+    expect(pause.mock.calls).toEqual([[500], [1000]]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([502, 503, 504])("stops after three HTTP %s responses", async (status) => {
+    const fetch = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readReleaseEvidence("/commits/main", { pause: vi.fn() })).rejects.toThrow("expected 200");
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([200, 301, 401, 403, 404, 429, 500])("does not retry invalid JSON or HTTP %s", async (status) => {
+    const fetch = vi.fn(async () => new Response("invalid evidence", { status }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readReleaseEvidence("/commits/main", { pause: vi.fn() })).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("effective GitHub release controls", () => {
   it.each([
     'echo "$QRWARDEN_GH_SHA256  $archive" | sha256sum --check --strict',
@@ -128,13 +189,19 @@ describe("effective GitHub release controls", () => {
   });
 
   it("requires both effective checks, history protection and independent main-only approval", async () => {
-    await expect(fixture().check()).resolves.toBeUndefined();
+    await expect(fixture().check()).resolves.toMatchObject({ id: 1234, name: "production-release" });
   });
 
   it.each(["deletion", "non_fast_forward", "required_status_checks"])("requires the %s rule", async (type) => {
     const { rules, check } = fixture();
     rules.splice(rules.findIndex((rule) => rule.type === type), 1);
     await expect(check()).rejects.toThrow("main must");
+  });
+
+  it("requires strict CI checks", async () => {
+    const { rules, check } = fixture();
+    rules[2]!.parameters!.strict_required_status_checks_policy = false;
+    await expect(check()).rejects.toThrow("GitHub Actions");
   });
 
   it.each(["validate", "browser"])("requires the GitHub Actions identity for %s", async (context) => {

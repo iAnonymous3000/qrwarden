@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { parseSpecialUseDomains } from "../../scripts/build-data/domain-names.mjs";
 import { datedChangelog, prepareRelease } from "../../scripts/release/prepare-release.mjs";
 import {
   checkKeyFile, DEVELOPMENT_KEY_FILE, releaseKeyOwner, signingFromPublicKey, validatePrivacyNotice, validateReleaseConstants,
@@ -96,6 +97,20 @@ describe("release identity", () => {
       "https://host.demo", "host.demo.", "Host.demo", "localhost", "test.invalid", "qrwarden.pages.dev",
       "preview.workers.dev", "example.com", "bad..demo", "test.demo:44", "x.".repeat(118) + "demo",
     ]) expect(() => releaseKeyOwner(bad)).toThrow();
+  });
+
+  it("keeps special-use and infrastructure names out of production", async () => {
+    const csv = await readFile(new URL("../../data-src/iana/special-use-domain.csv", import.meta.url), "utf8");
+    const { suffixes } = parseSpecialUseDomains(csv);
+    for (const suffix of [...suffixes, "internal", "arpa"]) {
+      expect(() => releaseKeyOwner("scan." + suffix), suffix).toThrow("custom hostname");
+    }
+    for (const valid of ["scan.local.demo", "notlocal.demo", "production.internal.demo"]) {
+      expect(releaseKeyOwner(valid)).toBe("_qrwarden-release-key." + valid);
+    }
+    const constants = pending();
+    constants.production = { canonicalDomain: "scan.home.arpa", dnsReleaseKeyOwner: "_qrwarden-release-key.scan.home.arpa" };
+    expect(validateReleaseConstants(constants, { development: true })).toContainEqual(expect.stringContaining("custom hostname"));
   });
 
   it("hashes all decoded public bytes and ignores the comment in the digest only", () => {

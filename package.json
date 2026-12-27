@@ -46,6 +46,7 @@
     "check:data-freshness": "node scripts/check-data-freshness.mjs",
     "validate": "npm run validate:runtime && npm run validate:install-policy && npm run validate:data && npm run check:data-freshness && npm run validate:constants:development && npm run validate:metadata && npm run validate:workflows && npm run validate:playwright-runtime && npm run lint && npm run typecheck && npm run typecheck:tests && npm run test && npm run test:release",
     "release:status": "node scripts/release/local-status.mjs",
+    "release:policy": "node scripts/release/verify-repository-policy.mjs",
     "release:prepare": "node scripts/release/prepare-release.mjs",
     "release:artifacts": "node scripts/release/assemble-release-candidate.mjs --commit \"$QRWARDEN_COMMIT\" --epoch \"$SOURCE_DATE_EPOCH\"",
     "release:wrangler:check": "node scripts/release/render-wrangler-configs.mjs --check",

@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { isReleaseCommand } from "./release-contract.mjs";
+import { isReleaseCommand, sha256 } from "./release-contract.mjs";
 
 export const ACTIONS = Object.freeze({
   checkout: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -167,6 +167,57 @@ export function validateInstallScriptPolicy(text, label = "workflow") {
   return errors;
 }
 
+// One job can request an OIDC token. Changes to its reviewed steps, shell,
+// subjects or action inputs require a deliberate review of this small block.
+// Pin the executable lines only, once comments have been removed.
+const ATTEST_JOB_SHA256 = "54a024e9d6e54e581a0d2fd4ce08bf58a1549a5b7090604c4c4febdd6901a2e3";
+const RUN_SUFFIX = "-${{ github.run_id }}-${{ github.run_attempt }}";
+
+function validateReleaseJobs(text, errors) {
+  const lines = text.split("\n");
+  const jobs = ["preflight", "build", "screen", "attest", "verify-attestations", "finalize"];
+  const jobsBlock = indentedBlock(lines, lines.indexOf("jobs:"), 0).slice(1);
+  const declarations = jobsBlock.filter((line) => /^  \S/u.test(line));
+  if (declarations.join("\n") !== jobs.map((job) => "  " + job + ":").join("\n")) {
+    errors.push("release workflow must contain the six reviewed jobs");
+    return;
+  }
+  if (occurrences(text, "permissions:") !== 7 || !text.includes("\npermissions:\n  contents: read\n\n") ||
+      /write-all|read-all/u.test(text) || occurrences(text, ": write") !== 2) {
+    errors.push("the release workflow must default to read-only permissions");
+  }
+  const guard = "Require a fresh release dispatch";
+  for (const job of jobs) {
+    const block = indentedBlock(lines, lines.indexOf("  " + job + ":"), 2).slice(1).filter((line) => line.trim());
+    const permissions = indentedBlock(block, block.indexOf("    permissions:"), 4).slice(1).map((line) => line.trim());
+    const expected = ["contents: read"];
+    if (job === "preflight" || job === "finalize") expected.push("actions: read");
+    if (job === "verify-attestations") expected.push("attestations: read");
+    if (job === "attest") expected.push("attestations: write", "id-token: write");
+    if (permissions.join(",") !== expected.join(",")) errors.push(job + " has unexpected release permissions");
+    if (block[block.indexOf("    steps:") + 1] !== "      - name: " + guard ||
+        !executes(namedStep(text, job, guard), 'test "$GITHUB_RUN_ATTEMPT" = "1"')) {
+      errors.push(job + " must first reject release reruns");
+    }
+    if (job === "attest" && sha256(block.join("\n")) !== ATTEST_JOB_SHA256) {
+      errors.push("the isolated attestation job differs from the reviewed download, checks and attestations");
+    }
+    if (job === "build" && !block.includes("    needs: preflight") ||
+        job === "screen" && !block.includes("    needs: [preflight, build]") ||
+        job === "verify-attestations" && !block.includes("    needs: attest")) {
+      errors.push(job + " depends on the wrong upstream jobs");
+    }
+  }
+  if (!executes(namedStep(text, "screen", "Require matching replicas, tested distribution and Git source"),
+        "node scripts/release/screen-release-candidates.mjs") ||
+      !text.includes("source_digest: ${{ steps.context.outputs.source_digest }}") ||
+      !text.includes("EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}") ||
+      !text.includes("archive_digest: ${{ steps.compare.outputs.archive_digest }}") ||
+      occurrences(text, "SCREENED_DIGEST: ${{ needs.screen.outputs.archive_digest }}") !== 2) {
+    errors.push("both replicas must match the independent source and distribution before attestation");
+  }
+}
+
 export function validateReleaseWorkflow(text) {
   // Comments are not workflow structure and shell comments are not commands.
   // Removing both before checking invariants prevents a disabled gate from
@@ -192,7 +243,10 @@ export function validateReleaseWorkflow(text) {
   if (occurrences(text, "environment: production-release") !== 1) {
     errors.push("release preflight must enter the protected production-release environment exactly once");
   }
-  requireText("replica: [first, second]", "release build must have exactly two named replicas");
+  validateReleaseJobs(text, errors);
+  if (occurrences(text, "replica: [first, second]") !== 2) {
+    errors.push("release build must have exactly two named replicas");
+  }
   if (occurrences(text, `image: ${RELEASE_IMAGE}`) !== 3) {
     errors.push("all three release jobs must use the locked release image digest");
   }
@@ -201,6 +255,12 @@ export function validateReleaseWorkflow(text) {
   }
   if (occurrences(text, "git=1:2.39.5-0+deb12u3") !== 3) {
     errors.push("all three release jobs must install the exact source-archive Git tool");
+  }
+  const trust = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"';
+  if (occurrences(text, "safe.directory") !== 3 ||
+      !["preflight", "build", "finalize"].every((job) =>
+        logicalShellCommands(namedStep(text, job, "Install the exact source-archive Git tool")).includes(trust))) {
+    errors.push("container Git trust must be scoped to the release workspace");
   }
   for (const fragment of [
     'require("node:tls").rootCertificates.join("\\n")',
@@ -300,15 +360,17 @@ export function validateReleaseWorkflow(text) {
     requireText("QRWARDEN_" + variable + ": ${{ inputs." + variable.toLowerCase() + " }}",
       "release inputs must be passed through environment variables");
   }
-  if (occurrences(text, "ref: ${{ github.sha }}") !== 4 ||
-      occurrences(text, "uses: " + ACTIONS.checkout) !== 4 ||
+  if (occurrences(text, "ref: ${{ github.sha }}") !== 5 ||
+      occurrences(text, "uses: " + ACTIONS.checkout) !== 5 ||
       occurrences(text, "${{ inputs.") !== 2) {
-    errors.push("all release jobs must check out the workflow revision and avoid interpolating inputs into shell commands");
+    errors.push("release checkouts must use the workflow revision and keep inputs out of shell commands");
   }
   const verifyContext = "node scripts/release/verify-release-context.mjs";
   if (!executes(namedStep(text, "preflight", "Verify protected main, signature, version, and absent release identity"), verifyContext) ||
       !executes(namedStep(text, "finalize", "Recheck the release context and the exact CI attempt"), verifyContext) ||
-      occurrences(text, "EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}") !== 2 ||
+      occurrences(text, "EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}") !== 3 ||
+      !text.includes("approver: ${{ steps.context.outputs.approver }}") ||
+      !text.includes("EXPECTED_APPROVER: ${{ needs.preflight.outputs.approver }}") ||
       !text.includes("EXPECTED_CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}") ||
       !text.includes("ci_digest: ${{ steps.context.outputs.digest }}") ||
       !text.includes("ci_attempt: ${{ steps.context.outputs.attempt }}")) {
@@ -336,7 +398,7 @@ export function validateReleaseWorkflow(text) {
   if (approval.length !== 3 || approval[0] !== "set -euo pipefail" || approval[1] !== "umask 022" ||
       approval[2] !== 'node scripts/release/compare-release-candidates.mjs --first candidates/first ' +
         '--second candidates/second --output approved-unsigned-release --version "$QRWARDEN_RELEASE_VERSION" ' +
-        '--commit "$QRWARDEN_RELEASE_COMMIT" --tested-digest "$EXPECTED_CI_DIGEST"') {
+        '--commit "$QRWARDEN_RELEASE_COMMIT" --tested-digest "$EXPECTED_CI_DIGEST" --screened-digest "$SCREENED_DIGEST"') {
     errors.push("final approval must bind both candidates to the tested digest");
   }
   for (const snippet of [
@@ -344,9 +406,9 @@ export function validateReleaseWorkflow(text) {
     "BUNDLE: ${{ steps.cyclone.outputs.bundle-path }}",
     'install -Dm 0644 -- "$BUNDLE" evidence/provenance.json',
     'install -Dm 0644 -- "$BUNDLE" evidence/cyclonedx.json',
-    "name: attestation-evidence-${{ matrix.replica }}-${{ github.run_attempt }}",
-    "name: attestation-evidence-first-${{ github.run_attempt }}\n          path: evidence/first",
-    "name: attestation-evidence-second-${{ github.run_attempt }}\n          path: evidence/second",
+    "name: attestation-evidence-${{ matrix.replica }}" + RUN_SUFFIX,
+    "name: attestation-evidence-first-${{ github.run_id }}-${{ github.run_attempt }}\n          path: evidence/first",
+    "name: attestation-evidence-second-${{ github.run_id }}-${{ github.run_attempt }}\n          path: evidence/second",
   ]) {
     if (occurrences(text, snippet) !== 1) {
       errors.push("release verification must bind each predicate to both named replica bundles");
@@ -354,26 +416,31 @@ export function validateReleaseWorkflow(text) {
     }
   }
   requireText(
-    "needs: [preflight, build, verify-attestations]",
+    "needs: [preflight, screen, verify-attestations]",
     "candidate finalization must depend on successful attestation readback",
   );
-  requireText("name: unsigned-release-${{ matrix.replica }}", "replica artifacts must have distinct names");
-  if (occurrences(text, `uses: ${ACTIONS.download}`) !== 5) {
-    errors.push("attestation readback and finalization must perform exactly five artifact downloads");
+  if (occurrences(text, "name: unsigned-release-${{ matrix.replica }}" + RUN_SUFFIX) !== 2) {
+    errors.push("replica artifacts must have distinct run and attempt qualified names");
   }
-  if (occurrences(text, "name: unsigned-release-first") !== 2) {
+  if (occurrences(text, `uses: ${ACTIONS.download}`) !== 8) {
+    errors.push("release must perform exactly eight artifact downloads");
+  }
+  if (occurrences(text, "name: unsigned-release-first" + RUN_SUFFIX) !== 3) {
     errors.push("attestation readback and finalization must each download the first replica");
   }
-  if (occurrences(text, "name: unsigned-release-second") !== 1) {
+  if (occurrences(text, "name: unsigned-release-second" + RUN_SUFFIX) !== 2) {
     errors.push("finalization must download the second replica exactly once");
   }
-  requireText("path: candidates/first", "first replica must download to an isolated directory");
-  requireText("path: candidates/second", "second replica must download to an isolated directory");
-  if (occurrences(text, "digest-mismatch: error") !== 5) {
+  for (const replica of ["first", "second"]) {
+    if (occurrences(text, "name: unsigned-release-" + replica + RUN_SUFFIX + "\n          path: candidates/" + replica) !== 2) {
+      errors.push(replica + " replica must download to an isolated directory");
+    }
+  }
+  if (occurrences(text, "digest-mismatch: error") !== 8) {
     errors.push("every workflow artifact download must reject digest mismatch");
   }
   requireText("scripts/release/compare-release-candidates.mjs", "bytewise candidate comparison is missing");
-  requireText("name: approved-unsigned-release", "approved unsigned candidate upload is missing");
+  requireText("name: approved-unsigned-release" + RUN_SUFFIX, "approved unsigned candidate upload is missing");
   requireText("if-no-files-found: error", "workflow artifact uploads must fail when files are missing");
   return errors;
 }
@@ -392,7 +459,19 @@ export function validateCiWorkflow(text) {
   if (!effective.includes(upload)) {
     errors.push("CI must retain failed first-attempt browser evidence even when a retry passes");
   }
-  if (CONDITION.test(effective.replace(upload, ""))) errors.push("CI gates must run unconditionally");
+  const previewComparison = "Compare WebKit camera previews on request";
+  const comparisonStep = namedStep(effective, "browser", previewComparison);
+  const comparisonHeader = "      - name: " + previewComparison + "\n" +
+    "        if: ${{ github.event_name == 'workflow_dispatch' && inputs.camera_comparison }}\n";
+  if (!comparisonStep.join("\n").startsWith(comparisonHeader) ||
+      !comparisonStep.includes('          QRWARDEN_CAMERA_COMPARISON: "1"') ||
+      !executes(comparisonStep, "npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts " +
+        "--project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 --output=test-results/comparison")) {
+    errors.push("manual camera comparison must retain all 144 trials without retries");
+  }
+  if (CONDITION.test(effective.replace(upload, "").replace(comparisonHeader, ""))) {
+    errors.push("CI gates must run unconditionally");
+  }
   if (ALLOW_FAILURE.test(namedStep(effective, "validate", "Audit the shipped dependency tree").join("\n"))) {
     errors.push("the shipped-tree advisory gate must not be marked continue-on-error");
   }

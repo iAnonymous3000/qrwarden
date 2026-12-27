@@ -19,7 +19,11 @@ export function releaseKeyOwner(domain) {
   if (!validHost(domain) || prefix.length + domain.length > 253) {
     throw new Error("production.canonicalDomain must be a lowercase ASCII hostname with room for the DNS key owner");
   }
-  if (/(?:^|\.)example(?:\.|$)|\.(?:invalid|test|localhost)$|(?:^|\.)(?:pages|workers)\.dev$/.test(domain)) {
+  // Reject the special-use namespaces, the entire infrastructure-only
+  // .arpa tree, and ICANN's private-use .internal. The release tests check
+  // every pinned IANA suffix. Passing this check cannot prove DNS control.
+  if (/\.(?:alt|arpa|internal|invalid|local|localhost|onion|test)$/u.test(domain) ||
+      /(?:^|\.)example(?:\.|$)|(?:^|\.)(?:pages|workers)\.dev$/u.test(domain)) {
     throw new Error("production.canonicalDomain needs a custom hostname under the operator's DNS control");
   }
   return prefix + domain;
