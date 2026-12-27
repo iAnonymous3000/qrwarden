@@ -18,7 +18,7 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 | workbox-build | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-precaching | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
 | workbox-routing | 7.4.1 | MIT | https://github.com/googlechrome/workbox |
-| zxing-wasm | 3.1.1 | MIT | https://github.com/Sec-ant/zxing-wasm |
+| zxing-wasm | 3.1.9 | MIT | https://github.com/Sec-ant/zxing-wasm |
 | Wrangler | 4.177.0 | MIT OR Apache-2.0 | https://github.com/cloudflare/workers-sdk |
 | @cyclonedx/cyclonedx-npm | 7.0.1 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-node-npm |
 | @cyclonedx/cyclonedx-library | 10.5.1 | Apache-2.0 | https://github.com/CycloneDX/cyclonedx-javascript-library |
@@ -35,12 +35,12 @@ All package versions are exact pins. The reviewed `package-lock.json` is the nor
 
 ## Decoder provenance
 
-- zxing-wasm package: 3.1.1; source commit `41d92eadda2a556dff9a044ff29fd3e41e70c657`
-- zxing-cpp source commit: `6c2961d2a9ea4bc4e4ae8f37b1497299f04dd861`
-- Emscripten: 5.0.4; linux/amd64 image digest `sha256:61aa4ca6e3dcdf0cfce9c3018767a0698bdc0f7ff72ca5982a0536c5caff93f7`
-- upstream reader WASM SHA-256: `6a858c01e076bab3a1bd413e4f2cf5e5e45f819a0d9441d83c66993bc48ed38f`
+- [zxing-wasm 3.1.9](https://github.com/Sec-ant/zxing-wasm/tree/2c002980a06a7159f30965837ad8fe91ce060101) at `2c002980a06a7159f30965837ad8fe91ce060101`. The [npm provenance](https://registry.npmjs.org/-/npm/v1/attestations/zxing-wasm@3.1.9) links that revision to the locked tarball.
+- [ZXing-C++ 3.2.2](https://github.com/zxing-cpp/zxing-cpp/tree/16f1d281f280700abb73ea14b16f6af197a98a09) submodule at `16f1d281f280700abb73ea14b16f6af197a98a09`
+- The upstream [release workflow](https://github.com/Sec-ant/zxing-wasm/blob/2c002980a06a7159f30965837ad8fe91ce060101/.github/workflows/release.yml) runs on `ubuntu-latest`. Its [setup action](https://github.com/Sec-ant/zxing-wasm/blob/2c002980a06a7159f30965837ad8fe91ce060101/.github/actions/setup/action.yml) selects Emscripten 7.0.4. QRWarden consumes the published binary and does not reproduce that compiler environment.
+- upstream reader WASM SHA-256: `98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1`
 
-The build verifies lockfile integrity and the reader hash before copying the unchanged, self-hosted artifact. Updating decoder provenance requires an isolated security-reviewed dependency change.
+When upgrading, verify the registry signature and provenance with `npm audit signatures` in an isolated install. Compare the attested SHA-512 and Git revision with the lockfile and release source. Check the submodule, compiler settings and bundled notices. The metadata gate pins the tarball URL, version and SHA-512. The build checks the input and emitted reader against the same SHA-256. Keep decoder upgrades in isolated, security-reviewed changes.
 
 The root `allowScripts` policy permits installation hooks only for the locked esbuild and workerd binaries. It denies the optional `fsevents@2.3.3` hook. Our SBOM uses CycloneDX 1.6 JSON. We install the three Ajv peers explicitly for validation and omit the unused XML tools and their native build hook. Every registry package in `package-lock.json` carries its resolved URL and integrity digest, and CI/release installation enables strict script enforcement so a newly introduced or upgraded lifecycle-script package fails before dependency installation until it is reviewed and explicitly classified. `npm run validate:install-policy` uses a packed local marker fixture to prove that unreviewed hooks fail before installation, approved hooks run, and denied hooks remain skipped under the pinned runtime.
 

@@ -16,7 +16,7 @@ import { expectedCspForClass } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
 const EXPECTED_WASM_SHA256 =
-  "6a858c01e076bab3a1bd413e4f2cf5e5e45f819a0d9441d83c66993bc48ed38f";
+  "98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1";
 const MAX_COMPRESSED_PRECACHE_BYTES = 2 * 1024 * 1024;
 const sourceWasm = path.resolve(
   "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm",

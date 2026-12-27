@@ -37,5 +37,10 @@ The encoder and compositor are not app or test dependencies.
   `WIFI:T:WPA;S:NorthTest;P:DEMO-KEY-1705;;` and
   `otpauth://totp/QA:Demo?secret=AAAAAAAAAAAAAAAA&issuer=QA`.
   Both values used to be recoverable by scanning a screenshot of the chooser.
+* `steep-angle.png` projects the 25 × 25 matrix for
+  `https://meter-23.example.org/p/2` (error correction L) onto a
+  640 × 640 canvas. It uses a nominal 65° tilt about x, a 13° roll,
+  a 340 px reference edge and 2 × 2 supersampling. The old reader missed
+  this synthetic image. The nominal angle describes the projection only.
 
 The link target tests stop at the navigation boundary. Never follow the links.

@@ -34,7 +34,7 @@ it("builds both inventories from the lockfile and installed dependencies", async
     const inventory = new Set([application, ...bom.components.map(({ purl }) => purl)]);
     expect(graph.size).toBe(bom.dependencies.length);
     expect(new Set(graph.keys())).toEqual(inventory);
-    expect(graph.get(application)?.some((id) => id.startsWith("pkg:npm/zxing-wasm@"))).toBe(true);
+    expect(graph.get(application)).toContain("pkg:npm/zxing-wasm@3.1.9");
     const reachable = new Set([application]);
     for (const id of reachable) {
       for (const child of graph.get(id) ?? []) reachable.add(child);
@@ -45,6 +45,7 @@ it("builds both inventories from the lockfile and installed dependencies", async
     const report = (await readFile(licenses, "utf8")).split("\nLICENSE-TEXTS")[0]!;
     const installed = new Set([...report.matchAll(/^purl: (.+)$/gm)].map((match) => match[1]!));
     expect(report).toContain("dependency-count: " + installed.size + "\n");
+    expect(installed).toContain("pkg:npm/zxing-wasm@3.1.9");
     expect([...installed].filter((id) => !inventory.has(id))).toEqual([]);
     expect(graph.get(application)?.filter((id) => !installed.has(id))).toEqual([]);
   } finally {

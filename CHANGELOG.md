@@ -9,6 +9,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - A local release status command reports all pending checks in one run. Release preparation previews the files derived from the approved domain, public roster, public key and date. Each decision can be supplied separately.
 
 - Repository and exact-pinned toolchain, with privacy, threat-model, release, signing, manifest, and machine-readable release contracts.
+- Reader upgrade to zxing-wasm 3.1.9 for improved decoding at steep angles. The app still reads the same five formats locally.
 - Disposable same-origin decoder worker with pinned ZXing WASM, bounded image parsing/rasterization, ECI handling, QR-only limits, and multi-code selection data.
 - Pure offline analyzer with inert display fields, explicit action policies, URL/host/IDN/control-character signals, and machine-readable data-provenance status.
 - Camera lifecycle, exact two-frame matching, local image intake, stale-work invalidation, and report-lifetime controls.

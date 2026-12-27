@@ -20,11 +20,11 @@ beforeAll(async () => {
   const writerWasm = await readFile(
     resolve(process.cwd(), "node_modules/zxing-wasm/dist/writer/zxing_writer.wasm"),
   );
-  prepareWriterModule({ overrides: { wasmBinary: writerWasm } });
+  prepareWriterModule({ overrides: { wasmBinary: new Uint8Array(writerWasm).buffer } });
   const readerWasm = await readFile(
     resolve(process.cwd(), "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"),
   );
-  prepareReaderModule({ overrides: { wasmBinary: readerWasm } });
+  prepareReaderModule({ overrides: { wasmBinary: new Uint8Array(readerWasm).buffer } });
 });
 
 describe("real ECI symbols across supported symbologies", () => {

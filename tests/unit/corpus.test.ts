@@ -25,10 +25,16 @@ beforeAll(async () => {
   const wasm = await readFile(
     resolve(process.cwd(), "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"),
   );
-  prepareZXingModule({ overrides: { wasmBinary: wasm } });
+  prepareZXingModule({ overrides: { wasmBinary: new Uint8Array(wasm).buffer } });
 });
 
 describe("normative QR image corpus", () => {
+  it("recovers the exact bytes of a steeply tilted payment sign", async () => {
+    await expect(decode("../browser/fixtures/steep-angle.png")).resolves.toEqual([
+      Buffer.from("https://meter-23.example.org/p/2").toString("hex"),
+    ]);
+  });
+
   it("reads a low-contrast code with periodic pixel noise from a file", async () => {
     await expect(decode("noisy.png")).resolves.toEqual([
       Buffer.from("READABLE-042").toString("hex"),

@@ -48,6 +48,24 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
   }, [...await readFile(file)]);
 }
 
+test("a steeply angled code identifies the first site offline without opening it", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    window.open = () => { document.body.dataset.opened = "yes"; return null; };
+    HTMLAnchorElement.prototype.click = () => { document.body.dataset.opened = "yes"; };
+  });
+  await gotoControlled(page);
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles(
+    new URL("./fixtures/steep-angle.png", import.meta.url).pathname,
+  );
+  await expect(page.locator(".view-result, .view-error")).toBeVisible();
+  await expect(page.locator(".site-name")).toHaveText("meter-23.example.org");
+  await expect(page.locator(".site-facts")).toContainText("example.org");
+  await expect(page.locator("body")).not.toHaveAttribute("data-opened", "yes");
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await expect(page.locator(".view-home")).toBeVisible();
+});
+
 // Simulate the device only. Video capture, two-frame matching, the reader,
 // analysis, bitmap transfer and UI run through the production implementation.
 test("the same pair in a file and a resampled camera stream has the same choices", async ({ page }) => {
