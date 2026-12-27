@@ -54,11 +54,7 @@ test("startup can show legacy share recovery when history writes fail", async ({
   await expect(page.locator('input[type="file"]')).toBeEnabled();
 });
 
-async function checkSelectionThroughClaim(
-  page: Page,
-  baseURL: string | undefined,
-  timing: "normal" | "after timeout",
-): Promise<void> {
+async function holdFirstInstall(baseURL: string | undefined) {
   let release!: () => void;
   const barrier = new Promise<void>((resolve) => { release = resolve; });
   let held = false;
@@ -69,6 +65,41 @@ async function checkSelectionThroughClaim(
     }
     return true;
   });
+  return { server, release, held: () => held };
+}
+
+test("a recovery picker opened before first control delivers the chosen file after verification", async ({
+  page, baseURL,
+}) => {
+  const { server, release, held } = await holdFirstInstall(baseURL);
+  try {
+    await page.goto(server.origin + "/?share-rejected=busy");
+    await expect(page.getByRole("heading", { name: COPY.shareBusyHeading })).toBeVisible();
+    await expect.poll(held).toBe(true);
+    expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
+    const choose = page.getByRole("button", { name: COPY.chooseImage });
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 10_000 }),
+      choose.click(),
+    ]);
+    release();
+    await expect(page.locator(".offline-ready")).toBeAttached({ timeout: 25_000 });
+    await expect(choose).toBeEnabled();
+    expect(await picker.element().evaluate((input) => input.isConnected)).toBe(true);
+    await picker.setFiles(corpus("tenant"));
+    await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev", { timeout: 15_000 });
+  } finally {
+    release();
+    await server.stop();
+  }
+});
+
+async function checkSelectionThroughClaim(
+  page: Page,
+  baseURL: string | undefined,
+  timing: "normal" | "after timeout",
+): Promise<void> {
+  const { server, release, held } = await holdFirstInstall(baseURL);
   try {
     if (timing === "after timeout") await page.clock.install();
     await page.goto(server.origin);
@@ -77,7 +108,7 @@ async function checkSelectionThroughClaim(
     await picker.setInputFiles(corpus("multi-selection"));
     const options = page.locator("button.selection-option");
     await expect(options.first()).toBeVisible();
-    await expect.poll(() => held).toBe(true);
+    await expect.poll(held).toBe(true);
     expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
     if (timing === "after timeout") {
       // Advance only the page's activation wait. The real worker is still

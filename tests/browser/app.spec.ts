@@ -1910,8 +1910,12 @@ test("shows dedicated recovery copy for a busy share admission", async ({
     page.getByRole("button", { name: COPY.backToScanner }),
   ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("share-rejected")).toBe(false);
+  // The message appears before the first controller can claim the page.
+  // That claim briefly disables the button, even between Playwright's
+  // actionability check and the click. The ready strip is hidden on errors.
+  await expect(page.locator(".offline-ready")).toBeAttached({ timeout: 25_000 });
   const [retry] = await Promise.all([
-    page.waitForEvent("filechooser"),
+    page.waitForEvent("filechooser", { timeout: 10_000 }),
     page.getByRole("button", { name: COPY.chooseImage }).click(),
   ]);
   await retry.setFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
