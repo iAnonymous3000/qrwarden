@@ -35,6 +35,61 @@ describe("context without implicit actions", () => {
     expect(twice.signals.some((s) => s.code === "embedded-address")).toBe(false);
   });
 
+  it.each([
+    "/visit/" + address,
+    "/visit/" + encodeURIComponent(address),
+    "/#next=" + encodeURIComponent(address),
+    "/#" + address,
+    "/?to=" + encodeURIComponent("https://provider.test;label@books.example.org/pass"),
+    "/?to=" + encodeURIComponent("https://provider.test'ok@books.example.org/pass").replace("'", "%27"),
+  ])("keeps the outer address and the complete secondary authority separate in %s", (suffix) => {
+    const outer = "https://outer.net" + suffix;
+    const report = analyzeText(outer);
+    expect(report.canonicalHref).toBe(outer);
+    expect(report.actionPolicy).toBe("confirm-web");
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/provider|books|PRIVATE|chapter/);
+  });
+
+  it("considers the path, query and fragment in order, without recursively decoding", () => {
+    const site = (id: string) => encodeURIComponent("https://" + id + ".example.org/pass");
+    const outer = "https://outer.net/" + site("one") + "?to=" + site("two") +
+      "#to=" + site("three") + "&more=" + site("four");
+    const report = analyzeText(outer);
+    expect(report.signals[0]?.privateHosts).toEqual(["one.example.org", "two.example.org", "three.example.org"]);
+    expect(report.signals[0]?.detail).toContain("1 more address");
+    expect(summary(report)).not.toContain("example");
+    for (const container of ["/", "/#", "/?url="]) {
+      const twice = "https://outer.net" + container + encodeURIComponent(site("private"));
+      expect(analyzeText(twice).signals.some((s) => s.code === "embedded-address")).toBe(false);
+    }
+  });
+
+  it("keeps card field boundaries distinct from punctuation inside URLs", () => {
+    const contact = "MECARD:N:Sam;URL:https://books.example.org;EMAIL:user@next.example.org;;";
+    const escaped = "MECARD:N:Sam;URL:https://provider.test\\;id@books.example.org;;";
+    for (const value of [contact, escaped, "MEBKM:TITLE:Sale;URL:https://books.example.org;;"]) {
+      const report = analyzeText(value);
+      expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+      expect(report.actionPolicy).toBe("inspect-only");
+      expect(summary(report)).not.toMatch(/provider|books|next/);
+    }
+  });
+
+  it.each([
+    "See <https://books.example.org>",
+    'Read "https://books.example.org"',
+    "https://outer.net/#https://provider.test&id@books.example.org/start",
+    "https://outer.net/?next=" + encodeURIComponent("https://provider.test id@books.example.org/start"),
+  ])("uses the full possible authority in %s", (value) => {
+    expect(analyzeText(value).signals[0]?.privateHosts).toEqual(["books.example.org"]);
+  });
+
+  it("does not turn an encoded slash in a literal authority into the start of its path", () => {
+    const report = analyzeText("https://outer.net/#https://provider.test%2Fcode@books.example.org/start");
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+  });
+
   it("caps the preview at three hosts and explains omissions", () => {
     const report = analyzeText([1, 2, 3, 4, 5].map((n) => "https://item" + n + ".example.org").join(" "));
     const signal = report.signals[0];

@@ -1,38 +1,78 @@
 import { ANALYZER_LIMITS } from "./limits";
 import { createReport, signal } from "./report";
+import { parseDelimitedFields } from "./structured";
 import type { AnalysisReport, AnalysisSignal } from "./types";
 
 const MAX_SHOWN_HOSTS = 3;
+
+// A literal inner URL can contain escaped separators in its login text.
+// Decoding those before parsing the authority can invent a different host.
+// Decode an encoded wrapper once, and only if the scheme is not literal.
+function addressContainer(value: string): string {
+  if (!value.includes("%") || /\bhttps?:\/\//iu.test(value)) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function* webSources(url: URL): Iterable<string> {
+  // Inspect only what follows the outer authority. URLSearchParams already
+  // decodes each value once. Fragments need not be form-encoded.
+  yield addressContainer(url.pathname);
+  yield* url.searchParams.values();
+  const fragment = url.hash.slice(1);
+  // Literal ampersands can belong to the address itself. Only separate
+  // wrapper fields when an inner scheme is encoded.
+  if (/\bhttps?:\/\//iu.test(fragment)) {
+    yield fragment;
+  } else {
+    for (const item of fragment.split("&")) yield addressContainer(item);
+  }
+}
 
 // One pass over explicit web addresses. Do not infer schemes, recursively
 // decode parameters, resolve destinations, or turn a candidate into an action.
 function candidateHosts(report: AnalysisReport, text: string): string[] {
   if (text.length > ANALYZER_LIMITS.expandedBytes) return [];
   const trimmed = text.trimStart();
+  const outer = report.kind === "web-url" ? report.canonicalHref : undefined;
   let sources: Iterable<string>;
-  if (report.kind === "web-url" && report.canonicalHref !== undefined) {
-    // URLSearchParams decodes the value once. Never scan the outer origin.
-    const params = new URL(report.canonicalHref).searchParams;
+  if (outer !== undefined) {
     const next = trimmed.search(/\shttps?:\/\//iu);
-    sources = next < 0 ? params.values() : [trimmed.slice(next)];
+    sources = next < 0 ? webSources(new URL(outer)) : [trimmed.slice(next)];
   } else if (report.kind === "web-url" && /\shttps?:\/\//iu.test(trimmed)) {
     // Multiple addresses separated by spaces can fail to parse as one URL.
     // Keep the inspection-only decision and show possible hosts separately.
     sources = [text];
+  } else if (
+    (report.kind === "contact" && /^MECARD:/iu.test(text)) ||
+    (report.kind === "custom-uri" && /^MEBKM:/iu.test(text))
+  ) {
+    // Use the format's actual field boundaries, including escaped semicolons.
+    const fields = parseDelimitedFields(text.slice(text.indexOf(":") + 1));
+    sources = fields?.map((field) => field.value) ?? [];
   } else if (report.kind === "contact" || report.kind === "calendar") {
     sources = [text.replace(/\r?\n[ \t]/gu, "")];
   } else if (
     (report.kind === "text" && !report.displayFields.some((field) => field.sensitive)) ||
-    (report.kind === "custom-uri" && /^(?:URL|MEBKM):/iu.test(text))
+    (report.kind === "custom-uri" && /^URL:/iu.test(text))
   ) {
     sources = [text];
   } else return [];
 
+  // In a decoded URL component even spaces and punctuation can be part of
+  // login text before @. Keep the whole candidate until the next address.
+  // In prose, accept whitespace-separated links and closing quotation marks.
+  const component = outer !== undefined;
+  const addresses = component ? /\bhttps?:\/\/.*?(?=\shttps?:\/\/|$)/gisu : /\bhttps?:\/\/\S+/giu;
   const hosts: string[] = [];
   for (const source of sources) {
-    for (const match of source.matchAll(/\bhttps?:\/\/[^\s<>"'\\;]+/giu)) {
+    for (const match of source.matchAll(addresses)) {
       try {
-        const host = new URL(match[0]).hostname;
+        const candidate = component ? match[0] : match[0].replace(/[>"']$/u, "");
+        const host = new URL(candidate).hostname;
         // Keep only a bounded ASCII hostname, with no credentials, path,
         // port, query or fragment. Ambiguous punctuation stays in the source.
         if (host.length <= 253 && /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[\da-f:]+\])$/u.test(host)) {

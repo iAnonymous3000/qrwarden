@@ -126,6 +126,40 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(page.locator("body")).toHaveAttribute("data-intent", exact);
 });
 
+test("an address in a fragment stays private and cannot replace the first site", async ({ page }) => {
+  const outer = "https://pay.north-lot.pages.dev/#next=https%3A%2F%2Freader.example.org%2Fpass%3Fvisit%3DPRIVATE";
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    HTMLAnchorElement.prototype.click = function () {
+      document.body.dataset.intent = this.href;
+    };
+    window.open = (target) => {
+      document.body.dataset.intent = String(target);
+      return null;
+    };
+  });
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/fragment.png", import.meta.url).pathname);
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+  await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
+  const review = page.getByRole("button", { name: "Review link…" });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  const other = page.getByRole("button", { name: "Reveal site names" });
+  await expect(page.locator("main")).not.toContainText("reader.example.org");
+  await other.click();
+  await expect(page.locator("#embedded-hosts bdi")).toHaveText("reader.example.org");
+  await page.getByText("Preview summary", { exact: true }).click();
+  await expect(page.getByRole("region", { name: "Text to copy" })).not.toContainText(/reader|PRIVATE/u);
+  await review.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("region")).toHaveText(outer);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("body")).not.toHaveAttribute("data-intent");
+  await review.click();
+  await dialog.getByRole("button", { name: "Open link" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-intent", outer);
+});
+
 test("a keyboard preview shows the entire redacted text and closes on leaving the review", async ({ page }) => {
   await page.setViewportSize({ width: 280, height: 568 });
   await gotoControlled(page);

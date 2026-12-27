@@ -42,7 +42,12 @@ the live report and any required confirmation.
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
    a navigation target from a rendered label. `reportText.ts` handles
-   visible text and the separate redacted summary.
+   visible text and the separate redacted summary. A possible embedded
+   address in a path, query value, fragment, message or card is a clue.
+   Look for explicit HTTP(S) addresses within the input limit, without
+   following them or recursively decoding their contents. The preview
+   shows at most three hostnames on request. It cannot establish a
+   redirect. Only the outer link can ever be the navigation target.
 4. `src/action/` checks the live report and user activation at the
    action boundary. A confirmation is single use. An allowed web action
    opens the full canonical target in a separate browsing context with

@@ -77,7 +77,7 @@ function unquotedColonIndex(value: string): number {
   return -1;
 }
 
-function parseDelimitedFields(
+export function parseDelimitedFields(
   value: string,
   mode: EscapeMode = "backslash-newline",
 ): ParsedField[] | null {
