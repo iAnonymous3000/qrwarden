@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 import { COPY } from "../../src/copy";
-import { gotoControlled } from "./support";
+import { gotoControlled, installCanvasStream } from "./support";
 
 const fixture = new URL("../corpus/url-review.png", import.meta.url).pathname;
 
@@ -194,6 +194,7 @@ for (const controlled of [false, true]) {
 test("camera permission, recovery and live controls support keyboard navigation", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await installCanvasStream(page);
   await page.addInitScript(() => {
     let ask = true;
     Object.defineProperty(navigator, "mediaDevices", {
@@ -209,8 +210,7 @@ test("camera permission, recovery and live controls support keyboard navigation"
             throw new DOMException("Denied", "NotAllowedError");
           }
           const canvas = document.createElement("canvas");
-          const context = canvas.getContext("2d")!;
-          const stream = canvas.captureStream(8);
+          const stream = window.qrwardenTestStream(canvas, 8);
           const track = stream.getVideoTracks()[0]!;
           Object.defineProperties(track, {
             getSettings: { value: () => ({ deviceId: "Back", zoom: 1, torch: false }) },
@@ -218,15 +218,6 @@ test("camera permission, recovery and live controls support keyboard navigation"
             // A device may accept the request but silently skip the torch.
             applyConstraints: { value: async () => undefined },
           });
-          const timer = window.setInterval(() => {
-            if (track.readyState === "ended") {
-              window.clearInterval(timer);
-              document.body.dataset.camera = "stopped";
-              return;
-            }
-            context.fillStyle = context.fillStyle === "#ffffff" ? "#fffffe" : "#ffffff";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-          }, 125);
           return stream;
         },
       },

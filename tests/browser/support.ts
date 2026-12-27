@@ -1,5 +1,46 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+declare global {
+  interface Window {
+    qrwardenTestStream(canvas: HTMLCanvasElement, fps: number): MediaStream;
+  }
+}
+
+// A one-pixel change between near-whites can disappear during video conversion.
+// Give each captured frame visible motion while leaving the codes stationary.
+// The scanner still consumes the browser's actual video presentation counters.
+export async function installCanvasStream(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let current: MediaStreamTrack | undefined;
+    window.qrwardenTestStream = (canvas, fps) => {
+      const context = canvas.getContext("2d", { alpha: false })!;
+      const stream = canvas.captureStream(fps);
+      const track = stream.getVideoTracks()[0]!;
+      current = track;
+      document.body.dataset.camera = "running";
+      context.fillStyle = "white";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      let draws = 0;
+      const timer = window.setInterval(() => {
+        if (track.readyState === "ended") {
+          clearInterval(timer);
+          if (track === current) {
+            document.body.dataset.cameraDraws = String(draws);
+            document.body.dataset.camera = "stopped";
+          }
+          return;
+        }
+        // The centered image leaves at least 80 pixels above the codes.
+        context.fillStyle = "white";
+        context.fillRect(0, 0, canvas.width, 32);
+        context.fillStyle = "black";
+        context.fillRect(8 + (24 * draws++) % (canvas.width - 32), 8, 16, 16);
+      }, 1000 / fps);
+      return stream;
+    };
+  });
+}
+
 // Observe the real worker boundary, including rejected and intermediate frames.
 // Record counts only. A screenshot test alone would miss a briefly drawn image.
 export async function watchSelectionTransfers(page: Page): Promise<void> {

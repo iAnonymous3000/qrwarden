@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { gotoControlled, watchSelectionTransfers } from "./support";
+import { gotoControlled, installCanvasStream, watchSelectionTransfers } from "./support";
 
 const pair = new URL("../corpus/multi-selection.png", import.meta.url);
 const unsupportedPair = new URL("./fixtures/unsupported-pair.png", import.meta.url);
 
 async function supplyFrames(page: Page, file: URL): Promise<void> {
+  await installCanvasStream(page);
   await page.addInitScript((png: number[]) => {
     // A denied optional haptic must never strand an accepted frame.
     Object.defineProperty(navigator, "vibrate", {
@@ -24,23 +25,10 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
           const scale = Math.min(780 / bitmap.width, 560 / bitmap.height, 2);
           const width = Math.round(bitmap.width * scale);
           const height = Math.round(bitmap.height * scale);
-          context.fillStyle = "white";
-          context.fillRect(0, 0, canvas.width, canvas.height);
+          const stream = window.qrwardenTestStream(canvas, 12);
           context.imageSmoothingEnabled = false;
           context.drawImage(bitmap, Math.floor((960 - width) / 2), Math.floor((720 - height) / 2), width, height);
           bitmap.close();
-          const stream = canvas.captureStream(12);
-          const track = stream.getVideoTracks()[0]!;
-          let frames = 0;
-          const timer = window.setInterval(() => {
-            if (track.readyState === "ended") {
-              clearInterval(timer);
-              document.body.dataset.camera = "stopped";
-              return;
-            }
-            context.fillStyle = frames++ % 2 ? "#fff" : "#fffffe";
-            context.fillRect(0, 0, 1, 1);
-          }, 83);
           return stream;
         },
       },
@@ -118,12 +106,12 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(page.locator(".result-actions button")).toHaveCount(1);
 });
 
-test("repeated presentation counts cannot confirm a camera result", async ({ page }) => {
+async function startWithHeldPresentation(page: Page): Promise<void> {
   await watchSelectionTransfers(page);
   await supplyFrames(page, pair);
   await page.addInitScript(() => {
     // Keep the real stream and reader. Hold only the presentation counter
-    // constant across several scanner intervals, then allow it to advance.
+    // until the test releases it or the scanner reports a stalled camera.
     let first = 0;
     let repeats = 0;
     const heldCount = (count: number): number => {
@@ -133,7 +121,7 @@ test("repeated presentation counts cannot confirm a camera result", async ({ pag
     };
     const video = HTMLVideoElement.prototype;
     const request = video.requestVideoFrameCallback;
-    if (typeof request === "function") {
+    if (typeof request === "function" && typeof video.cancelVideoFrameCallback === "function") {
       video.requestVideoFrameCallback = function (callback) {
         return request.call(this, (time, metadata) => callback(time, {
           ...metadata, presentedFrames: heldCount(metadata.presentedFrames),
@@ -158,9 +146,28 @@ test("repeated presentation counts cannot confirm a camera result", async ({ pag
   await expect(body).toHaveAttribute("data-repeated", "yes", { timeout: 20_000 });
   await expect(body).toHaveAttribute("data-selections", "1");
   await expect(page.locator(".view-camera video")).toBeVisible();
+}
+
+test("repeated presentation counts cannot confirm a camera result", async ({ page }) => {
+  await startWithHeldPresentation(page);
+  const body = page.locator("body");
   await body.evaluate((element) => { element.dataset.releaseFrame = "yes"; });
   await expect(page.locator("button.selection-option")).toHaveCount(2, { timeout: 20_000 });
   await expect(body).toHaveAttribute("data-camera", "stopped");
+});
+
+test("a stalled presentation discards the first read and resumes on a fresh stream", async ({ page }) => {
+  await startWithHeldPresentation(page);
+  const body = page.locator("body");
+  await expect(page.getByRole("heading", { name: "Camera stopped." })).toBeFocused({ timeout: 10_000 });
+  await expect(body).toHaveAttribute("data-camera", "stopped");
+  await expect(body).toHaveAttribute("data-selections", "1");
+  await expect(page.locator(".view-selection, .view-result, main video")).toHaveCount(0);
+  await body.evaluate((element) => { element.dataset.releaseFrame = "yes"; });
+  await page.getByRole("button", { name: "Resume scanning" }).press("Enter");
+  await expect(page.locator("button.selection-option")).toHaveCount(2, { timeout: 20_000 });
+  await expect(body).toHaveAttribute("data-camera", "stopped");
+  expect(Number(await body.getAttribute("data-selections"))).toBeGreaterThanOrEqual(3);
 });
 
 test("unreadable pairs go to recovery and mixed picks preserve the second number", async ({ page }) => {
@@ -197,16 +204,19 @@ test("unreadable pairs go to recovery and mixed picks preserve the second number
 });
 
 test("a camera frame with no supported choices releases the camera and offers a retry", async ({ page }) => {
+  await watchSelectionTransfers(page);
   await supplyFrames(page, unsupportedPair);
   await gotoControlled(page);
   await page.locator(".source-camera").click();
   await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped", { timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "No supported code found." })).toBeFocused();
+  expect(Number(await page.locator("body").getAttribute("data-selections"))).toBeGreaterThanOrEqual(2);
   await page.getByRole("button", { name: "Try another code" }).click();
   await expect(page.locator(".source-camera")).toBeEnabled();
 });
 
 test("guides sit on the live picture and optional camera controls stay usable", async ({ page }) => {
+  await installCanvasStream(page);
   await page.addInitScript(() => {
     let calls = 0;
     Object.defineProperty(navigator, "mediaDevices", {
@@ -219,8 +229,7 @@ test("guides sit on the live picture and optional camera controls stay usable", 
           const portrait = ++calls < 3;
           canvas.width = portrait ? 540 : 960;
           canvas.height = portrait ? 960 : 540;
-          const context = canvas.getContext("2d", { alpha: false })!;
-          const stream = canvas.captureStream(10);
+          const stream = window.qrwardenTestStream(canvas, 10);
           const track = stream.getVideoTracks()[0]!;
           if (calls > 1) {
             let torch = false;
@@ -248,11 +257,6 @@ test("guides sit on the live picture and optional camera controls stay usable", 
               } },
             });
           }
-          const timer = window.setInterval(() => {
-            if (track.readyState === "ended") return clearInterval(timer);
-            context.fillStyle = context.fillStyle === "#ffffff" ? "#fffffe" : "#ffffff";
-            context.fillRect(0, 0, 1, 1);
-          }, 100);
           return stream;
         },
       },
