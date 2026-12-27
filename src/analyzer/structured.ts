@@ -77,7 +77,7 @@ function unquotedColonIndex(value: string): number {
   return -1;
 }
 
-export function parseDelimitedFields(
+function parseDelimitedFields(
   value: string,
   mode: EscapeMode = "backslash-newline",
 ): ParsedField[] | null {
@@ -454,6 +454,13 @@ const CONTACT_LABELS: Readonly<Record<string, string>> = Object.freeze({
   NOTE: "Note",
 });
 
+// Only the parser knows which decoded values are suitable for optional
+// address hints. Never attach these private inputs to the exported report.
+interface StructuredContent {
+  readonly report: AnalysisReport;
+  readonly addressSources: readonly string[];
+}
+
 interface SelectiveFieldCandidate {
   readonly id: string;
   readonly label: string;
@@ -468,7 +475,8 @@ function selectiveStructuredReport(
   summaryValue: string,
   totalProperties: number,
   candidates: readonly SelectiveFieldCandidate[],
-): AnalysisReport {
+  addressSources: readonly string[],
+): StructuredContent {
   // Probe the exact final budget order used by ensureExactStructuredSource:
   // the masked original is reserved first, followed by the summary and then
   // supported highlights. This makes the omission count deterministic even
@@ -498,10 +506,31 @@ function selectiveStructuredReport(
       collapsed: candidate.collapsed ?? false,
     });
   }
-  return inertReport(kind, fields);
+  return { report: inertReport(kind, fields), addressSources };
 }
 
-function parseCardLines(text: string): AnalysisReport | null {
+const CARD_LINK_PROPERTIES = new Set(["URL", "SOURCE", "PHOTO", "LOGO", "SOUND"]);
+
+function cardTextValue(property: string, encoded: string): string | null {
+  const quotedPrintable = /(?:^|;)ENCODING=(?:QUOTED-PRINTABLE|"QUOTED-PRINTABLE")(?:;|$)/i.test(property);
+  let asciiOnly = false;
+  if (quotedPrintable) {
+    // A declared legacy charset changes how the quoted-printable bytes
+    // read; this decoder speaks only UTF-8, so decline rather than show
+    // text a conforming importer would read differently.
+    const charset = /(?:^|;)CHARSET="?([^;"]*)"?(?:;|$)/i.exec(property)?.[1];
+    if (charset !== undefined && !/^(?:utf-8|us-ascii)$/i.test(charset)) return null;
+    asciiOnly = charset?.toLowerCase() === "us-ascii";
+  }
+  const raw = quotedPrintable
+    ? decodeQuotedPrintable(encoded, asciiOnly)
+    : encoded;
+  if (raw === null) return null;
+  const value = decodeBackslashValue(raw);
+  return value !== null && structuredValueFits(value) ? value : null;
+}
+
+function parseCardLines(text: string): StructuredContent | null {
   const lines = unfoldLines(text);
   if (
     lines === null ||
@@ -511,6 +540,7 @@ function parseCardLines(text: string): AnalysisReport | null {
     return null;
   }
   const candidates: SelectiveFieldCandidate[] = [];
+  const addressSources: string[] = [];
   let totalProperties = 0;
   let formattedNameCount = 0;
   let structuredNameCount = 0;
@@ -552,23 +582,18 @@ function parseCardLines(text: string): AnalysisReport | null {
     }
     if (key === "N") structuredNameCount += 1;
     const label = CONTACT_LABELS[key];
-    if (label === undefined || /(?:^|;)ENCODING=(?:B|BASE64)(?:;|$)/i.test(property)) continue;
-    const quotedPrintable = /(?:^|;)ENCODING=(?:QUOTED-PRINTABLE|"QUOTED-PRINTABLE")(?:;|$)/i.test(property);
-    let asciiOnly = false;
-    if (quotedPrintable) {
-      // A declared legacy charset changes how the quoted-printable bytes
-      // read; this decoder speaks only UTF-8, so decline rather than show
-      // text a conforming importer would read differently.
-      const charset = /(?:^|;)CHARSET="?([^;"]*)"?(?:;|$)/i.exec(property)?.[1];
-      if (charset !== undefined && !/^(?:utf-8|us-ascii)$/i.test(charset)) return null;
-      asciiOnly = charset?.toLowerCase() === "us-ascii";
+    // Link properties may supply a private hint without becoming highlights.
+    // Decode them by the same rules as notes. A skipped property never makes
+    // an otherwise valid card fail, nor is its raw spelling used as a URL.
+    if (label === undefined && !CARD_LINK_PROPERTIES.has(key)) continue;
+    if (/(?:^|;)ENCODING=(?:B|BASE64|"B"|"BASE64")(?:;|$)/i.test(property)) continue;
+    const value = cardTextValue(property, line.slice(colon + 1));
+    if (label === undefined) {
+      if (value !== null) addressSources.push(value);
+      continue;
     }
-    const raw = quotedPrintable
-      ? decodeQuotedPrintable(line.slice(colon + 1), asciiOnly)
-      : line.slice(colon + 1);
-    if (raw === null) return null;
-    const value = decodeBackslashValue(raw);
-    if (value === null || !structuredValueFits(value)) return null;
+    if (value === null) return null;
+    addressSources.push(value);
     if (key === "FN") {
       if (value === "") return null;
       formattedNameCount += 1;
@@ -596,18 +621,24 @@ function parseCardLines(text: string): AnalysisReport | null {
     "vCard contact",
     totalProperties,
     candidates,
+    addressSources,
   );
 }
 
-function parseMecard(text: string): AnalysisReport | null {
+function parseMecard(text: string): StructuredContent | null {
   if (!text.toUpperCase().startsWith("MECARD:")) return null;
   const parsed = parseDelimitedFields(text.slice(7));
   if (parsed === null) return null;
   const candidates: SelectiveFieldCandidate[] = [];
+  const addressSources: string[] = [];
   for (const item of parsed) {
     const label = CONTACT_LABELS[item.key];
-    if (label === undefined) continue;
+    if (label === undefined) {
+      if (item.key === "URL" && structuredValueFits(item.value)) addressSources.push(item.value);
+      continue;
+    }
     if (!structuredValueFits(item.value)) return null;
+    addressSources.push(item.value);
     candidates.push({
       id: `${item.key.toLowerCase()}-${candidates.length}`,
       label,
@@ -630,6 +661,7 @@ function parseMecard(text: string): AnalysisReport | null {
     "MECARD contact",
     parsed.length,
     candidates,
+    addressSources,
   );
 }
 
@@ -641,7 +673,7 @@ const CALENDAR_LABELS: Readonly<Record<string, string>> = Object.freeze({
   DESCRIPTION: "Description",
 });
 
-function parseCalendar(text: string): AnalysisReport | null {
+function parseCalendar(text: string): StructuredContent | null {
   const lines = unfoldLines(text);
   const first = lines?.[0]?.toUpperCase();
   if (lines === null || (first !== "BEGIN:VCALENDAR" && first !== "BEGIN:VEVENT")) {
@@ -653,6 +685,7 @@ function parseCalendar(text: string): AnalysisReport | null {
   let eventCount = 0;
   let totalProperties = 0;
   const candidates: SelectiveFieldCandidate[] = [];
+  const addressSources: string[] = [];
   let expandedTotal = 0;
   for (const [index, line] of lines.entries()) {
     const upper = line.toUpperCase();
@@ -707,9 +740,14 @@ function parseCalendar(text: string): AnalysisReport | null {
     const property = line.slice(0, colon);
     const key = property.split(";", 1)[0]?.toUpperCase() ?? "";
     const label = CALENDAR_LABELS[key];
-    if (label === undefined) continue;
+    if (label === undefined && key !== "URL") continue;
     const value = decodeBackslashValue(line.slice(colon + 1));
+    if (label === undefined) {
+      if (value !== null && structuredValueFits(value)) addressSources.push(value);
+      continue;
+    }
     if (value === null || !structuredValueFits(value)) return null;
+    addressSources.push(value);
     const parameterSeparator = property.indexOf(";");
     const contextualValue =
       (key === "DTSTART" || key === "DTEND") && parameterSeparator >= 0
@@ -733,6 +771,7 @@ function parseCalendar(text: string): AnalysisReport | null {
     "Calendar entry",
     totalProperties,
     candidates,
+    addressSources,
   );
 }
 
@@ -1066,7 +1105,11 @@ function parseApplicationUri(text: string): AnalysisReport | null {
 }
 
 /** Ordered structured-payload registry after the HTTP(S) parser. */
-export function analyzeStructuredText(text: string): AnalysisReport | null {
+export function analyzeStructuredText(text: string): StructuredContent | null {
+  const privateContent = (report: AnalysisReport | null = null): StructuredContent => ({
+    report: report ?? maskedUnparsedSensitiveReport(text),
+    addressSources: [],
+  });
   // Padding can prevent a recognized personal payload from parsing. Do
   // not silently strip it and act on a different string, or let it opt a
   // secret out of masking. Preserve the entire original for review.
@@ -1074,30 +1117,45 @@ export function analyzeStructuredText(text: string): AnalysisReport | null {
   // This covers the same scheme grammar as parseApplicationUri, including
   // non-web app links and any future payment schemes.
   if (unpadded !== text && /^[a-z][a-z0-9+.-]*:/i.test(unpadded)) {
-    return maskedUnparsedSensitiveReport(text);
+    return privateContent();
   }
   if (/^WIFI:/i.test(text)) {
-    return parseWifi(text) ?? maskedUnparsedSensitiveReport(text);
+    return privateContent(parseWifi(text));
   }
   if (/^(?:otpauth|otpauth-migration):/i.test(text)) {
-    return parseOtp(text) ?? maskedUnparsedSensitiveReport(text);
+    return privateContent(parseOtp(text));
   }
   if (/^DPP:/i.test(text)) {
-    return parseDpp(text) ?? maskedUnparsedSensitiveReport(text);
+    return privateContent(parseDpp(text));
   }
   if (/^BEGIN:VCARD(?:\r?\n|\r)/i.test(text)) {
-    return parseCardLines(text) ?? maskedUnparsedSensitiveReport(text);
+    return parseCardLines(text) ?? privateContent();
   }
   if (/^MECARD:/i.test(text)) {
-    return parseMecard(text) ?? maskedUnparsedSensitiveReport(text);
+    return parseMecard(text) ?? privateContent();
   }
   if (/^BEGIN:(?:VCALENDAR|VEVENT)(?:\r?\n|\r)/i.test(text)) {
-    return parseCalendar(text) ?? maskedUnparsedSensitiveReport(text);
+    return parseCalendar(text) ?? privateContent();
   }
-  // A failed parse of a recognized personal-data scheme must not fall back to
-  // plain unmasked text; the colon keeps ordinary prose like "smsomething" out.
-  if (/^(?:sms|smsto|mms|mmsto|mailto|tel|geo):/i.test(text)) {
-    return parseApplicationUri(text) ?? maskedUnparsedSensitiveReport(text);
+  const report = parseApplicationUri(text);
+  if (report === null) {
+    // A malformed personal URI must not become ordinary prose.
+    return /^(?:sms|smsto|mms|mmsto|mailto|tel|geo):/i.test(text) ? privateContent() : null;
   }
-  return parseApplicationUri(text);
+  if (report.kind === "sms" || report.kind === "email") {
+    const body = report.displayFields.find((field) => field.id === "body" && !field.sensitive);
+    return { report, addressSources: body === undefined ? [] : [body.actionValue] };
+  }
+  if (report.kind === "custom-uri" && /^MEBKM:/iu.test(text)) {
+    const fields = parseDelimitedFields(text.slice(6));
+    const addresses = fields?.filter(({ key }) => key === "URL" || key === "TITLE");
+    return { report, addressSources: addresses?.map((field) => field.value) ?? [] };
+  }
+  // A spaced note is still masked, even when it carries an explicit
+  // address. Protected formats and failed parses were handled above.
+  if ((report.kind === "text" && /^[a-z][a-z0-9+.-]*:[ \t]+/iu.test(text)) ||
+      (report.kind === "custom-uri" && /^URL:/iu.test(text))) {
+    return { report, addressSources: [text] };
+  }
+  return privateContent(report);
 }

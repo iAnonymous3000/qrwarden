@@ -1,6 +1,5 @@
 import { ANALYZER_LIMITS } from "./limits";
 import { createReport, signal } from "./report";
-import { parseDelimitedFields } from "./structured";
 import type { AnalysisReport, AnalysisSignal } from "./types";
 
 const MAX_SHOWN_HOSTS = 3;
@@ -59,7 +58,11 @@ function* webSources(url: URL): Iterable<string> {
 
 // One pass over explicit web addresses. Do not infer schemes, recursively
 // decode parameters, resolve destinations, or turn a candidate into an action.
-function candidateHosts(report: AnalysisReport, text: string): string[] {
+function candidateHosts(
+  report: AnalysisReport,
+  text: string,
+  addressSources: readonly string[],
+): string[] {
   if (text.length > ANALYZER_LIMITS.expandedBytes) return [];
   const trimmed = text.trimStart();
   const outer = report.kind === "web-url" ? report.canonicalHref : undefined;
@@ -71,27 +74,9 @@ function candidateHosts(report: AnalysisReport, text: string): string[] {
     // Multiple addresses separated by spaces can fail to parse as one URL.
     // Keep the inspection-only decision and show possible hosts separately.
     sources = [text];
-  } else if (report.kind === "sms" || report.kind === "email") {
-    // Inspect only the successfully parsed body, never recipients, omitted
-    // headers, or the masked source. The parser already decoded it once.
-    const body = report.displayFields.find((field) => field.id === "body" && !field.sensitive);
-    if (body === undefined) return [];
-    sources = [body.actionValue];
-  } else if (
-    (report.kind === "contact" && /^MECARD:/iu.test(text)) ||
-    (report.kind === "custom-uri" && /^MEBKM:/iu.test(text))
-  ) {
-    // Use the format's actual field boundaries, including escaped semicolons.
-    const fields = parseDelimitedFields(text.slice(text.indexOf(":") + 1));
-    sources = fields?.map((field) => field.value) ?? [];
-  } else if (report.kind === "contact" || report.kind === "calendar") {
-    sources = [text.replace(/\r?\n[ \t]/gu, "")];
-  } else if (
-    (report.kind === "text" && !report.displayFields.some((field) => field.sensitive)) ||
-    (report.kind === "custom-uri" && /^URL:/iu.test(text))
-  ) {
-    sources = [text];
-  } else return [];
+  } else {
+    sources = addressSources;
+  }
 
   // In a decoded URL component even spaces and punctuation can be part of
   // login text before @. Keep the whole candidate until the next address.
@@ -117,7 +102,11 @@ function candidateHosts(report: AnalysisReport, text: string): string[] {
   return hosts;
 }
 
-function linkContext(report: AnalysisReport, text: string): AnalysisSignal | null {
+function linkContext(
+  report: AnalysisReport,
+  text: string,
+  addressSources: readonly string[],
+): AnalysisSignal | null {
   // These are literal prefixes, not validation of a request or of the app
   // that would handle it. Never examine or display the parameter values.
   if (report.kind === "custom-uri") {
@@ -131,7 +120,7 @@ function linkContext(report: AnalysisReport, text: string): AnalysisSignal | nul
     }
   }
 
-  const hosts = candidateHosts(report, text);
+  const hosts = candidateHosts(report, text, addressSources);
   if (hosts.length === 0) return null;
   const omitted = Math.max(0, hosts.length - MAX_SHOWN_HOSTS);
   const description = report.kind === "web-url" && report.canonicalHref !== undefined
@@ -144,8 +133,12 @@ function linkContext(report: AnalysisReport, text: string): AnalysisSignal | nul
   };
 }
 
-export function addLinkContext(report: AnalysisReport, text: string): AnalysisReport {
-  const context = linkContext(report, text);
+export function addLinkContext(
+  report: AnalysisReport,
+  text: string,
+  addressSources: readonly string[] = [],
+): AnalysisReport {
+  const context = linkContext(report, text, addressSources);
   if (context === null) return report;
   return createReport({
     ...report,

@@ -164,6 +164,50 @@ describe("context without implicit actions", () => {
     }
   });
 
+  it.each(["Note: read ", "Alice.Smith: "])("checks spaced prose in %s without revealing the prefix", (prefix) => {
+    const report = analyzeText(prefix + address);
+    expect(report.kind).toBe("text");
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.displayFields[0]).toMatchObject({ masked: true, sensitive: true });
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/Note:|Alice|Smith|books|PRIVATE|chapter/iu);
+  });
+
+  it.each([
+    "WIFI:S:Personal;P: " + address,
+    "DPP: " + address,
+    "otpauth: " + address,
+    "mailto: " + address + "?body=x&body=y",
+    "sms: " + address,
+    "myapp:token " + address,
+    "  Note: " + address,
+    "MECARD:N:Sam;X-TOKEN:" + address + ";;",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Sam\r\nX-TOKEN:" + address + "\r\nEND:VCARD",
+    "BEGIN:VEVENT\r\nSUMMARY:Sam\r\nBEGIN:VALARM\r\nDESCRIPTION:" + address + "\r\nEND:VALARM\r\nEND:VEVENT",
+  ])("keeps unparsed private fields outside the host preview in %s", (text) => {
+    const report = analyzeText(text);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.signals.some((s) => s.code === "embedded-address")).toBe(false);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter/);
+  });
+
+  it.each(["NOTE", "URL"])("uses the same decoded vCard %s value for host context", (key) => {
+    const source = [
+      "BEGIN:VCARD", "VERSION:2.1", "N:Smith", "FN:Sample",
+      key + ';ENCODING="QUOTED-PRINTABLE":https://books.example.org=2Fuser@outer.example',
+      "END:VCARD",
+    ].join("\r\n");
+    const report = analyzeText(source);
+    expect(report.kind).toBe("contact");
+    expect(report.actionPolicy).toBe("inspect-only");
+    if (key === "NOTE") {
+      expect(report.displayFields.some((field) => field.actionValue === "https://books.example.org/user@outer.example"))
+        .toBe(true);
+    }
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/books|outer|user@|Smith/iu);
+  });
+
   it.each([
     "See <https://books.example.org>",
     'Read "https://books.example.org"',

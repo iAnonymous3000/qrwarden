@@ -72,10 +72,12 @@ Single-code inputs keep the analyzer's original policy.
    a navigation target from a rendered label. A shortened original
    requires confirmation with the full target before opening.
    `reportText.ts` handles visible text and the separate redacted summary.
-   A possible embedded address in a path, query value, fragment, message
-   or card is a clue. Look for explicit HTTP(S) addresses within the input
-   limit, without following them or recursively decoding their contents. The preview
-   shows at most three hostnames on request. It cannot establish a
+   An explicit HTTP(S) address in a path, query name or value, fragment,
+   note, message body or card is a clue. Use the parser's decoded values
+   for supported fields and link properties. Keep credentials, unparsed
+   personal data and unsupported fields out of the search. Never follow
+   a link or recursively decode its contents. The preview shows at most
+   three hostnames on request within the input limit. It cannot establish a
    redirect. Only the outer link can ever be the navigation target.
 4. `src/action/` checks the live report and user activation at the
    action boundary. A confirmation is single use. An allowed web action

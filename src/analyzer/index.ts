@@ -204,11 +204,17 @@ function reportForDecodedText(
   if (contentType !== "Text") return binaryReport(rawBytes);
 
   const url = analyzeHttpUrl(text);
-  if (url !== null) return url;
+  if (url !== null) return addLinkContext(url, text);
   const structured = analyzeStructuredText(text);
-  if (structured !== null) return ensureExactStructuredSource(structured, text);
+  if (structured !== null) {
+    const report = ensureExactStructuredSource(structured.report, text);
+    // A budget fallback has lost the parsed fields. Discard their hints too.
+    return report.kind === structured.report.kind
+      ? addLinkContext(report, text, structured.addressSources)
+      : report;
+  }
   if (text === "") return emptyReport();
-  return textReport(text);
+  return addLinkContext(textReport(text), text, [text]);
 }
 
 function appendAssumedIso88591Signal(
@@ -254,7 +260,7 @@ export function analyzeDecodeResult(input: AnalyzerInput): AnalysisReport {
     decoding.text,
     input.rawBytes,
   );
-  return appendAssumedIso88591Signal(addLinkContext(report, decoding.text), decoding);
+  return appendAssumedIso88591Signal(report, decoding);
 }
 
 function frozenBytesForText(text: string): AnalyzerFrozenBytes {
