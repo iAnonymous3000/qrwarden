@@ -1,37 +1,9 @@
+import { LINK_SHORTENERS } from "../data/domainNamesSnapshot";
 import { registrableDomain } from "./publicSuffix";
 
-/**
- * Registrable domains whose primary function is redirecting visitors to an
- * arbitrary destination chosen by whoever created the short link. The list is
- * first-party pinned data: only widely documented general-purpose shortening
- * services (including QR-focused ones) qualify, never domains that merely
- * happen to be short. Matching is evidence, not reputation — the signal states
- * that the destination is hidden, not that it is harmful.
- */
-const LINK_SHORTENER_DOMAINS: ReadonlySet<string> = new Set([
-  "bit.do",
-  "bit.ly",
-  "buff.ly",
-  "cutt.ly",
-  "dlvr.it",
-  "goo.gl",
-  "is.gd",
-  "j.mp",
-  "lnkd.in",
-  "me-qr.com",
-  "ow.ly",
-  "qrco.de",
-  "rb.gy",
-  "rebrand.ly",
-  "s.id",
-  "shorturl.at",
-  "t.co",
-  "t.ly",
-  "tiny.cc",
-  "tinyurl.com",
-  "trib.al",
-  "v.gd",
-]);
+// Includes legacy shorteners used by printed codes. The review record
+// explains each entry, without claiming a particular URL still redirects.
+const LINK_SHORTENER_DOMAINS: ReadonlySet<string> = new Set(LINK_SHORTENERS);
 
 /**
  * Returns the matched shortener domain for an ASCII hostname, or null. The

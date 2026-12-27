@@ -1,3 +1,4 @@
+import { IANA_SPECIAL_USE_DOMAINS } from "../data/domainNamesSnapshot";
 import { IANA_SPECIAL_PURPOSE_SNAPSHOT } from "../data/ianaSpecialPurposeSnapshot";
 
 export interface IpClassification {
@@ -10,35 +11,6 @@ export interface IpClassification {
   readonly scope?: "loopback";
 }
 
-// Pinned from the IANA Special-Use Domain Names registry captured 2026-05-22.
-// The registry designates each listed name and all of its subdomains. More
-// specific local names below retain their plain-language category labels.
-const IANA_SPECIAL_USE_SUFFIXES: readonly string[] = Object.freeze([
-  "alt",
-  "6tisch.arpa",
-  "eap.arpa",
-  "eap-noob.arpa",
-  "10.in-addr.arpa",
-  ...Array.from({ length: 16 }, (_, index) => `${index + 16}.172.in-addr.arpa`),
-  "254.169.in-addr.arpa",
-  "170.0.0.192.in-addr.arpa",
-  "171.0.0.192.in-addr.arpa",
-  "168.192.in-addr.arpa",
-  "8.e.f.ip6.arpa",
-  "9.e.f.ip6.arpa",
-  "a.e.f.ip6.arpa",
-  "b.e.f.ip6.arpa",
-  "ipv4only.arpa",
-  "resolver.arpa",
-  "service.arpa",
-  "example",
-  "example.com",
-  "example.net",
-  "example.org",
-  "invalid",
-  "onion",
-  "test",
-]);
 function parseIpv4(value: string): number | null {
   const parts = value.split(".");
   if (parts.length !== 4) return null;
@@ -201,17 +173,23 @@ interface LocalHostname {
 export function classifyLocalHostname(hostname: string): LocalHostname | null {
   const value = hostname.toLowerCase().replace(/\.$/, "");
   if (value === "") return null;
-  if (value === "localhost" || value.endsWith(".localhost")) return { category: "Localhost", scope: "loopback" };
-  if (value === "local" || value.endsWith(".local")) return { category: "Multicast DNS .local" };
-  if (value === "home.arpa" || value.endsWith(".home.arpa")) return { category: "Home network home.arpa" };
-  const specialUse = IANA_SPECIAL_USE_SUFFIXES.find(
+  // The IANA registry covers each listed domain and all its subdomains.
+  const specialUse = IANA_SPECIAL_USE_DOMAINS.suffixes.find(
     (suffix) => value === suffix || value.endsWith(`.${suffix}`),
   );
   if (specialUse !== undefined) {
-    const category = `IANA special-use ${specialUse}`;
+    if (specialUse === "localhost") return { category: "Localhost", scope: "loopback" };
+    if (specialUse === "local") return { category: "Multicast DNS .local" };
+    if (specialUse === "home.arpa") return { category: "Home network home.arpa" };
+    const deprecated = IANA_SPECIAL_USE_DOMAINS.deprecated.includes(specialUse);
+    const category = `IANA special-use ${specialUse}${deprecated ? " (deprecated)" : ""}`;
     return specialUse === "example" || specialUse.startsWith("example.")
       ? { category, scope: "example" }
       : { category };
+  }
+  // Separately reserved by the ICANN Board on 2024-07-29 for private use.
+  if (value === "internal" || value.endsWith(".internal")) {
+    return { category: "Private-use .internal (ICANN)" };
   }
   if (!value.includes(".")) return { category: "Dotless hostname" };
   return null;

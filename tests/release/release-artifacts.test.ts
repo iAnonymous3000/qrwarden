@@ -62,7 +62,7 @@ async function analyzerDataFixture(): Promise<string> {
 }
 
 describe("analyzer data release components", () => {
-  it("loads exactly the three hash-pinned data components in canonical order", async () => {
+  it("loads exactly the four hash-pinned third-party data components in canonical order", async () => {
     const components = (await loadAnalyzerDataComponents(projectRoot)) as AnalyzerDataComponent[];
 
     expect(
@@ -82,6 +82,12 @@ describe("analyzer data release components", () => {
         licenseTextSha256: "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
       },
       {
+        purl: "pkg:generic/iana-special-use-domain-names@2026-12-10",
+        licenseExpression: "CC0-1.0",
+        contentSha256: "f105b9578569ce66c363127a0a0cfe0caa838dbfe920441b82112c6c064f9e68",
+        licenseTextSha256: "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      },
+      {
         purl: "pkg:generic/public-suffix-list@2026-12-23_14-22-00_UTC",
         licenseExpression: "MPL-2.0",
         contentSha256: "1e517643606d13f3eff2f0b10e76e2617a257784f0737cd1e75e11134b6b52c7",
@@ -94,8 +100,12 @@ describe("analyzer data release components", () => {
         licenseTextSha256: "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
       },
     ]);
-    expect(new Set(components.map(({ purl }) => purl)).size).toBe(3);
+    expect(new Set(components.map(({ purl }) => purl)).size).toBe(4);
     expect(components.every(({ sourceUrls }) => sourceUrls.length > 0)).toBe(true);
+    expect(components[1]).toMatchObject({
+      captured: "2026-12-27",
+      sourceUrls: ["https://www.iana.org/assignments/special-use-domain-names/special-use-domain.csv"],
+    });
   });
 
   it("fails closed when source bytes, aggregate hashes, licenses, or provenance drift", async () => {
@@ -117,6 +127,15 @@ describe("analyzer data release components", () => {
       "IANA provenance keys must be exactly",
     );
     await restore("data-src/iana/provenance.json");
+
+    const domainsFile = "data-src/iana/special-use-domain.csv";
+    const raw = await readFile(path.join(root, domainsFile));
+    raw[0] = 0x20;
+    await writeFile(path.join(root, domainsFile), raw);
+    await expect(loadAnalyzerDataComponents(root)).rejects.toThrow(
+      "IANA domain CSV SHA-256 differs from provenance",
+    );
+    await restore(domainsFile);
 
     const unicodeProvenanceFile = path.join(root, "data-src/unicode/provenance.json");
     const unicodeProvenance = JSON.parse(await readFile(unicodeProvenanceFile, "utf8"));
@@ -272,7 +291,7 @@ describe("CycloneDX normalization", () => {
     expect(first.serialNumber).toBe("urn:uuid:075a3f23-6efe-55eb-89f0-6b36da0a0afe");
     expect(first.metadata.timestamp).toBe("2023-11-14T22:13:20.000Z");
     expect(first.metadata.tools.components).toHaveLength(1);
-    expect(first.components).toHaveLength(4);
+    expect(first.components).toHaveLength(5);
     const components = first.components as CycloneDxComponent[];
     const analyzerComponents = components.filter(({ purl }) => purl.startsWith("pkg:generic/"));
     expect(analyzerComponents.map(({ purl }) => purl)).toEqual(
@@ -463,7 +482,7 @@ describe("license report", () => {
     const shuffled = await generate([...descriptors].reverse());
 
     expect(shuffled).toBe(canonical);
-    expect(canonical).toContain("dependency-count: 4");
+    expect(canonical).toContain("dependency-count: 5");
     for (const { purl, licenseExpression, licenseTextSha256 } of descriptors) {
       expect(canonical).toContain(`purl: ${purl}`);
       expect(canonical).toContain(`license-expression: ${licenseExpression}`);

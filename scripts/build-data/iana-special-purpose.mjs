@@ -301,6 +301,23 @@ export function renderIanaSnapshot(ipv4, ipv6, provenance, files) {
   return `export interface Ipv4SpecialRange {\n  readonly prefix: string;\n  readonly bits: number;\n  readonly category: string;\n  readonly globallyReachable: boolean;\n}\n\nexport interface Ipv6SpecialRange {\n  readonly prefix: string;\n  readonly bits: number;\n  readonly category: string;\n  readonly globallyReachable: boolean;\n}\n\n/**\n * Generated from IANA protocol registry data made available under CC0-1.0.\n * See data-src/iana/provenance.json. Do not edit manually.\n */\nexport const IANA_SPECIAL_PURPOSE_SNAPSHOT = Object.freeze({\n  sourceV4: ${JSON.stringify(v4Special.sourceUrl)},\n  sourceV6: ${JSON.stringify(v6Special.sourceUrl)},\n  supplementalSourceV4: ${JSON.stringify(v4Address.sourceUrl)},\n  supplementalSourceV6: ${JSON.stringify(v6Address.sourceUrl)},\n  sourceVersionV4: ${JSON.stringify(v4Special.sourceVersion)},\n  sourceVersionV6: ${JSON.stringify(v6Special.sourceVersion)},\n  sourceSha256V4: ${JSON.stringify(v4Special.sha256)},\n  sourceSha256V6: ${JSON.stringify(v6Special.sha256)},\n  sourceSetSha256: ${JSON.stringify(provenance.sourceSetSha256)},\n  captured: ${JSON.stringify(provenance.captured)},\n  completeness: "complete" as const,\n  ipv4: ${renderRanges(ipv4)},\n  ipv6: ${renderRanges(ipv6)},\n});\n`;
 }
 
+export async function verifyIanaLicense(license) {
+  assertExactKeys(
+    license,
+    ["expression", "termsUrl", "textUrl", "file", "byteLength", "sha256"],
+    "IANA license provenance",
+  );
+  invariant(license.expression === "CC0-1.0", "IANA license expression is invalid");
+  invariant(license.termsUrl === "https://www.iana.org/help/licensing-terms", "IANA license terms URL is invalid");
+  invariant(
+    license.textUrl === "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+    "IANA license text URL is invalid",
+  );
+  invariant(license.file === "CC0-1.0.txt", "IANA license file is invalid");
+  const text = await readVerifiedUtf8(SOURCE_DIRECTORY, license, "IANA license");
+  invariant(text.startsWith("Creative Commons Legal Code\n\nCC0 1.0 Universal\n"), "IANA CC0 text is invalid");
+}
+
 function validateProvenance(value) {
   assertExactKeys(
     value,
@@ -311,18 +328,6 @@ function validateProvenance(value) {
   invariant(value.dataset === "IANA IP registries used by QRWarden", "IANA provenance dataset is invalid");
   invariant(DATE.test(value.captured), "IANA provenance capture date is invalid");
   invariant(SHA256.test(value.sourceSetSha256), "IANA source-set SHA-256 is invalid");
-  assertExactKeys(
-    value.license,
-    ["expression", "termsUrl", "textUrl", "file", "byteLength", "sha256"],
-    "IANA license provenance",
-  );
-  invariant(value.license.expression === "CC0-1.0", "IANA license expression is invalid");
-  invariant(value.license.termsUrl === "https://www.iana.org/help/licensing-terms", "IANA license terms URL is invalid");
-  invariant(
-    value.license.textUrl === "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
-    "IANA license text URL is invalid",
-  );
-  invariant(value.license.file === "CC0-1.0.txt", "IANA license file is invalid");
   invariant(Array.isArray(value.files) && value.files.length === Object.keys(EXPECTED_FILES).length, "IANA provenance file inventory is incomplete");
   const files = new Map();
   for (const [index, entry] of value.files.entries()) {
@@ -361,8 +366,7 @@ export async function buildIanaSpecialPurposeSnapshot({ check = false } = {}) {
     sourceSet.digest("hex") === validated.provenance.sourceSetSha256,
     "IANA aggregate source-set SHA-256 does not match provenance",
   );
-  const license = await readVerifiedUtf8(SOURCE_DIRECTORY, validated.provenance.license, "IANA license");
-  invariant(license.startsWith("Creative Commons Legal Code\n\nCC0 1.0 Universal\n"), "IANA CC0 text is invalid");
+  await verifyIanaLicense(validated.provenance.license);
   for (const pair of [
     ["ipv4-special-csv", "ipv4-special-xml"],
     ["ipv6-special-csv", "ipv6-special-xml"],

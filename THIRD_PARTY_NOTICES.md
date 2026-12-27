@@ -22,7 +22,7 @@ The vendored Public Suffix List and its generated analyzer snapshot derive from 
 
 ## IANA protocol registries
 
-The vendored IANA IPv4 and IPv6 registry data is covered by the [joint IANA/IETF registry-data statement](https://www.iana.org/help/licensing-terms), which applies the Creative Commons CC0 1.0 public-domain dedication and its accompanying disclaimer to the protocol registries. A verified offline copy of the legal code is stored at [data-src/iana/CC0-1.0.txt](data-src/iana/CC0-1.0.txt).
+The [joint IANA/IETF registry-data statement](https://www.iana.org/help/licensing-terms) applies the Creative Commons CC0 1.0 public-domain dedication and accompanying disclaimer to the protocol registries. QRWarden includes the [IPv4 and IPv6 registries](data-src/iana/provenance.json) and [Special-Use Domain Names registry](data-src/iana/special-use-provenance.json). A verified offline copy of the legal code is stored at [data-src/iana/CC0-1.0.txt](data-src/iana/CC0-1.0.txt).
 
 ## Unicode Data Files
 

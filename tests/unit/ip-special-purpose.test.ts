@@ -1,6 +1,10 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
 
+import { analyzeText } from "../../src/analyzer";
 import { classifyIp, classifyLocalHostname } from "../../src/analyzer/ip";
+import { IANA_SPECIAL_USE_DOMAINS } from "../../src/data/domainNamesSnapshot";
 import { IANA_SPECIAL_PURPOSE_SNAPSHOT } from "../../src/data/ianaSpecialPurposeSnapshot";
 
 describe("complete IANA special-purpose snapshot", () => {
@@ -69,11 +73,41 @@ describe("complete IANA special-purpose snapshot", () => {
 });
 
 describe("special-use hostname classification", () => {
+  it("covers every vendored name and its subdomains without absorbing the separate ICANN rule", async () => {
+    const csv = await readFile(new URL("../../data-src/iana/special-use-domain.csv", import.meta.url), "utf8");
+    const names = csv.trimEnd().split("\r\n").slice(1).map((line) => line.split(/\.(?:,| )/u, 1)[0]!);
+    expect(names).toHaveLength(43);
+    expect([...IANA_SPECIAL_USE_DOMAINS.suffixes].sort()).toEqual(names.sort());
+    expect(names).not.toContain("internal");
+    for (const name of names) {
+      const exact = classifyLocalHostname(name);
+      expect(exact).not.toBeNull();
+      expect(classifyLocalHostname("EXAMPLE." + name.toUpperCase() + ".")).toEqual(exact);
+      expect(classifyLocalHostname(name + ".ordinary.org")).toBeNull();
+      const report = analyzeText("https://service." + name + "/");
+      expect(report.actionPolicy).toBe("confirm-web");
+      expect(report.signals.map((signal) => signal.code)).toContain("local-or-special-destination");
+    }
+  });
+
+  it("requires confirmation for .internal names only on complete label boundaries", () => {
+    for (const host of ["internal", "router.internal", "PRINTER.Internal."]) {
+      const report = analyzeText("https://" + host + "/");
+      expect(report.actionPolicy).toBe("confirm-web");
+      expect(report.displayFields.find((field) => field.id === "destination-category")?.value)
+        .toBe("Private-use .internal (ICANN)");
+    }
+    expect(classifyLocalHostname("router.notinternal")).toBeNull();
+    expect(classifyLocalHostname("router.internal.ordinary.org")).toBeNull();
+  });
+
   it.each([
     ["router", "Dotless hostname"],
     ["service.onion", "IANA special-use onion"],
     ["name.test", "IANA special-use test"],
     ["resolver.arpa", "IANA special-use resolver.arpa"],
+    ["9.3.3.3.3.eth-addr.arpa", "IANA special-use 9.3.3.3.3.eth-addr.arpa"],
+    ["eap-noob.arpa", "IANA special-use eap-noob.arpa (deprecated)"],
     ["example.com.", "IANA special-use example.com"],
     ["printer.local", "Multicast DNS .local"],
     ["gateway.home.arpa", "Home network home.arpa"],

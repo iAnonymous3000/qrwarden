@@ -16,24 +16,26 @@ const WARN_WITHIN_DAYS = 21;
 export function freshnessReport(data, now) {
   const sources = [
     ["Public Suffix List", data.publicSuffix?.captured],
-    ["IANA special-purpose registries", data.ianaSpecialPurpose?.captured],
+    ["IANA special-purpose IP registries", data.ianaSpecialPurpose?.captured],
+    ["IANA special-use domains", data.ianaSpecialUseDomains?.captured],
+    ["Link-shortener list", data.linkShorteners?.reviewed, "review"],
     ["Unicode security data", data.unicodeSecurity?.captured],
   ];
-  return sources.map(([label, captured]) => {
-    if (typeof captured !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(captured)) {
-      return { label, captured: null, remainingDays: null, state: "invalid" };
+  return sources.map(([label, date, basis = "capture"]) => {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(date)) {
+      return { label, basis, date: null, remainingDays: null, state: "invalid" };
     }
-    const timestamp = Date.parse(`${captured}T00:00:00Z`);
+    const timestamp = Date.parse(`${date}T00:00:00Z`);
     // Date.parse normalizes impossible calendar dates such as February 30.
     if (!Number.isFinite(timestamp) || timestamp > now ||
-        new Date(timestamp).toISOString().slice(0, 10) !== captured) {
-      return { label, captured, remainingDays: null, state: "invalid" };
+        new Date(timestamp).toISOString().slice(0, 10) !== date) {
+      return { label, basis, date, remainingDays: null, state: "invalid" };
     }
     const ageDays = (now - timestamp) / 86_400_000;
     const remainingDays = Math.floor(WINDOW_DAYS - ageDays);
     const state =
       remainingDays < 0 ? "expired" : remainingDays <= WARN_WITHIN_DAYS ? "expiring" : "fresh";
-    return { label, captured, remainingDays, state };
+    return { label, basis, date, remainingDays, state };
   });
 }
 
@@ -44,14 +46,17 @@ async function main() {
 
   for (const entry of report) {
     if (entry.state === "invalid") {
-      process.stderr.write(`data freshness: ${entry.label} capture date is missing or invalid\n`);
+      process.stderr.write(`data freshness: ${entry.label} ${entry.basis} date is missing or invalid\n`);
     } else if (entry.state === "expired") {
+      const action = entry.basis === "review"
+        ? "Review each domain and update data-src/qrwarden/REVIEW.md."
+        : "Compare the upstream source and verify its capture date.";
       process.stderr.write(
-        `data freshness: ${entry.label} snapshot from ${entry.captured} is OUTSIDE the ${WINDOW_DAYS}-day release window by ${-entry.remainingDays} days; re-pull the upstream source, update its capture date and provenance in release/data-status.json, then run npm run data:generate before releasing\n`,
+        `data freshness: ${entry.label} ${entry.basis} on ${entry.date} is OUTSIDE the ${WINDOW_DAYS}-day release window by ${-entry.remainingDays} days. ${action} Update provenance and release/data-status.json, then run npm run data:generate before releasing.\n`,
       );
     } else if (entry.state === "expiring") {
       process.stderr.write(
-        `data freshness: ${entry.label} snapshot from ${entry.captured} leaves the release window in ${entry.remainingDays} days\n`,
+        `data freshness: ${entry.label} ${entry.basis} on ${entry.date} leaves the release window in ${entry.remainingDays} days\n`,
       );
     }
   }
@@ -61,7 +66,7 @@ async function main() {
     .reduce((least, entry) => (least === null || entry.remainingDays < least ? entry.remainingDays : least), null);
   process.stdout.write(
     soonest === null
-      ? "checked analyzer data freshness: no valid capture dates\n"
+      ? "checked analyzer data freshness: no valid capture or review dates\n"
       : `checked analyzer data freshness: ${soonest} days of release window remaining\n`,
   );
 }

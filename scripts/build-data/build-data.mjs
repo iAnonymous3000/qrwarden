@@ -1,3 +1,4 @@
+import { buildDomainNamesSnapshot, verifyDomainStatus } from "./domain-names.mjs";
 import { buildIanaSpecialPurposeSnapshot } from "./iana-special-purpose.mjs";
 import { buildPublicSuffixSnapshot } from "./public-suffix.mjs";
 import {
@@ -14,13 +15,16 @@ const UNICODE_PROVENANCE_URL = new URL(
   import.meta.url,
 );
 
-function validateDataStatus(status, psl, iana, unicode, unicodeProvenance) {
+function validateDataStatus(status, psl, iana, domains, unicode, unicodeProvenance) {
   assertExactKeys(
     status,
-    ["schemaVersion", "releaseReady", "publicSuffix", "ianaSpecialPurpose", "unicodeSecurity"],
+    [
+      "schemaVersion", "releaseReady", "publicSuffix", "ianaSpecialPurpose",
+      "ianaSpecialUseDomains", "linkShorteners", "unicodeSecurity",
+    ],
     "release data status",
   );
-  invariant(status.schemaVersion === 2, "release data status schemaVersion must be 2");
+  invariant(status.schemaVersion === 3, "release data status schemaVersion must be 3");
   invariant(status.releaseReady === true, "all analyzer data must be release-ready");
 
   assertExactKeys(
@@ -62,6 +66,8 @@ function validateDataStatus(status, psl, iana, unicode, unicodeProvenance) {
     "release IANA status is not complete",
   );
 
+  verifyDomainStatus(status, domains);
+
   assertExactKeys(
     status.unicodeSecurity,
     ["captured", "unicodeVersion", "sourceSha256", "completeness"],
@@ -87,15 +93,16 @@ function validateDataStatus(status, psl, iana, unicode, unicodeProvenance) {
 }
 
 export async function buildAllDataSnapshots({ check = false } = {}) {
-  const [psl, iana, unicode, unicodeProvenance, status] = await Promise.all([
+  const [psl, iana, domains, unicode, unicodeProvenance, status] = await Promise.all([
     buildPublicSuffixSnapshot({ check }),
     buildIanaSpecialPurposeSnapshot({ check }),
+    buildDomainNamesSnapshot({ check }),
     buildUnicodeSnapshot({ check }),
     readJsonFile(UNICODE_PROVENANCE_URL, "Unicode provenance"),
     readJsonFile(DATA_STATUS_URL, "release data status"),
   ]);
-  validateDataStatus(status, psl, iana, unicode, unicodeProvenance);
-  return { psl, iana, unicode };
+  validateDataStatus(status, psl, iana, domains, unicode, unicodeProvenance);
+  return { psl, iana, domains, unicode };
 }
 
 export async function runDataCommand(arguments_, command = "build-data.mjs") {
@@ -103,7 +110,7 @@ export async function runDataCommand(arguments_, command = "build-data.mjs") {
     throw new Error(`usage: node scripts/build-data/${command} [--check]`);
   }
   const check = arguments_[0] === "--check";
-  const { psl, iana, unicode } = await buildAllDataSnapshots({ check });
+  const { psl, iana, domains, unicode } = await buildAllDataSnapshots({ check });
   const pslRules =
     psl.icannRules.length +
     psl.privateRules.length +
@@ -113,7 +120,7 @@ export async function runDataCommand(arguments_, command = "build-data.mjs") {
     psl.privateExceptionRules.length;
 
   process.stdout.write(
-    `${check ? "verified" : "generated"} pinned analyzer data (${pslRules} PSL rules; ${iana.ipv4.length + iana.ipv6.length} IP ranges; ${unicode.packedByteLength} packed Unicode bytes)\n`,
+    `${check ? "verified" : "generated"} pinned analyzer data (${pslRules} PSL rules, ${iana.ipv4.length + iana.ipv6.length} IP ranges, ${domains.suffixes.length} special-use domains, ${domains.shorteners.length} shorteners, ${unicode.packedByteLength} packed Unicode bytes)\n`,
   );
 }
 

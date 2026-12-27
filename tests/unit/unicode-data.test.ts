@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -18,6 +20,26 @@ import {
 } from "../../src/analyzer/unicodeData";
 
 describe("packed Unicode 17 accessors", () => {
+  it("matches every UnicodeData mark and every non-mark across the scalar range", async () => {
+    // Independent of the generator and packed representation. Unicode 17
+    // lists all Mark characters individually, with no First/Last ranges.
+    const source = await readFile(new URL("../../data-src/unicode/UnicodeData.txt", import.meta.url), "utf8");
+    const marks = new Set<number>();
+    for (const line of source.trimEnd().split("\n")) {
+      const [hex = "", name = "", category] = line.split(";", 3);
+      if (category !== "Mn" && category !== "Mc" && category !== "Me") continue;
+      if (/, (?:First|Last)>$/u.test(name)) throw new Error("Review mark range in UnicodeData");
+      marks.add(Number.parseInt(hex, 16));
+    }
+    expect(marks.size).toBe(2_543);
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      if (isMark(codePoint) !== marks.has(codePoint)) {
+        throw new Error("Mark membership differs at U+" + codePoint.toString(16));
+      }
+    }
+  });
+
   it("publishes immutable source-set metadata", () => {
     expect(UNICODE_DATA_METADATA).toEqual({
       unicodeVersion: "17.0.0",

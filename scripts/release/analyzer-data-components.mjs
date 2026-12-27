@@ -24,6 +24,17 @@ const SOURCE_SET_DOMAINS = Object.freeze({
   iana: "QRWARDEN-IANA-SOURCE-SET-1\0",
   unicode: "QRWARDEN-UNICODE-SOURCE-SET-1\0",
 });
+const IANA_LICENSE = Object.freeze({
+  expression: "CC0-1.0",
+  termsUrl: "https://www.iana.org/help/licensing-terms",
+  textUrl: "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+  file: "CC0-1.0.txt",
+});
+const IANA_IDENTITY = Object.freeze({
+  licenseExpression: IANA_LICENSE.expression,
+  licenseFile: `data-src/iana/${IANA_LICENSE.file}`,
+  licenseTermsUrl: IANA_LICENSE.termsUrl,
+});
 const IANA_ROLES = Object.freeze([
   "ipv4-special-csv",
   "ipv4-special-xml",
@@ -66,12 +77,11 @@ const ANALYZER_IDENTITIES = new Map([
   ],
   [
     "IANA IP Registries",
-    {
-      purlName: "iana-ip-registries",
-      licenseExpression: "CC0-1.0",
-      licenseFile: "data-src/iana/CC0-1.0.txt",
-      licenseTermsUrl: "https://www.iana.org/help/licensing-terms",
-    },
+    { purlName: "iana-ip-registries", ...IANA_IDENTITY },
+  ],
+  [
+    "IANA Special-Use Domain Names",
+    { purlName: "iana-special-use-domain-names", ...IANA_IDENTITY },
   ],
   [
     "Unicode Data Files",
@@ -297,18 +307,7 @@ async function iana(root) {
     provenance.sourceSetSha256,
     "IANA source set",
   );
-  const license = await verifiedLicense(
-    root,
-    "iana",
-    provenance.license,
-    {
-      expression: "CC0-1.0",
-      termsUrl: "https://www.iana.org/help/licensing-terms",
-      textUrl: "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
-      file: "CC0-1.0.txt",
-    },
-    "IANA",
-  );
+  const license = await verifiedLicense(root, "iana", provenance.license, IANA_LICENSE, "IANA");
   return {
     purl: `pkg:generic/iana-ip-registries@${provenance.captured}`,
     name: "IANA IP Registries",
@@ -316,6 +315,32 @@ async function iana(root) {
     captured: provenance.captured,
     contentSha256: provenance.sourceSetSha256,
     sourceUrls,
+    ...license,
+  };
+}
+
+async function ianaDomains(root) {
+  const provenance = await readJson(root, "data-src/iana/special-use-provenance.json", "IANA domain provenance");
+  assertExactKeys(provenance, [
+    "schemaVersion", "dataset", "captured", "sourceLastModified", "sourceUrl", "file", "byteLength", "sha256", "license",
+  ], "IANA domain provenance");
+  assertBase(provenance, "IANA Special-Use Domain Names", "IANA domains");
+  const version = provenance.sourceLastModified;
+  assert(DATE.test(version) && version <= provenance.captured, "IANA domain modification date is invalid");
+  assert(
+    provenance.file === "special-use-domain.csv" &&
+      provenance.sourceUrl === "https://www.iana.org/assignments/special-use-domain-names/special-use-domain.csv",
+    "IANA domain source is invalid",
+  );
+  await verifiedFile(root, "iana", provenance, "IANA domain CSV");
+  const license = await verifiedLicense(root, "iana", provenance.license, IANA_LICENSE, "IANA");
+  return {
+    purl: `pkg:generic/iana-special-use-domain-names@${version}`,
+    name: provenance.dataset,
+    version,
+    captured: provenance.captured,
+    contentSha256: provenance.sha256,
+    sourceUrls: [provenance.sourceUrl],
     ...license,
   };
 }
@@ -446,6 +471,6 @@ export function normalizeAnalyzerDataComponents(components) {
 
 export async function loadAnalyzerDataComponents(projectRoot) {
   const root = path.resolve(projectRoot);
-  const components = await Promise.all([publicSuffix(root), iana(root), unicode(root)]);
+  const components = await Promise.all([publicSuffix(root), iana(root), ianaDomains(root), unicode(root)]);
   return normalizeAnalyzerDataComponents(components);
 }

@@ -54,7 +54,9 @@ export async function readVerifiedUtf8(directoryUrl, entry, label) {
   invariant(bytes.byteLength === entry.byteLength, `${label} byte length does not match provenance`);
   invariant(sha256(bytes) === entry.sha256, `${label} SHA-256 does not match provenance`);
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // Preserve all verified bytes, including a BOM, for the format parser
+    // and any subsequent source-set digest.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (error) {
     throw new Error(`${label} is not valid UTF-8`, { cause: error });
   }

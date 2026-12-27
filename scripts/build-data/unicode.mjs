@@ -245,14 +245,14 @@ function assertRangeOrder(rows, label, { contiguous = false } = {}) {
     );
 }
 
-function mergeRanges(rows, valueKey = "value") {
+function mergeRanges(rows) {
   const output = [];
   for (const row of rows) {
     const previous = output.at(-1);
     if (
       previous !== undefined &&
       previous.end + 1 === row.start &&
-      previous[valueKey] === row[valueKey]
+      previous.value === row.value
     ) {
       previous.end = row.end;
     } else {
@@ -553,7 +553,11 @@ export function parseUnicodeData(text) {
     if (combiningClass !== 0) {
       combiningClasses.push({ ...record, value: combiningClass });
     }
-    if (record.fields[2].startsWith("M")) markRanges.push({ ...record });
+    // The accessor checks membership only. Adjacent marks can differ in
+    // category, combining class and every other field in UnicodeData.
+    if (record.fields[2].startsWith("M")) {
+      markRanges.push({ start: record.start, end: record.end, value: true });
+    }
     const decomposition = record.fields[5];
     if (decomposition !== "" && !decomposition.startsWith("<")) {
       invariant(
@@ -572,7 +576,7 @@ export function parseUnicodeData(text) {
   }
   return {
     combiningClasses: mergeRanges(combiningClasses),
-    markRanges: mergeRanges(markRanges, "fields"),
+    markRanges: mergeRanges(markRanges),
     decompositions,
   };
 }
@@ -1212,6 +1216,7 @@ function buildPackedSnapshot(sources, provenance) {
     tables,
     counts: {
       idnaRanges: idna.length,
+      markRanges: unicodeData.markRanges.length,
       confusables: confusables.length,
       scripts: scripts.length,
       scriptExtensions: scriptExtensions.length,

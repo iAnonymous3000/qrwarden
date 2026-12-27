@@ -5,6 +5,14 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import status from "../../release/data-status.json";
+import {
+  buildDomainNamesSnapshot,
+  parseLinkShorteners,
+  parseSpecialUseDomains,
+  verifyDomainStatus,
+  verifyShortenerReview,
+} from "../../scripts/build-data/domain-names.mjs";
 import {
   buildIanaSpecialPurposeSnapshot,
   parseCsv,
@@ -60,16 +68,19 @@ describe("pinned data generation", () => {
   it("verifies the current generated snapshots without changing them", async () => {
     const pslUrl = new URL("../../src/data/publicSuffixSnapshot.ts", import.meta.url);
     const ianaUrl = new URL("../../src/data/ianaSpecialPurposeSnapshot.ts", import.meta.url);
+    const domainsUrl = new URL("../../src/data/domainNamesSnapshot.ts", import.meta.url);
     const unicodeUrl = new URL("../../src/data/unicodeSnapshot.ts", import.meta.url);
     const before = await Promise.all([
       readFile(pslUrl),
       readFile(ianaUrl),
+      readFile(domainsUrl),
       readFile(unicodeUrl),
     ]);
 
-    const [psl, iana, unicode] = await Promise.all([
+    const [psl, iana, domains, unicode] = await Promise.all([
       buildPublicSuffixSnapshot({ check: true }),
       buildIanaSpecialPurposeSnapshot({ check: true }),
+      buildDomainNamesSnapshot({ check: true }),
       buildUnicodeSnapshot({ check: true }),
     ]);
 
@@ -90,13 +101,27 @@ describe("pinned data generation", () => {
         sha256: "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
       },
     });
+    expect(domains.iana).toMatchObject({
+      captured: "2026-12-27",
+      sourceLastModified: "2026-12-10",
+      sha256: "f105b9578569ce66c363127a0a0cfe0caa838dbfe920441b82112c6c064f9e68",
+      license: iana.provenance.license,
+    });
+    expect(domains.suffixes).toHaveLength(43);
+    expect(domains.deprecated).toEqual(["eap-noob.arpa"]);
+    expect(domains.project).toMatchObject({
+      reviewed: "2026-12-27",
+      sha256: "521f1936b70f490142d72428e57494f6def4bbf0c0220370595f7b4bc0f999b9",
+    });
+    expect(domains.shorteners).toHaveLength(22);
     expect(unicode).toMatchObject({
       sourceSetSha256: "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
-      packedByteLength: 149_508,
+      packedByteLength: 145_077,
     });
     const after = await Promise.all([
       readFile(pslUrl),
       readFile(ianaUrl),
+      readFile(domainsUrl),
       readFile(unicodeUrl),
     ]);
     expect(after).toEqual(before);
@@ -112,6 +137,20 @@ describe("pinned data generation", () => {
       "is not the deterministic generated output",
     );
     await expect(readFile(output, "utf8")).resolves.toBe("stale\n");
+  });
+
+  it("binds the release dates and hashes to the domain registry and review evidence", async () => {
+    const domains = await buildDomainNamesSnapshot({ check: true });
+    expect(() => verifyDomainStatus(status, domains)).not.toThrow();
+    for (const changed of [
+      { ianaSpecialUseDomains: { ...status.ianaSpecialUseDomains, captured: "2026-12-28" } },
+      { ianaSpecialUseDomains: { ...status.ianaSpecialUseDomains, sourceSha256: "1".repeat(64) } },
+      { linkShorteners: { ...status.linkShorteners, reviewed: "2026-12-28" } },
+      { linkShorteners: { ...status.linkShorteners, sourceSha256: "1".repeat(64) } },
+      { linkShorteners: { ...status.linkShorteners, reviewSha256: "1".repeat(64) } },
+    ]) {
+      expect(() => verifyDomainStatus({ ...status, ...changed }, domains)).toThrow("does not match provenance");
+    }
   });
 });
 
@@ -150,6 +189,25 @@ describe("Public Suffix List parser", () => {
 });
 
 describe("IANA registry parser", () => {
+  it("preserves deprecated domains and orders exact suffixes most specific first", () => {
+    const csv = "Name,Reference\r\nexample.,[RFC 1]\r\nold.example. (DEPRECATED),[RFC 2]\r\n";
+    expect(parseSpecialUseDomains(csv)).toEqual({
+      suffixes: ["old.example", "example"], deprecated: ["old.example"],
+    });
+  });
+
+  it.each([
+    "Domain,Reference\nexample.,[RFC 1]\n",
+    "\uFEFFName,Reference\nexample.,[RFC 1]\n",
+    "Name,Reference\nexample.,[RFC 1]\nexample. (DEPRECATED),[RFC 2]\n",
+    "Name,Reference\nexample,[RFC 1]\n",
+    "Name,Reference\nexam..ple.,[RFC 1]\n",
+    "Name,Reference\nexample. (unknown),[RFC 1]\n",
+    "Name,Reference\nexample.,\n",
+  ])("declines an ambiguous or invalid special-use table %s", (csv) => {
+    expect(() => parseSpecialUseDomains(csv)).toThrow();
+  });
+
   it("parses quoted commas/newlines and rejects malformed CSV quoting", () => {
     expect(parseCsv('one,two\r\n"a,b","line 1\r\nline 2"\r\n')).toEqual([
       ["one", "two"],
@@ -208,5 +266,21 @@ describe("IANA registry parser", () => {
         "fixture",
       ),
     ).toThrow("exactly one updated date");
+  });
+});
+
+describe("project link-shortener list", () => {
+  it.each(["example.org\nexample.org\n", "z.org\na.org\n", "https://example.org/\n",
+    "org\n", ".example.org\n", "Example.org\n", "example.org\r\n", "example.org"])(
+    "requires a canonical sorted set of domain names in %s",
+    (text) => expect(() => parseLinkShorteners(text)).toThrow(),
+  );
+
+  it("rejects a changed date, missing source or missing domain in the review", () => {
+    const review = "Reviewed 2026-12-27 UTC.\n| `a.org` | [Source](https://a.org/) |\n";
+    expect(() => verifyShortenerReview(review, "2026-12-27", ["a.org"])).not.toThrow();
+    expect(() => verifyShortenerReview(review, "2026-12-28", ["a.org"])).toThrow("date");
+    expect(() => verifyShortenerReview(review, "2026-12-27", ["a.org", "b.org"])).toThrow("evidence");
+    expect(() => verifyShortenerReview(review.replace("https://", ""), "2026-12-27", ["a.org"])).toThrow("evidence");
   });
 });

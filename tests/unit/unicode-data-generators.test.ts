@@ -21,9 +21,10 @@ describe("Unicode 17 data generation", () => {
 
     expect(generated).toMatchObject({
       idnaRanges: 9_262,
+      markRanges: 327,
       confusables: 6_565,
-      packedByteLength: 149_508,
-      generatedByteLength: 203_971,
+      packedByteLength: 145_077,
+      generatedByteLength: 198_062,
       sourceSetSha256:
         "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
     });

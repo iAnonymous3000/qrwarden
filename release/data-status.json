@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "releaseReady": true,
   "publicSuffix": {
     "captured": "2026-12-26",
@@ -11,6 +11,17 @@
     "sourceVersionV4": "2026-12-08",
     "sourceVersionV6": "2025-10-09",
     "completeness": "complete"
+  },
+  "ianaSpecialUseDomains": {
+    "captured": "2026-12-27",
+    "sourceLastModified": "2026-12-10",
+    "sourceSha256": "f105b9578569ce66c363127a0a0cfe0caa838dbfe920441b82112c6c064f9e68",
+    "completeness": "complete"
+  },
+  "linkShorteners": {
+    "reviewed": "2026-12-27",
+    "sourceSha256": "521f1936b70f490142d72428e57494f6def4bbf0c0220370595f7b4bc0f999b9",
+    "reviewSha256": "7c5d0389a5bc6c19d2e5807bcc4519e7fd9094076eeeeb1612c261f0fe61eb55"
   },
   "unicodeSecurity": {
     "captured": "2026-12-26",

@@ -67,12 +67,12 @@ try {
 
 const data = await readJson("release/data-status.json");
 if (data.releaseReady !== true) errors.push("analyzer data status is not release-ready");
-if (data.schemaVersion !== 2) errors.push("unsupported analyzer data schema");
-for (const { label, state } of freshnessReport(data, Date.now())) {
+if (data.schemaVersion !== 3) errors.push("unsupported analyzer data schema");
+for (const { label, basis, state } of freshnessReport(data, Date.now())) {
   if (state === "invalid") {
-    errors.push(`${label} capture date is missing, invalid or in the future`);
+    errors.push(`${label} ${basis} date is missing, invalid or in the future`);
   } else if (state === "expired") {
-    errors.push(`${label} capture date is outside the 90-day release window`);
+    errors.push(`${label} ${basis} date is outside the 90-day release window`);
   }
 }
 if (
@@ -87,6 +87,19 @@ if (
   !/^\d{4}-\d{2}-\d{2}$/u.test(data.ianaSpecialPurpose?.sourceVersionV6 ?? "")
 ) {
   errors.push("IANA registry provenance is incomplete");
+}
+if (
+  data.ianaSpecialUseDomains?.completeness !== "complete" ||
+  !/^\d{4}-\d{2}-\d{2}$/u.test(data.ianaSpecialUseDomains?.sourceLastModified ?? "") ||
+  !/^[0-9a-f]{64}$/u.test(data.ianaSpecialUseDomains?.sourceSha256 ?? "")
+) {
+  errors.push("IANA domain provenance is incomplete");
+}
+if (
+  !/^[0-9a-f]{64}$/u.test(data.linkShorteners?.sourceSha256 ?? "") ||
+  !/^[0-9a-f]{64}$/u.test(data.linkShorteners?.reviewSha256 ?? "")
+) {
+  errors.push("Link-shortener review provenance is incomplete");
 }
 if (
   data.unicodeSecurity?.completeness !== "complete" ||

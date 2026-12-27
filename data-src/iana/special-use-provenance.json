@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "dataset": "IANA Special-Use Domain Names",
+  "captured": "2026-12-27",
+  "sourceLastModified": "2026-12-10",
+  "sourceUrl": "https://www.iana.org/assignments/special-use-domain-names/special-use-domain.csv",
+  "file": "special-use-domain.csv",
+  "byteLength": 1313,
+  "sha256": "f105b9578569ce66c363127a0a0cfe0caa838dbfe920441b82112c6c064f9e68",
+  "license": {
+    "expression": "CC0-1.0",
+    "termsUrl": "https://www.iana.org/help/licensing-terms",
+    "textUrl": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+    "file": "CC0-1.0.txt",
+    "byteLength": 7048,
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+  }
+}
