@@ -58,14 +58,13 @@ export function bufferShareIntake(
 }
 
 /**
- * A buffered share may only be consumed by an unlocked home view that is
- * actually shown: a hidden document must not resume decoding work its
- * lifecycle suspension just parked.
+ * A returned picker choice or buffered share needs an unlocked, visible
+ * home view. A hidden document must not resume suspended decoding work.
  */
-export function canConsumeShare(
+export function canResumeIntake(
   locked: boolean,
   viewKind: string,
   visibilityState: DocumentVisibilityState,
 ): boolean {
-  return !locked && viewKind === "home" && visibilityState !== "hidden";
+  return !locked && viewKind === "home" && visibilityState === "visible";
 }

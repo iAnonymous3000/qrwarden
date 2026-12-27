@@ -247,3 +247,47 @@ test("a waking worker rechecks the same release without taking away the code cho
   await second.click();
   await expect(page.locator("#field-value-password")).toHaveText("••••••••");
 });
+
+test("a foreground file choice wins over a delayed share and keeps the share pending", async ({ page }) => {
+  await gotoControlled(page);
+  await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator(".source-image").click(),
+  ]);
+  const file = async (name: string) => Array.from(
+    await readFile(new URL(`../corpus/${name}.png`, import.meta.url)),
+  );
+  await page.evaluate(async ([shared, chosen]) => {
+    const source = navigator.serviceWorker.controller;
+    if (!source) throw new Error("Missing worker");
+    const release = await new Promise<string>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (event: MessageEvent<{ releaseId: string }>) => {
+        channel.port1.close();
+        resolve(event.data.releaseId);
+      };
+      source.postMessage({ type: "QUERY_WORKER_STATE" }, [channel.port2]);
+    });
+    const photo = (bytes: number[]) => new File(
+      [Uint8Array.from(bytes)], "photo.png", { type: "image/png" },
+    );
+    // A delayed delivery to an older installation while the OS picker owns
+    // input. Simulate foregrounding before the native change is delivered.
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+      source, data: { type: "SHARED_IMAGE", file: photo(shared), release },
+    }));
+    await Promise.resolve();
+    document.dispatchEvent(new Event("visibilitychange"));
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const transfer = new DataTransfer();
+    transfer.items.add(photo(chosen));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, [await file("tenant"), await file("before-at")] as const);
+  await expect(page.locator(".site-name")).toHaveText("books.example.org");
+  await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await expect(page.locator(".source-image")).toBeVisible();
+});

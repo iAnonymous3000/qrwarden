@@ -106,7 +106,7 @@ export const COPY = Object.freeze({
   imageUnreadableBody:
     "Take a screenshot of the code or export a fresh JPEG, PNG, or WebP image. Keep a clear border around the code.",
   chooseOneImageHeading: "Choose one image.",
-  chooseOneImageBody: "Drop one JPEG, PNG, or WebP image at a time.",
+  chooseOneImageBody: "Use one JPEG, PNG, or WebP image at a time.",
   shareBusyHeading: "Too many shared images.",
   shareBusyBody:
     "QRWarden couldn’t accept this share. Choose the image here to read it on this device.",

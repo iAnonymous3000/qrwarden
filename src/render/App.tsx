@@ -20,7 +20,7 @@ import { ReportStore, type ActiveReport } from "../app/reportState";
 import { isRuntimeIdle } from "../app/runtimeIdle";
 import {
   bufferShareIntake,
-  canConsumeShare,
+  canResumeIntake,
   shareRejectionProblem,
   type ShareIntakeEntry,
   type ShareRejectionReason,
@@ -84,6 +84,10 @@ export interface AppProps {
   readonly bridge: RuntimeBridge;
   readonly themeController: ThemeController;
 }
+
+type PickerState =
+  | { readonly kind: "choosing"; readonly input: HTMLInputElement }
+  | { readonly kind: "returned"; readonly selection: readonly [File] | "multiple" };
 
 type View =
   | { readonly kind: "home" }
@@ -224,10 +228,10 @@ export function App(props: AppProps) {
   const [braveIos, setBraveIos] = useState(false);
   // The native picker can outlive a foreground check or its originating
   // view. A synchronous lease also keeps sibling updates and paste out.
-  const pickerRef = useRef<HTMLInputElement | null>(null);
+  const pickerRef = useRef<PickerState | null>(null);
   const [dragging, setDragging] = useState(false);
   const pendingShareRef = useRef<readonly ShareIntakeEntry[]>([]);
-  const [shareRevision, setShareRevision] = useState(0);
+  const [intakeRevision, setIntakeRevision] = useState(0);
   useEffect(
     () => props.themeController.subscribe(setTheme),
     [props.themeController],
@@ -442,7 +446,7 @@ export function App(props: AppProps) {
 
   const queueIntake = (entry: ShareIntakeEntry): void => {
     pendingShareRef.current = bufferShareIntake(pendingShareRef.current, entry);
-    setShareRevision((current) => current + 1);
+    setIntakeRevision((current) => current + 1);
   };
 
   const receivePickerFiles = (files: readonly File[]): void => {
@@ -453,31 +457,38 @@ export function App(props: AppProps) {
       return;
     }
     // Returning from the system picker can start a foreground release check
-    // before change fires. Park the File handle, never its contents. The
-    // bounded queue is drained only after unlock or cleared on a failed gate.
+    // before change fires. The picker still owns this turn, even if an
+    // older installation delivered a share in the meantime. Retain at most
+    // one file handle until unlock. Leaving the view cancels it.
     if (viewRef.current.kind === "error") transitionView({ kind: "home" });
     const [file] = files;
-    if (files.length === 1 && file !== undefined) queueIntake({ kind: "image", file });
-    else queueIntake({ kind: "rejected", reason: "multiple-files" });
+    pickerRef.current = {
+      kind: "returned",
+      selection: files.length === 1 && file !== undefined ? [file] : "multiple",
+    };
+    setIntakeRevision((current) => current + 1);
   };
 
   const picker: PickerHandlers = {
     begin(input) {
-      if (!canInteract() || !input.isConnected) return false;
-      pickerRef.current = input;
+      // If the browser omitted cancel, clicking this same input again
+      // may reopen it. A returned selection already owns the next scan.
+      if (!canInteract() || !input.isConnected || pickerRef.current?.kind === "returned") return false;
+      pickerRef.current = { kind: "choosing", input };
       setDragging(false);
       return true;
     },
     finish(input, files) {
       // A native change can arrive without a preceding click (e.g. a
       // browser-supplied selection). An old or detached input never wins.
-      if (!input.isConnected || viewRef.current !== view ||
-          (pickerRef.current !== null && pickerRef.current !== input)) return;
+      const owner = pickerRef.current;
+      if (!input.isConnected || viewRef.current !== view || owner?.kind === "returned" ||
+          (owner?.kind === "choosing" && owner.input !== input)) return;
       pickerRef.current = null;
       // Choosing or canceling a file is a distinct native interaction.
       pointer.reset();
       if (files.length === 0) {
-        setShareRevision((current) => current + 1);
+        setIntakeRevision((current) => current + 1);
         return;
       }
       receivePickerFiles(files);
@@ -507,7 +518,7 @@ export function App(props: AppProps) {
     reports.drop();
     if (clearPendingShare) {
       pendingShareRef.current = [];
-      setShareRevision((current) => current + 1);
+      setIntakeRevision((current) => current + 1);
     }
     transitionView({ kind: "home" });
   };
@@ -620,13 +631,20 @@ export function App(props: AppProps) {
     // when that same re-gate cancels active work. The state dependency below
     // still re-runs this effect once verification unlocks the document.
     if (
-      pickerRef.current !== null ||
-      !canConsumeShare(
+      pickerRef.current?.kind === "choosing" ||
+      !canResumeIntake(
         lockedRef.current,
         viewRef.current.kind,
         document.visibilityState,
       )
     ) {
+      return;
+    }
+    if (pickerRef.current?.kind === "returned") {
+      const { selection } = pickerRef.current;
+      pickerRef.current = null;
+      if (selection === "multiple") transitionView({ kind: "error", problem: "choose-one-image" });
+      else chooseImages(selection);
       return;
     }
     const [entry, ...rest] = pendingShareRef.current;
@@ -640,17 +658,17 @@ export function App(props: AppProps) {
       kind: "error",
       problem: shareRejectionProblem(entry.reason),
     });
-  }, [locked, shareRevision, view.kind]);
+  }, [locked, intakeRevision, view.kind]);
 
   useEffect(() => {
-    // A share buffered while hidden waits for the document to be shown; the
+    // An image returned while hidden waits for the document to be shown. The
     // consumption gate above refuses hidden documents, so re-arm it here.
     const onVisible = (): void => {
       if (
         document.visibilityState === "visible" &&
-        pendingShareRef.current.length > 0
+        (pickerRef.current?.kind === "returned" || pendingShareRef.current.length > 0)
       ) {
-        setShareRevision((current) => current + 1);
+        setIntakeRevision((current) => current + 1);
       }
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -675,7 +693,7 @@ export function App(props: AppProps) {
       window.clearTimeout(timer);
       window.removeEventListener("online", check);
     };
-  }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, shareRevision, view.kind]);
+  }, [cameraTaskRevision, locked, offlineState, props.serviceWorker, intakeRevision, view.kind]);
 
   useEffect(() => {
     if (view.kind !== "camera" || viewRef.current !== view || work.suspended ||

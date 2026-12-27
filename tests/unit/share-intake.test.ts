@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   bufferShareIntake,
-  canConsumeShare,
+  canResumeIntake,
   SHARE_INTAKE_MAX_BUFFERED,
   SHARE_INTAKE_MAX_DELIVERIES,
   shareRejectionProblem,
@@ -110,10 +110,10 @@ describe("share admission redirect", () => {
 
 describe("share consumption gating", () => {
   it("only consumes on an unlocked, shown home view", () => {
-    expect(canConsumeShare(false, "home", "visible")).toBe(true);
-    expect(canConsumeShare(true, "home", "visible")).toBe(false);
-    expect(canConsumeShare(false, "result", "visible")).toBe(false);
+    expect(canResumeIntake(false, "home", "visible")).toBe(true);
+    expect(canResumeIntake(true, "home", "visible")).toBe(false);
+    expect(canResumeIntake(false, "result", "visible")).toBe(false);
     // A hidden document must not resume decoding a shared image.
-    expect(canConsumeShare(false, "home", "hidden")).toBe(false);
+    expect(canResumeIntake(false, "home", "hidden")).toBe(false);
   });
 });
