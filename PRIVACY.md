@@ -2,7 +2,7 @@
 
 > Use the camera or **Choose an image** to inspect a code locally. Skip the [system share menu](#sharing-from-another-app) if an older installation still appears there.
 
-This document describes the development source and intended canonical deployment. It is not notice that a canonical service is live. Before launch, the project must publish an effective date, the responsible operator or controller, the selected hosting provider, its handling and retention of ordinary request metadata, an applicable privacy-rights process, and a real contact route. Those facts remain unset rather than being replaced with guesses.
+The [development site](#network-traffic) and [canonical service](#canonical-service) have separate hosting arrangements. The canonical service has not launched. Its operator must confirm and publish the pending details before launch.
 
 QRWarden decodes QR codes, classifies payloads, parses eligible URLs, and creates reports on the device. The app has no account, analytics, telemetry, advertising, crash reporter, URL collection, reputation service, or backend. It does not fetch a decoded destination, favicon, preview, DNS answer, redirect, certificate, or blocklist result during inspection.
 
@@ -30,11 +30,11 @@ If a browser sends this POST without a working service worker to intercept it, t
 
 ## Network traffic
 
-The public development build at `qrwarden.pages.dev` uses Cloudflare Pages. As of 26 December 2026 its separate preview hostnames require Cloudflare Access. A preview sign-in sends authentication information to Cloudflare before the app loads. The public root does not require preview sign-in. This source describes changes that may precede the build currently served.
+The public development build at `qrwarden.pages.dev` uses Cloudflare Pages. The project’s policy requires Cloudflare Access on separate preview hostnames. A preview sign-in sends authentication information to Cloudflare before the app loads. The public root does not require preview sign-in. This source describes changes that may precede the build currently served.
 
 Opening or updating QRWarden requires ordinary HTTPS requests to the application host. The browser, network operator, host, and hosting provider may therefore observe normal connection metadata such as IP address, time, user agent, requested application assets, and transport/security information. Static hosting does not prevent that ordinary request metadata from reaching the host. It is distinct from decoded QR content, and application code does not add scan content to asset requests. The intended canonical deployment uses static assets only and does not give application code a server-side write path.
 
-On December 26, 2026, the public development site returned `NEL` and `Report-To` headers on the app’s home page. These headers ask compatible browsers to send [network error reports](https://developers.cloudflare.com/network-error-logging/) to Cloudflare. Reports can include the requested URL and details about the failure. QRWarden does not put scan contents in URLs. The observed policy set the sampling rate for successful requests to zero. The headers establish what the browser is asked to do. They do not show whether a particular browser sent a report.
+On December 27, 2026 (UTC), the public development site returned `NEL` and `Report-To` headers asking compatible browsers to send [network error reports](https://developers.cloudflare.com/network-error-logging/) to Cloudflare. The observed policy selected no successful requests (`success_fraction: 0`) and all eligible failures. It omitted `failure_fraction`, whose [default is 1](https://www.w3.org/TR/network-error-logging/). Reports can include the requested URL and details about a failure. QRWarden does not put scan contents in app URLs. Browser support and settings determine whether a report is actually sent. The signed deployment policy prohibits these reporting headers.
 
 After **Ready offline**, core scanning can work with no network connection while the browser keeps the app files. QRWarden limits explicit update requests to one per hour per open document during idle checks. Each window has its own lifetime. The browser can independently check for updates in the background. Local checks of installed files and waiting releases continue. None of these app-file requests include scan contents.
 
@@ -45,6 +45,17 @@ Copying a field sends its displayed text to the operating-system clipboard. Spec
 An app clipboard write requires a deliberate action. QRWarden allows one outstanding write per page. If another copy is still pending, wait for it to finish and choose Copy again. A previously requested write may finish after you leave a report. Other tabs and applications can also change the system clipboard. Check the pasted value before sending it.
 
 Only eligible HTTP(S) links offer an Open action. **Review link…** first shows the complete address and a choice to cancel. Once you open a link, the browser or another app can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Device settings, other apps and network intermediaries can affect how the link opens.
+
+## Canonical service
+
+| Disclosure | Details |
+| --- | --- |
+| Effective date | Pending |
+| Responsible operator or controller | Pending |
+| Hosting provider | Pending |
+| Request metadata handling and retention | Pending |
+| Privacy rights and requests | Pending |
+| Privacy contact | Pending |
 
 ## Boundaries
 

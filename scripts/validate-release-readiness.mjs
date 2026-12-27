@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import process from "node:process";
 
 import { freshnessReport } from "./check-data-freshness.mjs";
-import { checkKeyFile, KEY_FILE, PENDING_KEY } from "./release/release-identity.mjs";
+import { checkKeyFile, KEY_FILE, PENDING_KEY, validatePrivacyNotice } from "./release/release-identity.mjs";
 import { extractVersionChangelog } from "./release/generate-version-changelog.mjs";
 
 const errors = [];
@@ -56,6 +56,7 @@ if (process.umask() !== 0o22) errors.push("release umask must be exactly 022");
 const packageMetadata = await readJson("package.json");
 const manifest = await readJson("public/app.webmanifest");
 const changelog = await readFile(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+errors.push(...validatePrivacyNotice(await readFile(new URL("../PRIVACY.md", import.meta.url), "utf8")));
 if (manifest.version !== packageMetadata.version) {
   errors.push("manifest version must equal package.json version");
 }

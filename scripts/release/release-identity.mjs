@@ -60,6 +60,33 @@ function isPlaceholder(value) {
   return /[<>]|CHANGE_ME|SET_BEFORE_RELEASE|\bTODO\b|^\$\{[^}]+\}$|^__[^_]+__$/i.test(value);
 }
 
+// This rejects an unfinished notice. A reviewer still needs to verify the
+// operator's facts, retention policy and actual contact route independently.
+export function validatePrivacyNotice(markdown) {
+  const sections = markdown.split(/^## Canonical service[ \t]*\r?$/mu);
+  if (sections.length !== 2) return ["PRIVACY.md needs one canonical service notice"];
+  const rows = sections[1].split(/^## /mu, 1)[0].split(/\r?\n/u)
+    .map((line) => line.split("|").map((cell) => cell.trim()));
+  const errors = [];
+  for (const field of [
+    "Effective date", "Responsible operator or controller", "Hosting provider",
+    "Request metadata handling and retention", "Privacy rights and requests", "Privacy contact",
+  ]) {
+    const matches = rows.filter((row) => row[1] === field);
+    const value = matches[0]?.[2];
+    if (matches.length !== 1 || matches[0].length !== 4 || !value ||
+        isPlaceholder(value) || /^(?:pending|unset|tbd)\b/iu.test(value)) {
+      errors.push(`PRIVACY.md needs one completed row for ${field}`);
+    } else if (field === "Effective date") {
+      const time = Date.parse(`${value}T00:00:00Z`);
+      if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) {
+        errors.push("PRIVACY.md needs a valid effective date in YYYY-MM-DD format");
+      }
+    }
+  }
+  return errors;
+}
+
 export function validateReleaseConstants(constants, { development = false, pendingRoster = development } = {}) {
   const errors = [];
   function closed(value, label, keys) {

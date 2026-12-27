@@ -20,7 +20,7 @@ process.stdout.write("Local release checks for " + commit + " on " + (git("branc
 for (const [name, script, ...args] of [
   ["Public release settings", "scripts/validate-release-constants.mjs", "--release"],
   ["Git commit signature", "scripts/release/verify-local-release-commit.mjs"],
-  ["Branch, changelog, data and public key", "scripts/validate-release-readiness.mjs"],
+  ["Branch, changelog, privacy notice, data and public key", "scripts/validate-release-readiness.mjs"],
   ["Wrangler files", "scripts/release/render-wrangler-configs.mjs", "--check"],
 ]) {
   const result = spawnSync(process.execPath, [script, ...args], { cwd: root, env, encoding: "utf8" });

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { datedChangelog, prepareRelease } from "../../scripts/release/prepare-release.mjs";
 import {
-  checkKeyFile, DEVELOPMENT_KEY_FILE, releaseKeyOwner, signingFromPublicKey, validateReleaseConstants,
+  checkKeyFile, DEVELOPMENT_KEY_FILE, releaseKeyOwner, signingFromPublicKey, validatePrivacyNotice, validateReleaseConstants,
 } from "../../scripts/release/release-identity.mjs";
 
 const run = promisify(execFile);
@@ -246,5 +246,36 @@ describe("local release preparation", () => {
     await expect(run(process.execPath, [prepare, "--domain", domain, "--domain", domain])).rejects.toThrow("release:prepare");
     const preview = await run(process.execPath, [prepare, "--domain", domain]);
     expect(preview.stdout).toContain("Preview only. No files changed.");
+  });
+});
+
+describe("canonical privacy disclosures", () => {
+  const notice = [
+    "## Canonical service", "", "| Disclosure | Details |", "| --- | --- |",
+    "| Effective date | 2028-02-29 |",
+    "| Responsible operator or controller | Test operator |",
+    "| Hosting provider | Test provider |",
+    "| Request metadata handling and retention | Test retention |",
+    "| Privacy rights and requests | Test process |",
+    "| Privacy contact | [Form](https://example.org/contact) |",
+    "", "## Boundaries",
+  ].join("\n");
+
+  it("requires a single completed notice and a real calendar date", () => {
+    expect(validatePrivacyNotice(notice)).toEqual([]);
+    expect(validatePrivacyNotice(notice.replaceAll("\n", "\r\n"))).toEqual([]);
+    expect(validatePrivacyNotice(notice.replace("2028", "2027"))).toHaveLength(1);
+    expect(validatePrivacyNotice(notice + "\n" + notice)).toHaveLength(1);
+    expect(validatePrivacyNotice(notice.replace("## Canonical service", "## Development"))).toHaveLength(1);
+  });
+
+  it.each(["", "Pending", "TBD", "<SET_OPERATOR>", "TODO"])("rejects an incomplete row %s", (value) => {
+    expect(validatePrivacyNotice(notice.replace("Test operator", value))).toHaveLength(1);
+  });
+
+  it("does not accept unrelated or duplicate rows as a disclosure", () => {
+    const row = "| Hosting provider | Test provider |";
+    expect(validatePrivacyNotice(notice.replace(row, "") + "\n" + row)).toHaveLength(1);
+    expect(validatePrivacyNotice(notice.replace(row, row + "\n" + row))).toHaveLength(1);
   });
 });
