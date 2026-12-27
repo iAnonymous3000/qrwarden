@@ -329,8 +329,8 @@ footer p { margin: 0; }
 
 .center-card, .prose-card, .scanner-panel { margin: clamp(1.5rem, 4vw, 3rem) auto; }
 .center-card { max-width: 560px; padding: clamp(1.25rem, 5vw, 2.4rem); border: 1px solid var(--line); border-radius: 1.2rem; background: var(--paper); text-align: center; }
-.center-card h1 { margin: 1rem 0 .5rem; font-size: clamp(1.35rem, 4vw, 2rem); }
-.center-card p { color: var(--muted); line-height: 1.6; }
+.center-card h1 { margin: 1rem 0 .5rem; text-wrap: balance; font-size: clamp(1.35rem, 4vw, 2rem); }
+.center-card p { color: var(--muted); line-height: 1.6; text-wrap: pretty; }
 .reader-pulse { display: block; width: 58px; height: 58px; margin: 0 auto; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error-card { border-color: var(--danger-border); background: var(--danger-surface); }
@@ -340,6 +340,17 @@ footer p { margin: 0; }
 .error-glyph { margin: 0 auto; background: var(--danger-fill); color: var(--on-danger); }
 .recovery-glyph { margin: 0 auto; background: var(--gold); color: #211e1c; }
 .recovery-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: 1.2rem; }
+
+/* At large text sizes, give the recovery steps the space used by the
+   decorative icon. Keep the user's text size and the full action labels. */
+@container app (width < 18rem) {
+  .center-card { margin-block: .5rem; padding: .55rem; text-align: start; }
+  .error-glyph, .recovery-glyph { display: none; }
+  .center-card[role="alert"] h1 { margin-top: 0; }
+  .center-card p { margin-block: .5rem; line-height: 1.42; }
+  .center-card button { padding-inline: .45rem; }
+  .recovery-actions { gap: .4rem; margin-top: .6rem; }
+}
 
 .section-heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; margin-bottom: 1.4rem; }
 .section-heading h1 { margin: .25rem 0; font-size: clamp(1.45rem, 4vw, 2.25rem); letter-spacing: -.04em; }

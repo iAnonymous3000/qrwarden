@@ -21,5 +21,15 @@ The encoder and compositor are not app or test dependencies.
   row, the names and upper-left image origins are east (18, 14), west
   (177, 14), lower (18, 196) and top (177, 196). All four occupy the
   same broad area of the photo.
+* `unsupported-pair.png` and `partial-pair.png` use 1200 × 540 white images.
+  The left symbol in each is a Data Matrix Rectangular Extension (DMRE)
+  outside the reader’s supported sizes. It encodes `DEMO23`. The right
+  symbol is another DMRE (`DEMO17`) in the first image and a QR code for
+  `https://garage.example.org/ticket` in the second. Each DMRE is generated
+  with `bwip-js` 4.7.0, datamatrix, dmre true, version 8x48, scale 5,
+  padding 4 and a white background. The QR code uses scale 8. Left edges
+  are at x=60 and x=640 (x=760 for the QR code), centered vertically.
+  These cases distinguish an empty set of choices from a real choice
+  numbered 2. No dependency on the generators is needed to run the tests.
 
 The link target tests stop at the navigation boundary. Never follow the links.

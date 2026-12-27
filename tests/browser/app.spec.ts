@@ -503,7 +503,7 @@ test("drops an in-flight image decode when the update gate locks", async ({ page
   });
   await reply.dispose();
   await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeVisible();
-  await expect(page.getByRole("heading", { name: COPY.chooseQrHeading })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: COPY.chooseCodeHeading })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: COPY.reviewHeading })).toHaveCount(0);
 });
 
@@ -1009,7 +1009,7 @@ test("labels selection positions and drops canvas geometry when hidden", async (
 }) => {
   await gotoControlled(page);
   await page.locator('input[type="file"]').setInputFiles(multiFixture);
-  await expect(page.getByRole("heading", { name: "Choose a QR code" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Choose a code" })).toBeVisible({
     timeout: 15_000,
   });
   await expect(
@@ -1043,7 +1043,7 @@ test("labels selection positions and drops canvas geometry when hidden", async (
       name: COPY.primaryMessage,
     }),
   ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Choose a QR code" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
   await expect(canvas).toHaveCount(0);
   expect(
     await retainedCanvas?.evaluate((element) => {
@@ -1260,7 +1260,7 @@ test("fails closed when a selection canvas cannot acquire a 2D context", async (
   await expect(
     page.getByRole("heading", { name: COPY.readerStoppedHeading }),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Choose a QR code" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
   await expect(page.locator(".selection-canvas")).toHaveCount(0);
 });
 
@@ -1285,7 +1285,7 @@ test("recovers when a selection canvas cannot draw its one-shot bitmap", async (
   await expect(
     page.getByRole("heading", { name: COPY.readerStoppedHeading }),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Choose a QR code" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
   await expect(page.locator(".selection-canvas")).toHaveCount(0);
 });
 

@@ -213,7 +213,7 @@ test("reflows review, confirmation, and multi-code selection at mobile widths", 
   await expect(imageInput).toBeEnabled();
   await imageInput.setInputFiles(multiFixture);
   await expect(
-    page.getByRole("heading", { name: COPY.chooseQrHeading }),
+    page.getByRole("heading", { name: COPY.chooseCodeHeading }),
   ).toBeVisible({ timeout: 15_000 });
   const selectionCanvas = page.locator(".selection-canvas");
   await expect(selectionCanvas).toBeVisible();

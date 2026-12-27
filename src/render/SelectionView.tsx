@@ -97,11 +97,12 @@ function SelectionCanvas({
         {/* Pointer shortcut for the same inspection as the named buttons.
             Keep one keyboard and assistive-technology stop per choice. */}
         {markers.map(({ badge }, index) => {
-          const available = onPick !== null && Boolean(entries[index]?.report);
+          const unreadable = !entries[index]?.report;
+          const available = onPick !== null && !unreadable;
           return (
             <g key={index} class={highlighted === index ? "highlighted" : ""}>
               <circle cx={badge.x} cy={badge.y} r={15}
-                class={available ? "marker-target" : ""}
+                class={unreadable ? "marker-unavailable" : available ? "marker-target" : ""}
                 onClick={available ? () => onPick(index) : undefined} />
               <text x={badge.x} y={badge.y} dy=".35em">{index + 1}</text>
             </g>
@@ -135,6 +136,10 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
     selectionPositionLabel(position, view.preview.width, view.preview.height),
   );
   const sharedRegion = regions.every((region) => region === regions[0]) ? regions[0] : undefined;
+  const availableNumbers = view.entries.flatMap((entry, index) => entry.report ? [index + 1] : []);
+  const help = availableNumbers.length === view.entries.length
+    ? COPY.chooseCodeBody
+    : COPY.chooseAvailableBody(availableNumbers);
   const caption = frame.cropped ? COPY.selectionCloseup : COPY.selectionEyebrow;
   const pick = (index: number) => {
     if (!locked) onChoose(index);
@@ -149,9 +154,9 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
           </p>
           <h1 id="selection-title" ref={headingRef} tabIndex={-1}
             aria-describedby="selection-region selection-help">
-            {COPY.chooseQrHeading}
+            {COPY.chooseCodeHeading}
           </h1>
-          <p id="selection-help">{COPY.chooseQrBody}</p>
+          <p id="selection-help">{help}</p>
         </div>
         <button type="button" class="secondary-button" data-dismiss="" onClick={onCancel}>{COPY.cancel}</button>
       </div>
@@ -195,7 +200,6 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
                   aria-disabled="true"
                 >
                   {caption}
-                  <span class="selection-unavailable">{COPY.selectionUnavailable}</span>
                 </div>
               </li>
             );

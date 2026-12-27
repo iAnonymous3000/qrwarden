@@ -89,14 +89,18 @@ export const COPY = Object.freeze({
   noQrHeading: "No QR code found.",
   noQrBody:
     "QRWarden could not find a QR code in this image. Try a sharper image, crop closer to the code, and reduce glare.",
-  unsupportedCodeHeading: "Unsupported code type.",
+  unsupportedCodeHeading: "No supported code found.",
   unsupportedCodeBody:
-    "This is a code format QRWarden does not read (for example a multi-part or non-canonical code).",
-  tooManyHeading: "Too many QR codes.",
+    "QRWarden can’t read this format or combine codes split into parts. Ask for the information another way.",
+  tooManyHeading: "Too many codes.",
   tooManyBody:
-    "QRWarden found at least nine QR codes. Crop the image, move closer, or scan fewer codes at once.",
-  chooseQrHeading: "Choose a QR code.",
-  chooseQrBody: "Choose a number in the image or list. No links will open.",
+    "QRWarden found at least nine codes. Crop the image, move closer, or scan fewer codes at once.",
+  chooseCodeHeading: "Choose a code.",
+  chooseAvailableBody: (numbers: readonly number[]) => {
+    const choices = new Intl.ListFormat("en-US", { type: "disjunction" }).format(numbers.map(String));
+    return `Some codes can’t be read. Choose code\u00a0${choices}. No links will open.`;
+  },
+  chooseCodeBody: "Choose a number in the image or list. No links will open.",
   timeoutHeading: "Took too long.",
   timeoutBody: "Reading this image timed out. Try a smaller or clearer image.",
   imageTooLargeHeading: "Image too large.",
@@ -255,8 +259,7 @@ export const COPY = Object.freeze({
   selectionCloseup: "Close-up",
   rowLabel: "Row",
   columnLabel: "column",
-  selectionUnavailable: "Unavailable",
-  unsupportedCodeChip: "Unsupported code",
+  unsupportedCodeChip: "Can’t read this format",
   positionLabels: Object.freeze<Record<SelectionPosition, string>>({
     "center": "center",
     "left": "left",
@@ -359,7 +362,7 @@ export const COPY = Object.freeze({
   footerLicense: "QRWarden · AGPL-3.0-or-later",
   titleCamera: "Camera scan",
   titleReading: "Reading image",
-  titleSelection: "Choose a QR code",
+  titleSelection: "Choose a code",
   titleResult: "Inspection result",
   titleError: "Scanning problem",
   titlePrivacy: "Privacy",

@@ -36,7 +36,7 @@ test("a drop owns its scan before the next paste handler can run", async ({ page
     return [drop.defaultPrevented, paste.defaultPrevented];
   }, [...await readFile(multi)]);
   expect(accepted).toEqual([true, false]);
-  await expect(page.getByRole("heading", { name: COPY.chooseQrHeading })).toBeVisible();
+  await expect(page.getByRole("heading", { name: COPY.chooseCodeHeading })).toBeVisible();
 });
 
 test("leaving a review remasks secrets without losing the review", async ({ page }) => {
@@ -77,14 +77,14 @@ test("an outstanding file picker wins over paste, then cancel releases home", as
     page.getByRole("button", { name: "Choose an image" }).click(),
   ]);
   await retry.setFiles(multi);
-  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a code." })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   const [again] = await Promise.all([
     page.waitForEvent("filechooser"),
     page.locator(".source-image").click(),
   ]);
   await again.setFiles(multi);
-  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a code." })).toBeVisible();
 });
 
 test("a tardy file change cannot claim a later visit to the scanner", async ({ page }) => {
@@ -107,7 +107,7 @@ test("a tardy file change cannot claim a later visit to the scanner", async ({ p
   expect(connected).toBe(false);
   await expect(page.locator(".view-home")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(multi);
-  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a code." })).toBeVisible();
 });
 
 test("only files highlight the scanner and dropping never navigates", async ({ page }) => {
@@ -189,7 +189,7 @@ test("a rejected retry returns keyboard focus to the new problem", async ({ page
   await expect(page.getByRole("heading", { name: "Unsupported image type." })).toBeFocused();
   const [next] = await Promise.all([page.waitForEvent("filechooser"), choose.press("Enter")]);
   await next.setFiles(multi);
-  await expect(page.getByRole("heading", { name: "Choose a QR code." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Choose a code." })).toBeFocused();
 });
 
 for (const gesture of ["paste", "drop"] as const) {

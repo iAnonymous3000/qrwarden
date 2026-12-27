@@ -166,7 +166,7 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
 }
 
 .selection-layout .section-heading { margin: 0; grid-column: 1 / -1; }
-.selection-layout .section-heading p { margin: .5rem 0 0; }
+.selection-layout .section-heading p { margin: .5rem 0 0; text-wrap: balance; }
 .selection-preview { position: relative; display: grid; place-items: center; min-width: 0; min-height: 8rem; }
 .selection-image { position: relative; max-width: 100%; min-width: 0; }
 .marker-leader line { stroke: white; stroke-width: 4; stroke-linecap: round; }
@@ -178,6 +178,8 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
 .selection-preview svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .selection-preview polygon { vector-effect: non-scaling-stroke; fill: none; stroke: #da7900; stroke-width: 2.5; }
 .selection-preview circle { fill: #211e1c; stroke: #fffdf8; stroke-width: 2; }
+.selection-preview .marker-unavailable { stroke: #211e1c; stroke-dasharray: 4 3; fill: #fffdf8; }
+.selection-preview .marker-unavailable + text { fill: #211e1c; }
 .selection-preview .marker-target { cursor: pointer; pointer-events: all; }
 .selection-preview text { user-select: none; pointer-events: none; text-anchor: middle; fill: #fffdf8; font: 700 16px system-ui, sans-serif; }
 .selection-preview .highlighted circle, .selection-preview .marker-target:hover { fill: var(--gold); stroke: #211e1c; }
@@ -204,7 +206,9 @@ button.selection-option { border-color: var(--line); }
 }
 .selection-option-unavailable { color: var(--muted); }
 .selection-option-unavailable .kind-chip { grid-column: 2 / -1; }
-.selection-unavailable { grid-column: 2 / -1; grid-row: 3; font-size: .82rem; }
+.selection-option-unavailable .number-badge {
+  background: #fffdf8; color: #211e1c; border: 2px dashed currentColor; box-shadow: none;
+}
 @media (min-width: 51rem) {
   .selection-layout, .result-layout { max-width: none; }
   .selection-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -226,7 +230,7 @@ button.selection-option { border-color: var(--line); }
 @container options (width < 18rem) {
   .selection-option { gap: .35rem; padding: .45rem; }
   .number-badge, .choice-arrow { grid-row: 1; }
-  .selection-location, .selection-unavailable { grid-column: 1 / -1; }
+  .selection-location { grid-column: 1 / -1; }
 }
 @media (max-height: 38rem) and (orientation: portrait) {
   .selection-canvas { max-height: 33svh; }

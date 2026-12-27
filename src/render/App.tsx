@@ -401,6 +401,13 @@ export function App(props: AppProps) {
         showReport(analyzeDecodeResult(outcome.result));
         return;
       case "multiple":
+        // Keep every detection through camera matching and numbering. With
+        // no possible choice, the picker will never take over this bitmap.
+        if (!outcome.detections.some(({ kind }) => kind === "supported")) {
+          outcome.preview.bitmap.close();
+          transitionView({ kind: "error", problem: "unsupported" });
+          return;
+        }
         transitionView({
           kind: "selection",
           entries: orderDetections(

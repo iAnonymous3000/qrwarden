@@ -1,13 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { gotoControlled } from "./support";
 
 const pair = new URL("../corpus/multi-selection.png", import.meta.url);
+const unsupportedPair = new URL("./fixtures/unsupported-pair.png", import.meta.url);
 
-// Simulate the device only. Video capture, two-frame matching, the reader,
-// analysis, bitmap transfer and UI run through the production implementation.
-test("the same pair in a file and a resampled camera stream has the same choices", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
+async function supplyFrames(page: Page, file: URL): Promise<void> {
   await page.addInitScript((png: number[]) => {
     // A denied optional haptic must never strand an accepted frame.
     Object.defineProperty(navigator, "vibrate", {
@@ -47,7 +45,14 @@ test("the same pair in a file and a resampled camera stream has the same choices
         },
       },
     });
-  }, [...await readFile(pair)]);
+  }, [...await readFile(file)]);
+}
+
+// Simulate the device only. Video capture, two-frame matching, the reader,
+// analysis, bitmap transfer and UI run through the production implementation.
+test("the same pair in a file and a resampled camera stream has the same choices", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await supplyFrames(page, pair);
   await gotoControlled(page);
   const choices = page.locator("button.selection-option");
   const left = page.getByRole("button", { name: /code 1.*web link.*left.*example\.com/i });
@@ -69,6 +74,50 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(page.locator("#result-title")).toHaveText("Wi-Fi details");
   await expect(page.locator("#field-value-password")).toContainText("••");
   await expect(page.locator(".result-actions button")).toHaveCount(1);
+});
+
+test("unreadable pairs go to recovery and mixed picks preserve the second number", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => {
+    const close = ImageBitmap.prototype.close;
+    ImageBitmap.prototype.close = function () {
+      document.body.dataset.closed = String(Number(document.body.dataset.closed ?? "0") + 1);
+      close.call(this);
+    };
+  });
+  await gotoControlled(page);
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles(unsupportedPair.pathname);
+  await expect(page.getByRole("heading", { name: "No supported code found." })).toBeFocused();
+  await expect(page.locator("body")).toHaveAttribute("data-closed", "1");
+  await expect(page.locator(".view-selection")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Choose an image" })).toBeVisible();
+
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await input.setInputFiles(new URL("./fixtures/partial-pair.png", import.meta.url).pathname);
+  await expect(page.locator("#selection-title")).toBeFocused();
+  await expect(page.locator("#selection-help")).toHaveText("Some codes can’t be read. Choose code 2. No links will open.");
+  await expect(page.locator(".marker-target")).toHaveCount(1);
+  const disabled = page.locator(".selection-list [aria-disabled=true]");
+  await expect(disabled).toContainText(/Code 1.*Can’t read this format.*left/i);
+  const badge = (await disabled.locator(".number-badge").boundingBox())!;
+  expect(badge.x + badge.width).toBeLessThan((await disabled.locator(".kind-chip").boundingBox())!.x);
+  await expect(page.locator(".selection-list button")).toHaveCount(1);
+  await expect(page.locator("body")).not.toContainText("DEMO23");
+  await page.getByRole("button", { name: /Code 2 .*garage\.example\.org/i }).press("Enter");
+  await expect(page.locator("#result-kind")).toContainText("Code 2 of 2");
+  await expect(page.locator(".site-name")).toHaveText("garage.example.org");
+  await expect(page.getByRole("button", { name: "Review link…" })).toBeVisible();
+});
+
+test("a camera frame with no supported choices releases the camera and offers a retry", async ({ page }) => {
+  await supplyFrames(page, unsupportedPair);
+  await gotoControlled(page);
+  await page.locator(".source-camera").click();
+  await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped", { timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "No supported code found." })).toBeFocused();
+  await page.getByRole("button", { name: "Try another code" }).click();
+  await expect(page.locator(".source-camera")).toBeEnabled();
 });
 
 test("guides sit on the live picture and optional camera controls stay usable", async ({ page }) => {

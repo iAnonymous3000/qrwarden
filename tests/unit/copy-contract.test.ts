@@ -7,10 +7,10 @@ import * as copyModule from "../../src/copy";
 import { COPY } from "../../src/copy";
 
 const SOURCE_SHA256: Readonly<Record<string, string>> = {
-  "index.ts": "3b2ca1fc7e861377e75b31250c0c03e90f6e360fef94a8c9940b5fe263c27da1",
+  "index.ts": "05d3876689392379fdec4e774fc4ccb1949214f470bf5e94a9e1e9f2e4bcb2a6",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "f0f15c331b55366a856c1c9c6c4e8c7348846a5b98577dc16af43ea810f07f51";
+  "a3c0dd7f09cbc9b1ee6d75dbfcfa852edb5d6fbdf8e894bb4b3f55098b6f637c";
 const COPY_KEY_COUNT = 269;
 
 function sha256(value: string | Uint8Array): string {
@@ -28,6 +28,10 @@ function materialize(key: string, value: unknown): string {
   switch (key) {
     case "sharedSuffixNote":
       return (value as (suffix: string) => string)("pages.dev");
+    case "chooseAvailableBody": {
+      const describe = value as (numbers: readonly number[]) => string;
+      return [describe([2]), describe([1, 3])].join(" | ");
+    }
     case "chosenCode":
       return (value as (number: number, total: number) => string)(2, 4);
     case "reviewBody":
