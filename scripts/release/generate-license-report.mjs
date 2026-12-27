@@ -29,6 +29,10 @@ const spdxIds = require("spdx-license-ids");
 const spdxExceptions = require("spdx-exceptions");
 const execFileAsync = promisify(execFile);
 const LICENSE_CHECKER_VERSION = "5.0.1";
+// The npm tarball ships a compiled reader but includes only the wrapper’s
+// MIT license at its root. Keep the additional notices tied to this build.
+const READER_PURL = "pkg:npm/zxing-wasm@3.1.9";
+const READER_NOTICE_SHA256 = "e382e1d12741ed07532173064c7df033528bd240be2ecce169c924cf074727b3";
 const ELIGIBLE_TEXT = /^(?:LICENSE|LICENCE|COPYING|NOTICE)(?:$|[._-])/iu;
 const NOTICE_TEXT = /^NOTICE(?:$|[._-])/iu;
 const ALLOWED_IDS = new Set([
@@ -290,6 +294,19 @@ export async function generateLicenseReport({
       }
       texts.set(digest, { digest, kind, text: normalized });
       (kind === "notice" ? noticeHashes : licenseHashes).add(digest);
+    }
+    if (name === "zxing-wasm") {
+      if (purl !== READER_PURL || override !== null) {
+        throw new Error(`unreviewed reader notices for ${purl}`);
+      }
+      const file = path.join(root, "release", "reader-NOTICE.txt");
+      if (!(await lstat(file)).isFile()) throw new Error("expected a regular reader notice file");
+      const text = normalizeUtf8Text(await readFile(file), "reader notices");
+      const digest = sha256(Buffer.from(text, "utf8"));
+      if (digest !== READER_NOTICE_SHA256) throw new Error("reader notice hash differs");
+      if (texts.has(digest)) throw new Error("duplicate reader notice");
+      texts.set(digest, { digest, kind: "notice", text });
+      noticeHashes.add(digest);
     }
     const selectedLicenses = selectHashes(
       licenseHashes,

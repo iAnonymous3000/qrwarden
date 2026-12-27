@@ -42,10 +42,13 @@ it("builds both inventories from the lockfile and installed dependencies", async
     expect(reachable).toEqual(inventory);
 
     // The lock covers all platforms. The license list covers this install.
-    const report = (await readFile(licenses, "utf8")).split("\nLICENSE-TEXTS")[0]!;
+    const licenseFile = await readFile(licenses, "utf8");
+    const report = licenseFile.split("\nLICENSE-TEXTS")[0]!;
     const installed = new Set([...report.matchAll(/^purl: (.+)$/gm)].map((match) => match[1]!));
     expect(report).toContain("dependency-count: " + installed.size + "\n");
-    expect(installed).toContain("pkg:npm/zxing-wasm@3.1.9");
+    const reader = report.split("\n\n").find((entry) => entry.includes("purl: pkg:npm/zxing-wasm@3.1.9\n"));
+    expect(reader).toMatch(/notice-sha256: [0-9a-f]{64}/);
+    expect(licenseFile).toContain(await readFile(path.join(root, "release", "reader-NOTICE.txt"), "utf8"));
     expect([...installed].filter((id) => !inventory.has(id))).toEqual([]);
     expect(graph.get(application)?.filter((id) => !installed.has(id))).toEqual([]);
   } finally {

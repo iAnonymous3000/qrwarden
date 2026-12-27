@@ -359,6 +359,24 @@ describe("license report", () => {
     return packageRoot;
   }
 
+  it("rejects a changed reader notice or unreviewed reader version", async () => {
+    const root = await temporary();
+    await mkdir(path.join(root, "release"), { recursive: true });
+    await writeFile(path.join(root, "release/reader-NOTICE.txt"), "changed notice\n");
+    const build = async (version: string) => {
+      const reader = await packageFixture(root, "zxing-wasm", version, "MIT", { LICENSE: "MIT\n" });
+      return generateLicenseReport({
+        inventory: { [`zxing-wasm@${version}`]: { licenses: "MIT", path: reader } },
+        overrides: { schemaVersion: 1, overrides: [] },
+        version: "0.1.0",
+        commit,
+        projectRoot: root,
+      });
+    };
+    await expect(build("3.1.9")).rejects.toThrow("reader notice hash differs");
+    await expect(build("0.0.1")).rejects.toThrow("unreviewed reader notices");
+  });
+
   it("normalizes SPDX, text bytes, purl order, and full-text deduplication", async () => {
     const root = await temporary();
     const alpha = await packageFixture(root, "alpha", "1.0.0", "MIT", {

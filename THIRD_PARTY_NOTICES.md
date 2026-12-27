@@ -6,6 +6,16 @@ This repository notice is an index, not the normative release license report. Be
 
 Source URLs, versions, and declared licenses for direct dependencies are recorded in `DEPENDENCIES.md`. Eligible package-root and bundled-data license texts are reproduced in the generated release license report; exact npm-package omissions are recorded by reviewed override.
 
+## Barcode reader
+
+The npm package declares MIT for the zxing-wasm wrapper. The compiled
+reader includes ZXing-C++ and its WebAssembly binding under Apache-2.0.
+The [supplemental reader notices](release/reader-NOTICE.txt) include
+these terms and notices for libzueci, stb_image and runtime components.
+The full license report attaches them to the reviewed npm package.
+When upgrading, check the [reader build configuration](https://github.com/Sec-ant/zxing-wasm/blob/2c002980a06a7159f30965837ad8fe91ce060101/src/cpp/CMakeLists.txt)
+and review the supplemental file and its digest with the new binary.
+
 ## Public Suffix List
 
 The vendored Public Suffix List and its generated analyzer snapshot derive from the `publicsuffix/list` project. The source file carries the project's notice and remains subject to the Mozilla Public License 2.0. A verified offline copy is stored at [data-src/psl/LICENSE](data-src/psl/LICENSE); the [upstream MPL 2.0 page](https://www.mozilla.org/MPL/2.0/) is a secondary reference. QRWarden's AGPL license does not replace those terms.
