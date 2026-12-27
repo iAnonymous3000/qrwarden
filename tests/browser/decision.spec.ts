@@ -322,6 +322,45 @@ test("a slow password write cannot overtake a summary in the next scan", async (
   expect(sink).not.toMatch(/correct horse|CANARY/u);
 });
 
+test("a selected site has a numbered review before leaving, independent of tap timing", async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLAnchorElement.prototype.click = function () {
+      document.body.dataset.requested = this.href;
+    };
+  });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/four-sites.png", import.meta.url).pathname);
+  const choice = page.getByRole("button", { name: /Code 3.*qrdemo-2/i });
+  await choice.press("Enter");
+  await expect(page.locator(".site-name")).toHaveText("qrdemo-2.pages.dev");
+  const open = page.getByRole("button", { name: "Open link" });
+  const review = page.getByRole("button", { name: "Review link…" });
+  await expect(open).toHaveCount(0);
+  await expect(page.locator("#result-kind")).toContainText("Code 3 of 4");
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/Code 3 of 4.*qrdemo-2/i);
+  await expect(page.locator("#result-reason")).toContainText("different owners");
+  await expect(review).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Privacy" }).click();
+  await page.getByRole("button", { name: "Back to review" }).first().click();
+  await expect(page.locator("#result-kind")).toContainText("Code 3 of 4");
+  await review.press("Space");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleDescription(/Code 3 of 4.*qrdemo-2/i);
+  await expect(dialog.getByRole("region")).toHaveText("https://qrdemo-2.pages.dev/parking");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  expect(await page.locator("body").getAttribute("data-requested")).toBeNull();
+  await review.press("Enter");
+  await dialog.getByRole("button", { name: "Open link" }).press("Enter");
+  await expect(page.locator("body")).toHaveAttribute("data-requested", "https://qrdemo-2.pages.dev/parking");
+
+  await page.getByRole("button", { name: "Scan again" }).click();
+  await scan(page, corpus("tenant"));
+  await expect(page.locator("#result-kind")).not.toContainText("Code 3");
+  await expect(open).toBeVisible();
+});
+
 test("numbered choices stay aligned across 1024px and retain the selected code", async ({ page }) => {
   await gotoControlled(page);
   for (const [width, index] of [[1023, 0], [1025, 1]] as const) {
@@ -346,6 +385,7 @@ test("numbered choices stay aligned across 1024px and retain the selected code",
       expect((centerX - canvas.x) / canvas.width).toBeCloseTo(number === 0 ? .21 : .75, 1);
     }
     await choices.nth(index).click();
+    await expect(page.locator("#result-kind")).toContainText(`Code ${index + 1} of 2`);
     if (index === 0) await expect(page.locator(".site-name")).toHaveText("example.com");
     else await expect(page.locator("#field-value-password")).toHaveText("••••••••");
     await page.getByRole("button", { name: COPY.scanAnother }).click();

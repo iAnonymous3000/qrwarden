@@ -1,4 +1,25 @@
-import type { ActionPolicy } from "../analyzer/types";
+import type { ActionPolicy, AnalysisReport } from "../analyzer/types";
+
+export interface ReviewReport extends AnalysisReport {
+  readonly choice?: { readonly number: number; readonly total: number };
+}
+
+// Work only from the ordered list shared by the markers and buttons. A
+// later click in the same spot may now hit a different control. Selection
+// plus one click must never open a site, even outside a double-tap window.
+// Retain neither the preview nor any of the other reports.
+export function selectedReport(
+  entries: readonly { readonly report: AnalysisReport | null }[],
+  index: number,
+): ReviewReport | null {
+  const report = entries[index]?.report;
+  if (!report) return null;
+  return Object.freeze({
+    ...report,
+    choice: Object.freeze({ number: index + 1, total: entries.length }),
+    actionPolicy: report.actionPolicy === "open-web" ? "confirm-web" : report.actionPolicy,
+  });
+}
 
 export interface ReportForActions {
   readonly actionPolicy: ActionPolicy;

@@ -12,11 +12,8 @@ import {
   NavigationBroker,
   type OpenConfirmation,
 } from "../action/navigation";
-import {
-  analyzeDecodeResult,
-  type AnalysisReport,
-} from "../analyzer";
-import { ReportStore, type ActiveReport } from "../app/reportState";
+import { analyzeDecodeResult } from "../analyzer";
+import { ReportStore, selectedReport, type ActiveReport, type ReviewReport } from "../app/reportState";
 import { isRuntimeIdle } from "../app/runtimeIdle";
 import {
   bufferShareIntake,
@@ -94,7 +91,7 @@ type View =
   | { readonly kind: "camera" }
   | { readonly kind: "reading" }
   | ({ readonly kind: "selection" } & Selection)
-  | { readonly kind: "result"; readonly active: ActiveReport<AnalysisReport> }
+  | { readonly kind: "result"; readonly active: ActiveReport<ReviewReport> }
   | { readonly kind: "error"; readonly problem: ProblemCode }
   | { readonly kind: "privacy" }
   | { readonly kind: "about" }
@@ -193,7 +190,7 @@ function problemFromCamera(problem: CameraProblem): ProblemCode | null {
 }
 
 export function App(props: AppProps) {
-  const reports = useMemo(() => new ReportStore<AnalysisReport>(), []);
+  const reports = useMemo(() => new ReportStore<ReviewReport>(), []);
   const work = useMemo(() => new WorkState(), []);
   const [view, setView] = useState<View>({ kind: "home" });
   const viewRef = useRef<View>(view);
@@ -209,7 +206,7 @@ export function App(props: AppProps) {
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
   const copyNonceRef = useRef(0);
   const [confirmation, setConfirmation] =
-    useState<OpenConfirmation<AnalysisReport> | null>(null);
+    useState<OpenConfirmation<ReviewReport> | null>(null);
   const [updateActivationFeedback, setUpdateActivationFeedback] =
     useState<UpdateActivationFeedback>(null);
   const pointer = useMemo(() => new PointerSequence(), []);
@@ -365,7 +362,7 @@ export function App(props: AppProps) {
     setCopyFeedback(null);
   };
 
-  const showReport = (report: AnalysisReport): void => {
+  const showReport = (report: ReviewReport): void => {
     if (scanSuspended.current) return;
     clearReviewActions();
     transitionView({ kind: "result", active: reports.activate(report) });
@@ -1227,8 +1224,10 @@ export function App(props: AppProps) {
             locked={locked}
             headingRef={viewHeadingRef}
             onCancel={goHome}
-            onChoose={(report) => {
-              if (canInteract()) showReport(report);
+            onChoose={(index) => {
+              if (!canInteract()) return;
+              const report = selectedReport(view.entries, index);
+              if (report) showReport(report);
             }}
             onUnavailable={() => {
               if (viewRef.current === view) transitionView({ kind: "error", problem: "reader-stopped" });

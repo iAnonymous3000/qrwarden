@@ -125,7 +125,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
   locked: boolean;
   headingRef: RefObject<HTMLHeadingElement>;
   onCancel: () => void;
-  onChoose: (report: AnalysisReport) => void;
+  onChoose: (index: number) => void;
   onUnavailable: () => void;
 }) {
   const frame = useMemo(() =>
@@ -136,8 +136,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
   const sharedRegion = regions.every((region) => region === regions[0]) ? regions[0] : undefined;
   const caption = frame.cropped ? COPY.selectionCloseup : COPY.selectionEyebrow;
   const pick = (index: number) => {
-    const report = view.entries[index]?.report;
-    if (!locked && report) onChoose(report);
+    if (!locked) onChoose(index);
   };
   const [highlighted, setHighlighted] = useState<number | null>(null);
   return (

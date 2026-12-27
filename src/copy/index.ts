@@ -269,6 +269,7 @@ export const COPY = Object.freeze({
     "bottom right": "bottom right",
   }),
   codePrefix: "Code",
+  chosenCode: (number: number, total: number): string => `Code ${number} of ${total}`,
   domainToCheck: "Main domain",
   unicodeSpelling: "Also written as",
   hostToCheck: "First site",

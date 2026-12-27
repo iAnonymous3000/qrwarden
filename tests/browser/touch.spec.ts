@@ -357,7 +357,13 @@ test.describe("repeat presses", () => {
     const body = page.locator("body");
     expect(await body.getAttribute("data-count-open")).toBeNull();
     expect(await body.getAttribute("data-count-copy")).toBeNull();
-    await page.getByRole("button", { name: "Open link" }).press("Space");
+    await expect(page.locator("#result-kind")).toContainText("Code 4 of 4");
+    await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Review link…" }).press("Space");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAccessibleDescription(/Code 4 of 4.*qrdemo-3/i);
+    expect(await body.getAttribute("data-count-open")).toBeNull();
+    await dialog.getByRole("button", { name: "Open link" }).press("Space");
     await expect(body).toHaveAttribute("data-requested", "https://qrdemo-3.pages.dev/parking");
   });
 

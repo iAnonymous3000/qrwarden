@@ -7,11 +7,11 @@ import * as copyModule from "../../src/copy";
 import { COPY } from "../../src/copy";
 
 const SOURCE_SHA256: Readonly<Record<string, string>> = {
-  "index.ts": "f3184dd54a38a6dfb1f9a03766712cdb8ea269898dddf1e0dbdaba1c3203a19c",
+  "index.ts": "3b2ca1fc7e861377e75b31250c0c03e90f6e360fef94a8c9940b5fe263c27da1",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "beec1f44aec5a8f55220641b1f1fcd4d0bebede2cba438e6d1610b08a7f094e2";
-const COPY_KEY_COUNT = 268;
+  "f0f15c331b55366a856c1c9c6c4e8c7348846a5b98577dc16af43ea810f07f51";
+const COPY_KEY_COUNT = 269;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -28,6 +28,8 @@ function materialize(key: string, value: unknown): string {
   switch (key) {
     case "sharedSuffixNote":
       return (value as (suffix: string) => string)("pages.dev");
+    case "chosenCode":
+      return (value as (number: number, total: number) => string)(2, 4);
     case "reviewBody":
       return (value as (count: number) => string)(7);
     case "copyField":

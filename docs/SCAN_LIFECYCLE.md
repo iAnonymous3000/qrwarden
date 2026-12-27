@@ -26,6 +26,15 @@ interaction, and Reveal can immediately toggle back to Mask. The guard
 does not authorize actions. The brokers still check trusted activation,
 the live report and any required confirmation.
 
+A numbered choice must stay separate from permission to navigate, even
+after the short repeat window expires. `selectedReport` resolves a list
+or marker index in the same ordered entries and retains the number and
+count alongside the selected report. It can only narrow an action from
+direct opening to confirmation. The renderer and broker use that same
+action policy. A choice alone adds no risk signal to the content. Neither
+the preview nor any neighboring report is kept on the active report.
+Single-code inputs keep the analyzer's original policy.
+
 ## Follow the data
 
 1. `src/image/policy.ts` limits intake to one supported file of at most

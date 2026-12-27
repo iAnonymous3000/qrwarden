@@ -2,7 +2,8 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { canCopyField, type ClipboardStatus } from "../action/clipboard";
-import { loginSeparator, type AnalysisReport, type DisplayField } from "../analyzer";
+import { loginSeparator, type DisplayField } from "../analyzer";
+import type { ReviewReport } from "../app/reportState";
 import { COPY } from "../copy";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
 import { kindLabel, redactedSummary, reviewFor } from "./review";
@@ -36,6 +37,7 @@ function SiteName({ host }: { host: string }) {
 }
 
 function ConfirmationDialog({
+  choiceLabel,
   destination,
   canonicalHref,
   locked,
@@ -44,6 +46,7 @@ function ConfirmationDialog({
   onOpen,
   onCancel,
 }: {
+  choiceLabel: string;
   destination: string;
   canonicalHref: string;
   locked: boolean;
@@ -113,7 +116,7 @@ function ConfirmationDialog({
       <h2 id="confirm-title" ref={titleRef} tabIndex={-1}>{COPY.confirmHeading}</h2>
       <div class="dialog-body">
         <p id="confirm-description">
-          {COPY.hostToCheck}
+          {choiceLabel && `${choiceLabel} · `}{COPY.hostToCheck}
           <strong dir="ltr"><SiteName host={destination} /></strong>
           {COPY.confirmBody}
         </p>
@@ -331,7 +334,7 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
 }
 
 interface ResultProps extends ReviewControls {
-  readonly report: AnalysisReport;
+  readonly report: ReviewReport;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly confirming: boolean;
   readonly onDismiss: () => void;
@@ -347,6 +350,9 @@ export function ResultView(props: ResultProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const summaryRef = useRef<HTMLButtonElement>(null);
   const summaryFeedback = feedback?.target === COPY_REPORT_TARGET ? feedback : null;
+  const choiceLabel = report.choice
+    ? COPY.chosenCode(report.choice.number, report.choice.total)
+    : "";
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
   // A web address needs to be inspectable before leaving. Keep a single
@@ -367,7 +373,7 @@ export function ResultView(props: ResultProps) {
   const signals = orderedSignals.length > 0 ? (
     <section aria-labelledby="signals-title">
       <h2 id="signals-title">
-        {policy === "confirm-web"
+        {status.tone === "review"
           ? COPY.reviewBody(orderedSignals.filter((signal) => signal.level === "review").length)
           : COPY.signalsHeading}
       </h2>
@@ -426,7 +432,10 @@ export function ResultView(props: ResultProps) {
         <div class="result-card">
           <div class="destination-card">
             <div class="result-kind" id="result-kind">
-              {typeHeading ? status.heading : kindLabel(report)}
+              <span>
+                {choiceLabel && <strong>{choiceLabel} </strong>}
+                {typeHeading ? !choiceLabel && status.heading : kindLabel(report)}
+              </span>
             </div>
             {site && (
               <div id="recipient">
@@ -493,6 +502,7 @@ export function ResultView(props: ResultProps) {
           )}
           {policy === "confirm-web" && props.confirming && address && (
             <ConfirmationDialog
+              choiceLabel={choiceLabel}
               destination={address.host}
               canonicalHref={address.href}
               locked={locked}

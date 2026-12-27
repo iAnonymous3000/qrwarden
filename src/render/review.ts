@@ -1,4 +1,5 @@
 import type { AnalysisReport } from "../analyzer";
+import type { ReviewReport } from "../app/reportState";
 import type { AnalysisSignalCode, PayloadKind } from "../analyzer/types";
 import { COPY } from "../copy";
 import { reportAsText, reviewedUrlParts } from "./reportText";
@@ -9,7 +10,7 @@ export function kindLabel(report: AnalysisReport): string {
 
 // Copy and its preview must describe the same decision. Rebuild the text
 // from the live report at activation, never from expanded UI or the DOM.
-export function redactedSummary(report: AnalysisReport): string {
+export function redactedSummary(report: ReviewReport): string {
   const { status, signals } = reviewFor(report);
   return reportAsText({
     report: { ...report, signals },
@@ -47,7 +48,7 @@ function webReason(report: AnalysisReport): { body: string; primary?: AnalysisSi
   return reason ? { body: COPY.reviewReasons[reason], primary: reason } : { body: COPY.noReviewBody };
 }
 
-function statusForReport(report: AnalysisReport, hasParent: boolean): {
+function statusForReport(report: ReviewReport, hasParent: boolean): {
   heading: string;
   body: string;
   tone: "neutral" | "review" | "unavailable";
@@ -93,7 +94,10 @@ function statusForReport(report: AnalysisReport, hasParent: boolean): {
       tone: "unavailable",
     };
   }
-  if (report.actionPolicy === "confirm-web") {
+  // A numbered choice also gets confirmation. Keep the normal site advice
+  // unless the link itself has something specific to review.
+  if (report.actionPolicy === "confirm-web" &&
+      (!report.choice || report.signals.some((item) => item.level === "review"))) {
     return {
       heading: COPY.reviewHeading,
       ...webReason(report),
@@ -129,7 +133,7 @@ export function firstSite(report: AnalysisReport) {
 // Opening needs an intact address summary and a complete, matching host.
 // A failed presentation check can restrict the analyzer's decision, never
 // promote it. NavigationBroker independently enforces the live capability.
-export function reviewFor(report: AnalysisReport) {
+export function reviewFor(report: ReviewReport) {
   const site = firstSite(report);
   const parts = reviewedUrlParts(report);
   let address: URL | null = null;

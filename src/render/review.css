@@ -16,7 +16,9 @@
 }
 .result-card { padding: var(--gap); box-shadow: var(--shadow); }
 .result-kind { display: flex; align-items: center; gap: .55rem; }
-.result-kind::before { content: ""; width: .66rem; height: .66rem; border-radius: .14rem; background: var(--gold); }
+.result-kind > span { display: flex; flex-wrap: wrap; gap: .2rem 1rem; text-wrap: balance; }
+.result-kind strong { color: var(--ink); }
+.result-kind::before { content: ""; flex-shrink: 0; width: .66rem; height: .66rem; border-radius: .14rem; background: var(--gold); }
 #recipient { margin-top: .95rem; }
 .site-label { display: block; text-wrap: balance; }
 .site-name {

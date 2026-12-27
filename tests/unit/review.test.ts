@@ -1,9 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { analyzeText, loginSeparator } from "../../src/analyzer";
+import { selectedReport } from "../../src/app/reportState";
 import { COPY } from "../../src/copy";
-import { reviewFor } from "../../src/render/review";
+import { redactedSummary, reviewFor } from "../../src/render/review";
 
 describe("the decision shown before acting", () => {
+  it("retains just the selected number and report and narrows only direct actions", () => {
+    const direct = analyzeText("https://north-lot.pages.dev/pay?ticket=one");
+    const other = analyzeText("https://other.example.com@books.example.org/");
+    const flagged = analyzeText("http://127.0.0.1:8080/review");
+    const entries = [null, direct, other, flagged].map((report) => ({ report }));
+    expect(selectedReport(entries, -1)).toBeNull();
+    expect(selectedReport(entries, 0)).toBeNull();
+    expect(selectedReport(entries, 4)).toBeNull();
+    const choice = selectedReport(entries, 1)!;
+    expect(Object.isFrozen(choice)).toBe(true);
+    expect(Object.isFrozen(choice.choice)).toBe(true);
+    expect(choice).toEqual({
+      ...direct, choice: { number: 2, total: 4 }, actionPolicy: "confirm-web",
+    });
+    expect(direct.actionPolicy).toBe("open-web");
+    expect(reviewFor(choice).policy).toBe("confirm-web");
+    expect(reviewFor(choice).status).toEqual(reviewFor(direct).status);
+    expect(redactedSummary(choice)).toEqual(redactedSummary(direct));
+    expect(reviewFor(choice).address?.href).toBe("https://north-lot.pages.dev/pay?ticket=one");
+    expect(selectedReport(entries, 2)?.actionPolicy).toBe("inspect-only");
+    expect(reviewFor(selectedReport(entries, 3)!).status).toEqual(reviewFor(flagged).status);
+  });
+
   it("only marks the authority separator before the displayed site", () => {
     const prefix = "https://demo@example.org";
     const host = "books.example.org";
