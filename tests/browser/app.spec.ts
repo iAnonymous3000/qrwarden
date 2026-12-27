@@ -1508,6 +1508,31 @@ test("the installed manifest offers local intake without an OS upload target", a
   expect(installed).toEqual(await served.json());
   expect(installed).toMatchObject({ id: "/qrwarden", start_url: "/" });
   expect(installed).not.toHaveProperty("share_target");
+  const artwork = await page.evaluate(async () => {
+    const icon = new Image();
+    icon.src = "/icons/maskable-512.png";
+    await icon.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = icon.naturalWidth;
+    canvas.height = icon.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(icon, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let transparent = 0;
+    let outside = 0;
+    let foreground = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] !== 255) transparent++;
+      if (pixels[i] === 255 && pixels[i + 1] === 253 && pixels[i + 2] === 248) continue;
+      foreground++;
+      const x = (i / 4) % canvas.width;
+      const y = Math.floor(i / 4 / canvas.width);
+      if (Math.hypot(x + 0.5 - 256, y + 0.5 - 256) > 512 * 0.4) outside++;
+    }
+    return { width: canvas.width, height: canvas.height, foreground, transparent, outside };
+  });
+  expect(artwork).toMatchObject({ width: 512, height: 512, transparent: 0, outside: 0 });
+  expect(artwork.foreground).toBeGreaterThan(10_000);
   await expect(page.locator('input[type=file]')).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
 });
 

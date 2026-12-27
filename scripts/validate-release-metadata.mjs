@@ -74,6 +74,15 @@ if (packageJson) {
   };
   equal(packageJson.dependencies, expectedDependencies, "runtime dependency pins");
   equal(packageJson.devDependencies, expectedDevDependencies, "development dependency pins");
+  const instructions = await readFile(new URL("RELEASE.md", root), "utf8");
+  const wranglerVersions = Array.from(
+    instructions.matchAll(/\bWrangler\s+(\d+\.\d+\.\d+)\b/gu), (match) => match[1],
+  );
+  equal([...new Set(wranglerVersions)], [packageJson.devDependencies.wrangler], "documented Wrangler version");
+  const [ordinary, maskable] = await Promise.all(["icon-512", "maskable-512"].map(
+    (name) => readFile(new URL(`public/icons/${name}.png`, root)),
+  ));
+  if (maskable.equals(ordinary)) errors.push("maskable artwork must reserve its own safe zone");
   for (const [name, version] of Object.entries({ ...packageJson.dependencies, ...packageJson.devDependencies })) {
     if (!/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
       errors.push(`${name} must use one exact version, not ${version}`);
