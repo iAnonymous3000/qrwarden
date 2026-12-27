@@ -2,7 +2,10 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 
 declare global {
   interface Window {
-    qrwardenTestStream(canvas: HTMLCanvasElement, fps: number): MediaStream;
+    qrwardenTestStream(canvas: HTMLCanvasElement, fps: number, observer?: {
+      draw(count: number): void;
+      stop(): void;
+    }): MediaStream;
   }
 }
 
@@ -12,7 +15,7 @@ declare global {
 export async function installCanvasStream(page: Page): Promise<void> {
   await page.addInitScript(() => {
     let current: MediaStreamTrack | undefined;
-    window.qrwardenTestStream = (canvas, fps) => {
+    window.qrwardenTestStream = (canvas, fps, observer) => {
       const context = canvas.getContext("2d", { alpha: false })!;
       const stream = canvas.captureStream(fps);
       const track = stream.getVideoTracks()[0]!;
@@ -24,6 +27,7 @@ export async function installCanvasStream(page: Page): Promise<void> {
       const timer = window.setInterval(() => {
         if (track.readyState === "ended") {
           clearInterval(timer);
+          observer?.stop();
           if (track === current) {
             document.body.dataset.cameraDraws = String(draws);
             document.body.dataset.camera = "stopped";
@@ -35,6 +39,7 @@ export async function installCanvasStream(page: Page): Promise<void> {
         context.fillRect(0, 0, canvas.width, 32);
         context.fillStyle = "black";
         context.fillRect(8 + (24 * draws++) % (canvas.width - 32), 8, 16, 16);
+        observer?.draw(draws);
       }, 1000 / fps);
       return stream;
     };
@@ -52,8 +57,10 @@ export async function watchSelectionTransfers(page: Page): Promise<void> {
           type: string; outcome?: { kind: string; width: number; height: number };
         }>) => {
           const { outcome } = data;
-          if (data.type !== "result" || outcome?.kind !== "selection") return;
+          if (data.type !== "result") return;
           const log = document.body.dataset;
+          if (outcome?.kind === "no-result") log.misses = String(Number(log.misses ?? 0) + 1);
+          if (outcome?.kind !== "selection") return;
           log.selections = String(Number(log.selections ?? 0) + 1);
           if (Object.keys(outcome).sort().join(",") !== "detections,height,kind,width" ||
               !Number.isSafeInteger(outcome.width) || !Number.isSafeInteger(outcome.height)) {

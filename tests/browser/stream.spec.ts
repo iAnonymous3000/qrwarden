@@ -5,9 +5,16 @@ import { gotoControlled, installCanvasStream, watchSelectionTransfers } from "./
 const pair = new URL("../corpus/multi-selection.png", import.meta.url);
 const unsupportedPair = new URL("./fixtures/unsupported-pair.png", import.meta.url);
 
+// In Linux WebKit even a plain <video> sometimes stalls after the first
+// canvas presentation. Keep the code out of the scene until the native
+// player has shown motion. Other engines exercise immediate acquisition.
+function needsPreview(page: Page): boolean {
+  return process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit";
+}
+
 async function supplyFrames(page: Page, file: URL): Promise<void> {
   await installCanvasStream(page);
-  await page.addInitScript((png: number[]) => {
+  await page.addInitScript(({ png, preview }) => {
     // A denied optional haptic must never strand an accepted frame.
     Object.defineProperty(navigator, "vibrate", {
       value: () => { throw new DOMException("Blocked", "NotAllowedError"); },
@@ -25,15 +32,80 @@ async function supplyFrames(page: Page, file: URL): Promise<void> {
           const scale = Math.min(780 / bitmap.width, 560 / bitmap.height, 2);
           const width = Math.round(bitmap.width * scale);
           const height = Math.round(bitmap.height * scale);
-          const stream = window.qrwardenTestStream(canvas, 12);
-          context.imageSmoothingEnabled = false;
-          context.drawImage(bitmap, Math.floor((960 - width) / 2), Math.floor((720 - height) / 2), width, height);
-          bitmap.close();
-          return stream;
+          const showCodes = () => {
+            context.imageSmoothingEnabled = false;
+            context.drawImage(bitmap, Math.floor((960 - width) / 2), Math.floor((720 - height) / 2), width, height);
+            bitmap.close();
+          };
+          if (!preview) {
+            const stream = window.qrwardenTestStream(canvas, 12);
+            showCodes();
+            return stream;
+          }
+
+          const video = document.querySelector("video")!;
+          const log = document.body.dataset;
+          return new Promise<MediaStream>((resolve) => {
+            let stalled = false;
+            let shown = false;
+            const onStall = () => { stalled = true; };
+            video.addEventListener("stalled", onStall, { once: true });
+            const stream = window.qrwardenTestStream(canvas, 12, {
+              draw(draws) {
+                // Hand over a running camera after ~0.8 seconds of motion.
+                // Only native player observations can authorize the image.
+                if (draws === 10) resolve(stream);
+                if (shown || video.srcObject !== stream || video.paused) return;
+                const { totalVideoFrames: total, droppedVideoFrames: dropped } = video.getVideoPlaybackQuality();
+                if (total - dropped >= 3) {
+                  showCodes();
+                  shown = true;
+                  log.preview = "ready";
+                } else if (stalled && video.currentTime >= 3 && total > 0 &&
+                    dropped === 0 && !stream.getVideoTracks()[0]!.muted) {
+                  log.preview = "stalled";
+                }
+              },
+              stop() {
+                video.removeEventListener("stalled", onStall);
+                if (!shown) bitmap.close();
+              },
+            });
+          });
         },
       },
     });
-  }, [...await readFile(file)]);
+  }, { png: [...await readFile(file)], preview: needsPreview(page) });
+}
+
+async function startPairStream(page: Page, resume = false): Promise<void> {
+  const body = page.locator("body");
+  const checkPreview = needsPreview(page);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = await body.evaluate(({ dataset }) => {
+      delete dataset.preview;
+      return { misses: Number(dataset.misses ?? 0), selections: dataset.selections };
+    });
+    if (resume || attempt) await page.getByRole("button", { name: "Resume scanning" }).press("Enter");
+    else await page.locator(".source-camera").click();
+    if (!checkPreview) return;
+
+    await expect(body).toHaveAttribute("data-preview", /^(ready|stalled)$/u, { timeout: 15_000 });
+    if (await body.getAttribute("data-preview") === "ready") return;
+
+    // Only the independently witnessed blank-preview stall is recoverable.
+    // Never retry a code read, reader failure, or missing presentation check.
+    await expect(page.getByRole("heading", { name: "Camera stopped." })).toBeFocused({ timeout: 8_000 });
+    await expect(body).toHaveAttribute("data-camera", "stopped");
+    await expect(body).toHaveAttribute("data-preview", "stalled");
+    await expect(body).toHaveAttribute("data-misses", String(before.misses + 1));
+    expect(await body.getAttribute("data-selections")).toBe(before.selections ?? null);
+    expect(Number(await body.getAttribute("data-camera-draws"))).toBeGreaterThan(30);
+    await expect(page.locator(".view-selection, .view-result, main video")).toHaveCount(0);
+    if (attempt === 2) break;
+    process.stdout.write("Linux WebKit stalled before the code appeared. Using Resume scanning.\n");
+  }
+  throw new Error("Linux WebKit could not present the moving blank preview");
 }
 
 for (const [file, expected] of [
@@ -89,7 +161,7 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(page.locator(".site-name")).toHaveText("example.com");
   await page.getByRole("button", { name: "Scan again" }).click();
 
-  await page.locator(".source-camera").click();
+  await startPairStream(page);
   await expect(choices).toHaveCount(2, { timeout: 20_000 });
   await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped");
   expect(await choices.allTextContents()).toEqual(names);
@@ -115,7 +187,9 @@ async function startWithHeldPresentation(page: Page): Promise<void> {
     let first = 0;
     let repeats = 0;
     const heldCount = (count: number): number => {
-      if (!first) first = count;
+      // Let the blank preview advance. Freeze the count last delivered
+      // to the scanner only after its first actual multi-code read.
+      if (!first || !document.body.dataset.selections) first = count;
       if (count > first && ++repeats >= 4) document.body.dataset.repeated = "yes";
       return document.body.dataset.releaseFrame === "yes" ? count : first;
     };
@@ -141,7 +215,7 @@ async function startWithHeldPresentation(page: Page): Promise<void> {
     }
   });
   await gotoControlled(page);
-  await page.locator(".source-camera").click();
+  await startPairStream(page);
   const body = page.locator("body");
   await expect(body).toHaveAttribute("data-repeated", "yes", { timeout: 20_000 });
   await expect(body).toHaveAttribute("data-selections", "1");
@@ -164,7 +238,7 @@ test("a stalled presentation discards the first read and resumes on a fresh stre
   await expect(body).toHaveAttribute("data-selections", "1");
   await expect(page.locator(".view-selection, .view-result, main video")).toHaveCount(0);
   await body.evaluate((element) => { element.dataset.releaseFrame = "yes"; });
-  await page.getByRole("button", { name: "Resume scanning" }).press("Enter");
+  await startPairStream(page, true);
   await expect(page.locator("button.selection-option")).toHaveCount(2, { timeout: 20_000 });
   await expect(body).toHaveAttribute("data-camera", "stopped");
   expect(Number(await body.getAttribute("data-selections"))).toBeGreaterThanOrEqual(3);
@@ -207,7 +281,7 @@ test("a camera frame with no supported choices releases the camera and offers a 
   await watchSelectionTransfers(page);
   await supplyFrames(page, unsupportedPair);
   await gotoControlled(page);
-  await page.locator(".source-camera").click();
+  await startPairStream(page);
   await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped", { timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "No supported code found." })).toBeFocused();
   expect(Number(await page.locator("body").getAttribute("data-selections"))).toBeGreaterThanOrEqual(2);
