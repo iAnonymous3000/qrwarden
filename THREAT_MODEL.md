@@ -30,7 +30,7 @@ The application origin, service worker, browser, operating system, Cloudflare st
 | Oversized share or stalled sender | Count streamed bytes before parsing even without a declared length. Limit the entire form to 25,000,000 bytes plus 64 KiB, time out after ten seconds and bound admitted shares. |
 | Unsupported or misleading decoder output | Version and format checks for QR Model 2, Micro QR, rMQR, ECC200 Data Matrix and Aztec. Validate `bytesECI` against the raw bytes. Only a strict QR Kanji candidate can consult reader text for equality. Displayed strings come from bytes. No structured-append reassembly. |
 | Markup or script injection | Text-only rendering, no HTML/CSS sinks, strict CSP, feature-aware Trusted Types, mutation tests, payload-derived live-attribute ban |
-| Destination egress during inspection | `connect-src 'none'` in the document, no previews/reputation lookups/speculation, DNS/HTTP canary tests, separate explicit Open path |
+| Destination egress during inspection | `connect-src 'none'` in the document, DNS prefetch disabled, no remote previews or reputation lookups, browser request and resource-hint checks, a Chromium resolver check, separate explicit Open path |
 | Stale asynchronous action | Retire the active view and confirmation immediately. Check report identity, work generation and visibility. Permit one outstanding clipboard write per page. A competing copy requires a fresh gesture after settlement. |
 | Mistaken recipient | Name the complete parser-derived host first. Distinguish shared suffixes, login text and local addresses without inferring trust. An incomplete or inconsistent presentation can only remove permissions. |
 | Click substitution or automatic navigation | Two-step object-bound confirmation where required, synchronous trusted click, exact revalidation immediately before navigation |
@@ -39,6 +39,12 @@ The application origin, service worker, browser, operating system, Cloudflare st
 | Cache/update substitution | Hash-and-length allowlist, install and launch verification, release-consistency checks. Repair only the installed release from fixed same-origin manifest paths on navigation. Keep actions locked during checks. |
 | Supply-chain compromise | Exact pins and lockfile, decoder WASM hash, digest-pinned release image, two clean reproducible builds, SBOM/licenses, hosted attestations with independent readback, Minisign and DNSSEC |
 | Deployment drift | Closed artifact/header/permissions contracts, static-assets-only Cloudflare baseline, captured version IDs, zero-percent override smoke, drift monitoring |
+
+## Destination privacy checks
+
+The browser tests inspect a synthetic `.invalid` address through the confirmation step without opening it. They monitor browser-context requests and changes to the document that could trigger navigation, prefetching or speculative connections. Chromium also exposes service-worker requests to the test.
+
+A separate Chromium process records resolver requests in NetLog. It maps the scanned name and a control name to distinct loopback aliases. The control must reach the local test server and appear in the resolver events. The scanned name and its alias must remain absent from those events. The test discards its temporary log. This evidence covers the exercised flow in the tested Chromium build. It does not measure DNS packets on the operating system or establish resolver behavior in other browsers.
 
 ## Residual risks
 

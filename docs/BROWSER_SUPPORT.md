@@ -15,9 +15,21 @@ In practice that means:
 - **Chromium (Chrome, Edge, Brave) and Firefox:** any release that supports
   the same JavaScript syntax and worker features as Safari 16.4. All
   Chromium and Firefox versions in the release test matrix (below) are far
-  newer than this floor. On Windows, Firefox install guidance additionally
-  assumes Firefox 143+ (Mozilla distribution) or 150+ (Microsoft Store
-  distribution), per `release/browser-matrix.json`.
+  newer than this floor.
+
+## Installation guidance
+
+[Firefox web apps on Windows](https://support.mozilla.org/en-US/kb/web-apps-firefox-windows)
+require a regular window and Firefox 143 or later from Mozilla, or 150 or
+later from the Microsoft Store. Starting with Firefox 143 on Windows,
+About lists both requirements because the browser string does not establish
+the distribution. If the address bar has no web apps button, use the tab.
+Firefox on macOS and Linux gets tab instructions.
+
+[Safari on iPad can identify itself as a Mac](https://developer.apple.com/videos/play/wwdc2019/203/?time=176).
+For a desktop Safari browser string, more than one reported touch point
+suggests an iPad. This hint affects Home Screen instructions and Brave
+camera help only. An installed window takes precedence over install steps.
 
 The decoder also requires WebAssembly (the worker route is served with
 `script-src 'self' 'wasm-unsafe-eval'`); every engine at or above the floor

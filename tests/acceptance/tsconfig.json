@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.tests.browser.json",
+  "include": ["./*.ts"]
+}

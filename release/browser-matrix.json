@@ -60,7 +60,7 @@
     "microsoftStoreDistribution": 150
   },
   "policyNotes": [
-    "Firefox Windows install guidance is shown only on release-tested builds.",
+    "Firefox on Windows from version 143 gets conditional web app guidance with both distribution floors. Verify installation separately on each distribution.",
     "macOS and Linux Firefox remain offline-capable tab experiences unless an install surface is release-tested.",
     "A tab or ordinary Home Screen bookmark cannot satisfy an installed-app gate."
   ],

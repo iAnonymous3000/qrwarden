@@ -741,15 +741,8 @@ test("offers a real camera restart after background suspension", async ({
   )).toBe(2);
 });
 
-test("shows and switches from the camera that is actually active", async ({
-  page,
-  browserName,
-}) => {
-  test.skip(
-    browserName !== "chromium",
-    "The deterministic canvas-backed camera fixture is a Chromium contract.",
-  );
-  await page.addInitScript(() => {
+async function supplyCameraChoices(page: Page, afterSwitch: "both" | "one" | "failed" | "unlabeled" = "both") {
+  await page.addInitScript((result) => {
     const canvas = document.createElement("canvas");
     canvas.width = 640;
     canvas.height = 480;
@@ -762,14 +755,14 @@ test("shows and switches from the camera that is actually active", async ({
         deviceId: "front",
         groupId: "phone",
         kind: "videoinput",
-        label: "Front camera",
+        label: result === "unlabeled" ? "" : "Front camera",
         toJSON: () => ({}),
       },
       {
         deviceId: "rear",
         groupId: "phone",
         kind: "videoinput",
-        label: "Rear camera",
+        label: result === "unlabeled" ? "" : "Rear camera",
         toJSON: () => ({}),
       },
     ];
@@ -821,9 +814,17 @@ test("shows and switches from the camera that is actually active", async ({
       value: {
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
-        enumerateDevices: () => Promise.resolve(devices),
+        enumerateDevices: async () => {
+          if (calls.length < 2 || result === "both") return devices;
+          await new Promise<void>((resolve) => {
+            window.addEventListener("finish-enumeration", () => resolve(), { once: true });
+          });
+          if (result === "failed") throw new DOMException("Unavailable", "NotReadableError");
+          if (result === "unlabeled") return devices;
+          return devices.filter((device) => device.deviceId === calls.at(-1));
+        },
         getUserMedia: (constraints: MediaStreamConstraints) => {
-          let deviceId = "rear";
+          let deviceId = result === "unlabeled" ? "front" : "rear";
           const video = constraints.video;
           if (typeof video === "object" && video !== null) {
             const requested = video.deviceId;
@@ -841,8 +842,18 @@ test("shows and switches from the camera that is actually active", async ({
         },
       },
     });
-  });
+  }, afterSwitch);
+}
 
+test("shows and switches from the camera that is actually active", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "The deterministic canvas-backed camera fixture is a Chromium contract.",
+  );
+  await supplyCameraChoices(page);
   await gotoControlled(page);
   await page.getByRole("button", { name: "Scan with camera" }).click();
   const camera = page.getByRole("combobox", { name: "Camera", exact: true });
@@ -894,42 +905,115 @@ test("shows and switches from the camera that is actually active", async ({
   await expect(zoom).toBeEnabled();
   await expect(torch).toBeEnabled();
 
+  await camera.focus();
   await camera.selectOption("front");
 
   await expect(camera).toBeEnabled();
   await expect(camera).toHaveValue("front");
+  await expect(camera).toBeFocused();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { __qrwardenCameraChoices: { calls: string[] } })
       .__qrwardenCameraChoices.calls,
   )).toEqual(["rear", "front"]);
 });
 
-test("does not contact a decoded DNS or HTTP canary during inspection", async ({
-  page,
+test("keeps the second unlabeled camera numbered consistently while refreshing the picker", async ({
+  page, browserName,
 }) => {
-  const canaryRequests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).hostname === "canary.invalid") {
-      canaryRequests.push(request.url());
+  test.skip(browserName !== "chromium", "Uses the deterministic canvas-backed camera fixture.");
+  await supplyCameraChoices(page, "unlabeled");
+  await gotoControlled(page);
+  await page.getByRole("button", { name: COPY.sourceCameraTitle }).press("Enter");
+  const camera = page.getByRole("combobox", { name: COPY.cameraSelectLabel });
+  const selected = camera.locator("option:checked");
+  await expect(selected).toHaveAccessibleName("Camera 1");
+  await camera.focus();
+  await camera.selectOption({ label: "Camera 2" });
+  await expect(camera).toHaveAttribute("aria-busy", "true");
+  await expect(camera.locator("option")).toHaveCount(1);
+  await expect(selected).toHaveAccessibleName("Camera 2");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-enumeration")));
+  await expect(camera.locator("option")).toHaveCount(2);
+  await expect(selected).toHaveAccessibleName("Camera 2");
+  await expect(camera).toHaveValue("rear");
+  await expect(camera).toBeFocused();
+  await page.getByRole("button", { name: COPY.cancel }).press("Enter");
+});
+
+for (const result of ["one", "failed"] as const) {
+  test(`keeps keyboard focus when the camera picker disappears after switching (${result})`, async ({
+    page, browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Uses the deterministic canvas-backed camera fixture.");
+    await supplyCameraChoices(page, result);
+    await gotoControlled(page);
+    await page.getByRole("button", { name: COPY.sourceCameraTitle }).press("Enter");
+    const camera = page.getByRole("combobox", { name: COPY.cameraSelectLabel });
+    await camera.focus();
+    await camera.selectOption("front");
+    await expect(camera).toHaveAttribute("aria-busy", "true");
+    await expect(camera).toHaveValue("front");
+    await expect(camera).toBeFocused();
+    const zoom = page.getByRole("slider", { name: COPY.zoomLabel });
+    if (result === "one") await zoom.focus();
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-enumeration")));
+    await expect(camera).toHaveCount(0);
+    const heading = page.getByRole("heading", { name: COPY.cameraHeading });
+    await expect(result === "one" ? zoom : heading).toBeFocused();
+    await page.getByRole("button", { name: COPY.cancel }).press("Enter");
+  });
+}
+
+test("keeps the decoded canary out of requests, resource hints and navigation during inspection", async ({
+  page, context, browserName, baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected the local QRWarden test server");
+  const origin = new URL(baseURL).origin;
+  const marker = /(?:canary(?:\.|%2e)invalid|qrwarden-no-fetch|should-stay-local)/iu;
+  const unexpected: string[] = [];
+  const policies: string[] = [];
+  let workerRequests = 0;
+  // Page listeners miss service-worker requests and early popup traffic.
+  // Observe the context without routing or modifying its requests.
+  context.on("request", (request) => {
+    const worker = request.serviceWorker() !== null;
+    if (worker) workerRequests += 1;
+    if (new URL(request.url()).origin !== origin ||
+        !["GET", "HEAD"].includes(request.method()) ||
+        marker.test(request.url()) || marker.test(JSON.stringify(request.headers())) ||
+        marker.test(request.postData() ?? "")) {
+      unexpected.push(`${worker ? "service-worker" : "context"}:${request.resourceType()}`);
     }
   });
+  context.on("response", (response) => {
+    if (response.url() === origin + "/" && response.request().resourceType() === "document") {
+      policies.push(response.headers()["x-dns-prefetch-control"] ?? "missing");
+    }
+  });
+  context.on("page", () => unexpected.push("new page"));
+  page.on("websocket", () => unexpected.push("WebSocket"));
 
   await gotoControlled(page);
   await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({
     timeout: 20_000,
   });
-  await page.evaluate(() => {
+  expect(policies).toContain("off");
+  // Only Chromium identifies requests made by the installing service worker.
+  if (browserName === "chromium") expect(workerRequests).toBeGreaterThan(0);
+  page.on("framenavigated", () => unexpected.push("frame navigation"));
+  await page.evaluate((markerSource) => {
     const violations: string[] = [];
     const liveAttributes = [
-      "href",
-      "src",
-      "action",
-      "poster",
-      "data",
-      "srcset",
-      "style",
+      "href", "xlink:href", "src", "action", "formaction", "poster", "data", "srcset",
+      "style", "srcdoc", "imagesrcset", "ping", "attributionsrc", "background",
+      "manifest", "content", "http-equiv", "rel",
     ];
-    const payload = /(?:canary\.invalid|should-stay-local)/iu;
+    const payload = new RegExp(markerSource, "iu");
+    window.addEventListener("securitypolicyviolation", (event) => {
+      if (event.effectiveDirective === "connect-src" || payload.test(event.blockedURI)) {
+        violations.push(`blocked-attempt:${event.effectiveDirective}`);
+      }
+    });
     const inspectElement = (element: Element): void => {
       for (const name of liveAttributes) {
         const value = element.getAttribute(name);
@@ -937,16 +1021,17 @@ test("does not contact a decoded DNS or HTTP canary during inspection", async ({
           violations.push(`payload-attribute:${element.tagName}:${name}`);
         }
       }
-      if (
-        ["FORM", "IFRAME", "IMG", "LINK", "OBJECT", "SCRIPT", "SOURCE"].includes(
-          element.tagName,
-        )
-      ) {
-        violations.push(`node:${element.tagName}`);
-      } else if (element.tagName === "A") {
+      // This includes speculative link hints, CSS imports and speculation
+      // rules even when the browser suppresses the actual network operation.
+      const tag = element.localName;
+      if (["form", "iframe", "img", "image", "link", "object", "script", "source",
+        "style", "embed", "base", "audio", "video", "track"].includes(tag) ||
+        (tag === "meta" && element.getAttribute("http-equiv")?.toLowerCase() === "refresh")) {
+        violations.push(`node:${tag}`);
+      } else if (tag === "a" || tag === "area") {
         const href = element.getAttribute("href");
         if (href !== null && !href.startsWith("#")) {
-          violations.push(`node:A:${href}`);
+          violations.push(`node:${tag}`);
         }
       }
     };
@@ -960,6 +1045,9 @@ test("does not contact a decoded DNS or HTTP canary during inspection", async ({
         if (record.type === "attributes") {
           const name = record.attributeName ?? "";
           if (liveAttributes.includes(name) && record.target instanceof Element) {
+            // A value set and removed in the same task can survive only
+            // in oldValue by the time this observer runs.
+            if (payload.test(record.oldValue ?? "")) violations.push(`transient:${name}`);
             inspectElement(record.target);
           }
         }
@@ -968,24 +1056,38 @@ test("does not contact a decoded DNS or HTTP canary during inspection", async ({
     });
     observer.observe(document.documentElement, {
       attributes: true,
+      attributeOldValue: true,
       childList: true,
       subtree: true,
     });
     Object.assign(window, { __qrwardenMutationViolations: violations });
-  });
+  }, marker.source);
   await page.locator('input[type="file"]').setInputFiles(canaryFixture);
   await expect(page.getByText("canary.invalid", { exact: true }).first()).toBeVisible({
     timeout: 15_000,
   });
+  await page.getByText(COPY.showField(COPY.originalAddress), { exact: true }).click();
+  await expect(page.locator("#field-value-original")).toContainText("should-stay-local");
+  await page.getByText(COPY.previewSummary, { exact: true }).click();
+  const preview = page.getByRole("region", { name: COPY.summaryPreviewLabel });
+  await expect(preview).toContainText("canary[.]invalid");
+  await expect(preview).not.toContainText("should-stay-local");
+  await page.getByRole("button", { name: COPY.continueToLink }).click();
+  const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
+  await expect(dialog.getByRole("region")).toContainText("should-stay-local");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await expect(page.locator('a[href*="canary.invalid"]')).toHaveCount(0);
-  expect(canaryRequests).toEqual([]);
-  expect(
-    await page.evaluate(
-      () =>
-        (window as unknown as { __qrwardenMutationViolations: readonly string[] })
-          .__qrwardenMutationViolations,
-    ),
-  ).toEqual([]);
+  const violations = await page.evaluate(async () => {
+    // Let the final render, mutation deliveries and queued policy events
+    // settle at a frame boundary without a fixed sleep.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return (window as unknown as { __qrwardenMutationViolations: readonly string[] })
+      .__qrwardenMutationViolations;
+  });
+  expect(violations).toEqual([]);
+  expect(unexpected).toEqual([]);
+  expect(page.url()).toBe(origin + "/");
 });
 
 test("enforces Trusted Types string sinks in Chromium", async ({

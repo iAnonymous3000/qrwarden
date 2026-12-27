@@ -33,6 +33,18 @@ function describe(
 }
 
 async function expectNoWcagViolations(page: Page): Promise<void> {
+  // Axe does not test reflow. Check the page and any open modal separately
+  // since a modal can clip its controls without making the document wider.
+  const overflow = await page.evaluate(() => [
+    document.documentElement,
+    ...document.querySelectorAll<HTMLElement>("dialog[open], .selection-list, .camera-controls"),
+  ].filter((element) => element.scrollWidth > element.clientWidth + 1)
+    .map((element) => ({
+      target: element.className || element.tagName,
+      width: element.clientWidth,
+      content: element.scrollWidth,
+    })));
+  expect(overflow, "Horizontal overflow").toEqual([]);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   // The dist ships default-src 'none'; script-src 'self'. An injection that the
   // page rejected would report an empty violation list exactly like a clean
@@ -105,21 +117,147 @@ test("privacy view carries no WCAG violations", async ({ page }) => {
 });
 
 test("checks the numbered picker, sensitive fields and expanded help in dark mode", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await gotoControlled(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.locator('input[type="file"]').setInputFiles(
     new URL("../corpus/multi-selection.png", import.meta.url).pathname,
   );
   const choice = page.getByRole("button", { name: /Code 2.*Wi-Fi/ });
+  await expect(page.getByRole("heading", { name: COPY.chooseCodeHeading })).toBeFocused();
   await expect(choice).toBeVisible();
   await expectNoWcagViolations(page);
-  await choice.click();
+  await choice.press("Enter");
+  await expect(page.locator("#result-title")).toBeFocused();
   await page.getByRole("button", { name: "Reveal password" }).click();
+  await expect(page.locator("#field-value-password")).toContainText("correct horse");
   await expectNoWcagViolations(page);
   await page.getByRole("button", { name: COPY.navAbout }).click();
   await page.getByText(COPY.technicalDetails).click();
+  await expect(page.locator(".about-grid")).toBeVisible();
   await expectNoWcagViolations(page);
+  await page.getByRole("button", { name: COPY.glossaryLink }).press("Enter");
+  await expect(page.getByRole("heading", { name: COPY.glossaryTitle })).toBeFocused();
+  await expectNoWcagViolations(page);
+});
+
+test("dark link review, confirmation and text reflow at 200% text size", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await openReview(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.getByText(COPY.signalGlossary.http.title, { exact: true }).click();
+  await expect(page.getByText(COPY.signalGlossary.http.explanation, { exact: true })).toBeVisible();
+  await expectNoWcagViolations(page);
+
+  const review = page.getByRole("button", { name: COPY.continueToLink });
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
+  await expect(dialog.getByRole("region")).toHaveAccessibleDescription(COPY.scrollAddress);
+  await expectNoWcagViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  await page.getByRole("button", { name: COPY.scanAnother }).press("Enter");
+  await page.locator('input[type="file"]').setInputFiles(
+    new URL("../corpus/tokyo-byte.png", import.meta.url).pathname,
+  );
+  await page.getByRole("button", { name: /^Reveal possible Japanese text/iu }).press("Enter");
+  await expect(page.locator("#field-value-possible-shift-jis")).toHaveText("東京");
+  await expectNoWcagViolations(page);
+});
+
+for (const controlled of [false, true]) {
+  test(`offline setup failure stays accessible with ${controlled ? "a locked" : "a usable"} scanner`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.addInitScript((hasController) => {
+      if (hasController) {
+        Object.defineProperty(navigator.serviceWorker, "controller", { configurable: true, value: {} });
+      }
+      Object.defineProperty(Object.getPrototypeOf(navigator.serviceWorker), "getRegistration", {
+        configurable: true,
+        value: () => Promise.reject(new DOMException("Storage blocked", "SecurityError")),
+      });
+    }, controlled);
+    await page.goto("/");
+    const message = controlled ? COPY.updateFailedHeading : COPY.offlineIncompleteHeading;
+    await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
+    await expect(page.getByRole("button", { name: COPY.reloadApp })).toBeEnabled();
+    await expect(page.getByRole("button", { name: COPY.sourceCameraTitle })).toBeEnabled({ enabled: !controlled });
+    await expect(page.locator('input[type="file"]')).toBeEnabled({ enabled: !controlled });
+    await expectNoWcagViolations(page);
+  });
+}
+
+test("camera permission, recovery and live controls support keyboard navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    let ask = true;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices: async () => ["Back", "Front"].map((label) => ({
+          label, kind: "videoinput", deviceId: label,
+        })),
+        getUserMedia: async () => {
+          if (ask) {
+            ask = false;
+            await new Promise<void>((resolve) => window.addEventListener("deny-camera", () => resolve(), { once: true }));
+            throw new DOMException("Denied", "NotAllowedError");
+          }
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d")!;
+          const stream = canvas.captureStream(8);
+          const track = stream.getVideoTracks()[0]!;
+          Object.defineProperties(track, {
+            getSettings: { value: () => ({ deviceId: "Back", zoom: 1, torch: false }) },
+            getCapabilities: { value: () => ({ torch: true, zoom: { min: 1, max: 3, step: 0.5 } }) },
+            // A device may accept the request but silently skip the torch.
+            applyConstraints: { value: async () => undefined },
+          });
+          const timer = window.setInterval(() => {
+            if (track.readyState === "ended") {
+              window.clearInterval(timer);
+              document.body.dataset.camera = "stopped";
+              return;
+            }
+            context.fillStyle = context.fillStyle === "#ffffff" ? "#fffffe" : "#ffffff";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+          }, 125);
+          return stream;
+        },
+      },
+    });
+  });
+  await gotoControlled(page);
+  await page.getByRole("button", { name: COPY.sourceCameraTitle }).press("Enter");
+  await expect(page.getByRole("heading", { name: COPY.cameraHeading })).toBeFocused();
+  const status = page.locator(".camera-search-status[role=status]");
+  await expect(status).toHaveText(COPY.startingCamera);
+  await expect(page.getByRole("button", { name: COPY.cancel })).toBeEnabled();
+  await expectNoWcagViolations(page);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("deny-camera")));
+  await expect(page.getByRole("heading", { name: COPY.cameraAccessHeading })).toBeFocused();
+  await expect(page.getByRole("button", { name: COPY.chooseImage })).toBeEnabled();
+  await expectNoWcagViolations(page);
+
+  await page.getByRole("button", { name: COPY.retryCamera }).press("Enter");
+  await expect(status).toHaveText(COPY.lookingForCode);
+  await expect(page.getByRole("combobox", { name: COPY.cameraSelectLabel })).toHaveValue("Back");
+  await expect(page.getByRole("slider", { name: COPY.zoomLabel })).toHaveValue("1");
+  const torch = page.getByRole("button", { name: COPY.flashlight });
+  await torch.press("Space");
+  await expect(status).toHaveText(COPY.torchUnavailableBody);
+  await expect(torch).toBeFocused();
+  await expect(torch).toHaveAttribute("aria-pressed", "false");
+  await expectNoWcagViolations(page);
+  await page.getByRole("button", { name: COPY.cancel }).press("Enter");
+  await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeFocused();
+  await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped");
 });
 
 test("reduced motion keeps the scanner in place during pointer use", async ({ page }) => {

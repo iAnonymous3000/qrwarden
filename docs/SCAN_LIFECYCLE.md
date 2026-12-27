@@ -2,7 +2,8 @@
 
 A scan can end before a browser API settles. Decide whether work is still
 current at the point where it could change the screen, release a resource
-or take an action. Keep the following lifetimes separate.
+or take an action. Timers below bound individual waits. A browser can
+delay timers or finish a native operation after the app has given up.
 
 | Owner | Responsibility | When it ends |
 | --- | --- | --- |
@@ -10,7 +11,7 @@ or take an action. Keep the following lifetimes separate.
 | Native image picker | The connected input holds a place until change or cancel. Clear its value so the same image works twice. | A file returned during a foreground check keeps its place ahead of incoming shares until it is processed. Leaving the view or failing the release check discards the choice. |
 | Image and camera controllers | Image requests own a generation and worker. A camera session owns its track, frame loop, matcher and pending device operations. Check ownership again after awaits. | Cancel work before replacing it. Stop late streams, close bitmaps and ignore stale callbacks. |
 | Selection | The worker returns detections and the dimensions of the raster it read. A map uses the same order as the list. Neither receives a copy of the image. | The worker clears the raster after decoding. Leaving selection releases the map and the unchosen reports. A visible choice keeps the tab busy during updates. |
-| `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, failed release check or non-persisted page exit drops it. |
+| `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, terminal release check failure or non-persisted page exit drops it. |
 | Action controllers | Bind a confirmation to one review. Associate a clipboard receipt with the initiating work, report and field. | Leaving the review ends the interaction. A browser write already in progress can still finish. Block overlapping writes within this page and require a new tap to retry. |
 
 ## Repeated input
@@ -28,8 +29,11 @@ the live report and any required confirmation.
 
 A numbered choice must stay separate from permission to navigate, even
 after the short repeat window expires. `selectedReport` resolves a list
-or marker index in the same ordered entries and retains the number and
-count alongside the selected report. It can only narrow an action from
+or marker index in the same ordered entries. When two canonical URLs
+have the same hostname but differ, the chooser says so without showing
+paths or values. The review, dialog and summary keep the number, count
+and coarse position, including row and column for repeated areas. The
+selected report carries no coordinates. It can only narrow an action from
 direct opening to confirmation. The renderer and broker use that same
 action policy. A choice alone adds no risk signal to the content. Neither
 the map nor any neighboring report is kept on the active report.
@@ -39,30 +43,38 @@ Single-code inputs keep the analyzer's original policy.
 
 1. `src/image/policy.ts` limits intake to one supported file of at most
    25,000,000 bytes. A file drop cannot navigate away. Paste and drop
-   need the same available image choice as the picker. System shares from older installations
-   have a separate bounded queue and wait for a visible, unlocked home
-   view with no pending picker. See [the sharing limits](../PRIVACY.md#sharing-from-another-app).
-2. `src/decoder/workerClient.ts` separates worker startup from each
-   decode deadline. `decoder-worker/` checks dimensions and format before
-   allocating pixels. Files get at most two reads under one deadline.
+   need the same available image choice as the picker. [Shares from older
+   installations](#shares-from-older-installations) have a separate queue.
+2. `src/decoder/workerClient.ts` allows 45 seconds for reader startup
+   and 5 seconds per decode or smoke test. `decoder-worker/` checks dimensions
+   and format before allocating pixels. Files get at most two reads under
+   one deadline.
    When more detail or a white background could help, the second pass
-   redraws the file. For JPEGs and PNGs known to be opaque at full size,
+   redraws the file even if the first pass found a code. Opaque images
+   start at a maximum edge of 2,048 pixels. When transparency is possible,
+   both black and white backgrounds get the full 4,096-pixel edge limit
+   so small light modules have the same chance as dark ones. The worker maps
+   the first coordinates to the second raster. A unique overlap of at
+   least 60% intersection over union of the detected quadrilaterals
+   counts as one position. Conflicting readings or ambiguous matches
+   require a new image. The limit of eight applies across both reads,
+   before unsupported symbols are filtered.
+   For JPEGs, opaque PNGs and validated lossy WebP images without alpha at full size,
    only a clean miss can retry the same buffer. The worker converts it to
    grayscale, skips nearly uniform images (less than eight levels of range)
    and centers one-sided tones around the reader’s fixed threshold. A
    detection ends this search, even for an unsupported symbol. The adapter
    validates the worker response before handing detections to the app.
-   The camera matcher requires repeat observations.
+   The [camera matcher](#camera-observations) requires repeat observations.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
    a navigation target from a rendered label. A shortened original
    requires confirmation with the full target before opening.
    `reportText.ts` handles visible text and the separate redacted summary.
-   A possible embedded
-   address in a path, query value, fragment, message or card is a clue.
-   Look for explicit HTTP(S) addresses within the input limit, without
-   following them or recursively decoding their contents. The preview
+   A possible embedded address in a path, query value, fragment, message
+   or card is a clue. Look for explicit HTTP(S) addresses within the input
+   limit, without following them or recursively decoding their contents. The preview
    shows at most three hostnames on request. It cannot establish a
    redirect. Only the outer link can ever be the navigation target.
 4. `src/action/` checks the live report and user activation at the
@@ -71,23 +83,116 @@ Single-code inputs keep the analyzer's original policy.
    no opener or referrer. A successful copy means the browser accepted
    the write. QRWarden cannot revoke or clear the system clipboard.
 
-## Backgrounding and release changes
+## Camera observations
 
-On hide, suspend decoding, stop the camera, discard selection, remask
-values and dismiss any confirmation. An interrupted file needs a retry.
-An interrupted camera needs a user gesture to resume. A reviewed report
-can remain in memory. Returning to a tab can require release verification
-before actions become available.
+`src/camera/controller.ts` requests video only, preferring the rear camera
+at 1920 × 1080. It targets six samples per second with one decode in flight.
 
-The synchronous vote in `src/app/runtimeIdle.ts` covers the whole page,
-including a chooser, pending share and unresolved clipboard write. A
-sibling tab's deferred install must preserve the work that made this
-tab busy. Waking the current worker can also cause a cache verification
-notice in every tab. Lock actions while rechecking the release, preserving
-the scan across overlapping checks. A controller change takes precedence.
-A failed release check retires the report. Controls stay locked until the
-release check succeeds or the page can offer a supported recovery.
+| Stage | Wait and recovery |
+| --- | --- |
+| Start | Allow 30 seconds for `getUserMedia`, 10 for `play()`, 10 for dimensions and 5 for a one-pixel capture probe. An ended track interrupts startup. A failed switch retries the previous camera once if its ID is known. |
+| Controls | Device enumeration runs separately for up to 5 seconds. Each torch or zoom adjustment gets 5 seconds. Read back settings even after a late success on the same track. Zoom keeps only the latest pending value. |
+| Sample | After reader startup, allow 5 seconds each for a fresh presentation, bitmap capture and decode. A stalled preview or ended track stops the camera. Capture or decode failure reports a stopped reader. |
 
-Exercise these boundaries with the browser tests for ownership, decisions,
-streams, first control and redeployment. Run them against a production
-build. The development server skips service worker behavior.
+`presentation.ts` requires an advancing `presentedFrames` count. Without
+cancellable video frame callbacks it polls total video frames minus dropped
+frames. Without either source of evidence the camera stops. Paused and
+muted previews cannot qualify. Mute, resize, orientation
+or device changes and adjustments discard the previous match. Only a new
+stream starts a fresh frame count.
+
+Inputs are capped at 8,192 pixels per axis and 25 million pixels total,
+captures at 2,048 pixels per axis. `matcher.ts` requires two consecutive
+samples of equal dimensions with a unique pairing of all 1–8 detections.
+Fingerprints and interpretations must agree, including text and encoding
+or the reason a result is binary or unsupported. Centers may move by up
+to 12% of the shorter edge. A miss clears the candidate. A mismatch
+starts again with the latest sample. Overflow stops immediately.
+
+## Shares from older installations
+
+The current manifest omits the system share target. A legacy POST
+[can reach the host](../PRIVACY.md#sharing-from-another-app) without interception.
+
+- The worker admits up to four concurrent shares across parsing and delivery,
+  including parked payloads. Excess requests get a busy redirect. Multipart
+  parsing allows 10 seconds and the file limit plus 64 KiB of overhead.
+- Each admitted redirect carries a random single-use token. The worker
+  tries the resulting client ID up to 20 times at 250 ms intervals, then
+  falls back to a matching token pull. Parked payloads and early pulls
+  expire after 120 seconds each, enforced by timers and checks on access.
+  Worker termination can lose them sooner.
+- `src/sw/shareDelivery.ts` waits up to 20 seconds for one matching-release
+  delivery on a token redirect. It retries an unposted pull on controller
+  change and tries to clear the URL marker after posting or settling.
+  Timeout reports an unreadable share and ignores late replies.
+- App buffers four deliveries plus one combined busy notice. Intake waits
+  for a visible, unlocked home view and gives the picker priority.
+
+## Backgrounding and startup
+
+Hiding the page stops decoding and the camera, discards selection, remasks
+values and dismisses confirmation. A report can remain in memory. Retry
+interrupted files or resume the camera with a gesture. Returning to a tab
+can require another release check.
+
+The HTML retry link to `/` survives a missing startup module. On `/` or
+`/index.html`, `src/main.tsx` mounts the locked production interface,
+starts share delivery and retires that fallback before checking the release.
+The development server skips the service worker gate.
+
+| Check in `src/sw/client.ts` | Outcome |
+| --- | --- |
+| Registration and release | Lookup and registration get 10 seconds each. Parallel state queries get 2 seconds per worker. Missing active or controller replies get up to three attempts with 500 ms between attempts. A waiting worker's reply is optional. An unverified controller blocks scanning. An uncontrolled page can continue with incomplete offline setup. |
+| First install | Scanning can start during the 30-second activation wait. First claim locks actions but preserves work during verification. If a matching worker activates without claiming the page, the fallback reload waits for idle, checking every 500 ms. |
+| Offline readiness | A matching existing release can scan during a pending cache check, retried after 2 seconds, or with incomplete files. **Ready offline** requires verified files and a decoder smoke test even with a waiting update. Reader failure drops the report and locks scanning. A waiting update can still offer recovery. |
+
+## Updating across tabs
+
+`src/app/runtimeIdle.ts` requires the home view with no report, confirmation,
+picker, image work, camera, camera task, clipboard write or queued share.
+`main.tsx` counts a pending share as busy even after posting a pull.
+Explicit online update polls are limited to once per hour per document.
+Local checks for a waiting release continue independently.
+
+1. The waiting worker sends `PREPARE_UPDATE` to every same-origin shell
+   window, including uncontrolled ones. Each voting round allows 5 seconds.
+   `BUSY` vetoes the update. Idle tabs lock before replying `READY` and
+   hold a 60-second lease tied to the release and transaction nonce.
+   An unanswered start or join triggers a state check after 2 seconds.
+2. After unanimous readiness the worker verifies or repairs its files.
+   It repeats the vote if the window set changes and aborts if it changes
+   again. A deferral releases leases. The busy tab keeps its scan across
+   the resulting recheck, same-controller cache notices and bounded query
+   retries. A later controller change or terminal verification failure
+   takes precedence.
+3. Once `skipWaiting()` resolves, commit notifications are best effort.
+   Receiving one caps the remaining wait at 30 seconds. Controller
+   changes and lease timers drive recovery. If a failed update disappeared
+   or was replaced, the client checks the live release again before
+   unlocking. An unresolved expired lease keeps **Reload app** available.
+
+## Reload and rollback
+
+Before an automatic reload the client records the expected serving release
+in session storage. If it cannot write the marker it offers manual recovery.
+After reload the document, active worker and controller must match the
+marker, and both cache and reader checks must pass before scanning. A
+mismatched marker is removed so a later check can recover.
+
+On controlled root navigations and during update preparation, cache repair
+gets 20 seconds. It fetches only pinned manifest paths. A missing decoder
+asset during a scan reports cache loss without a network repair. If root
+repair fails, the worker can still serve the shell when its HTML, scripts,
+styles and WebAssembly verify. Otherwise it returns a script-free 503 page
+with a retry link to `/`.
+
+Cache cleanup preserves the current and configured previous cache. It
+checks for a stable set of shell windows running the current release before
+deleting older caches. Restoring the host cannot recall an installed worker.
+If a faulty worker reached clients, follow the [rollback procedure](DEPLOY_CLOUDFLARE.md#repeat-release-rollback)
+and ship a corrective release.
+
+Exercise these boundaries against a production build with the browser
+tests for ownership, decisions, streams, first control, cache recovery
+and redeployment.
