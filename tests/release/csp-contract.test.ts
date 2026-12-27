@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertExactCspForPath,
+  documentPolicyMeta,
   expectedHeadersForPath,
   parseHeaderRules,
 } from "../../scripts/release/header-rules.mjs";
@@ -52,7 +53,8 @@ async function createDistFixture(): Promise<string> {
     path.join(root, "release/artifact-contract.json"),
   );
   await Promise.all([
-    writeFile(path.join(dist, "index.html"), "<!doctype html>\n"),
+    writeFile(path.join(dist, "index.html"), `<!doctype html>\n<head>\n    ${documentPolicyMeta(contract.cspClasses)}\n</head>`),
+    copyFile(path.join(projectRoot, "public/404.html"), path.join(dist, "404.html")),
     writeFile(path.join(dist, "app.webmanifest"), "{}\n"),
     writeFile(path.join(dist, "decoder-worker.js"), "export {};\n"),
     // Replaced below with a manifest carrying real digests: the dist verifier
@@ -121,6 +123,9 @@ describe("exact CSP release contract", () => {
     const rules = parseHeaderRules(generatedHeaders);
     for (const [pathname, cspClass] of [
       ["/", "document"],
+      ["/index.html", "document"],
+      ["/404", "document"],
+      ["/404.html", "document"],
       ["/decoder-worker.js", "decoder-worker"],
       ["/sw.js", "service-worker"],
       ["/app.webmanifest", "none"],
@@ -206,6 +211,25 @@ describe("exact CSP release contract", () => {
       expect(result.stderr).toContain(
         "CSP for / does not match the exact document policy",
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["404.html", "404.html differs"],
+    ["index.html", "fallback CSP"],
+    ["_headers", "asset-specific headers must name an emitted file"],
+  ])("rejects unsafe fallback behavior in %s", async (filename, error) => {
+    const root = await createDistFixture();
+    try {
+      const file = path.join(root, "dist", filename);
+      await writeFile(file, filename === "_headers"
+        ? generatedHeaders + "\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+        : "<!doctype html><head></head><script src='/app.js'></script>");
+      const result = runVerifyDist(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(error);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

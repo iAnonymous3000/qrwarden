@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { publicUrl } from "./generate-dist-files-manifest.mjs";
 
 import {
   collectRegularFiles,
@@ -145,7 +146,8 @@ export async function loadLiveProbes({
     }
     const rule = matches[0];
     if (rule.kind === "dist-control") continue;
-    const pathname = file.relative === "index.html" ? "/" : `/${file.relative}`;
+    const pathname = publicUrl(file.relative, rule.canonicalUrlRule);
+    if (pathname === null) throw new Error(`missing public route for ${file.relative}`);
     const headers = expectedHeadersForPath(headerRules, pathname);
     if (rule.releaseMarker === true && headers.get("x-qrwarden-release") !== release) {
       throw new Error(`release marker for ${pathname} differs from ${release}`);
@@ -209,11 +211,13 @@ export async function loadLiveProbes({
     pathname: "/assets/qrwarden-live-probe-missing.map",
     expectedStatus: sourceMaps.expectedStatus,
   });
-  probes.push({
-    id: "unknown-path",
-    pathname: "/.well-known/qrwarden-live-probe-missing",
-    expectedStatus: contract.unmatchedPublicStatus,
-  });
+  for (const pathname of [
+    "/.well-known/qrwarden-live-probe-missing",
+    "/qrwarden-live-probe-missing",
+    "/assets/qrwarden-live-probe-missing.js",
+  ]) {
+    probes.push({ id: "unknown-path", pathname, expectedStatus: contract.unmatchedPublicStatus });
+  }
 
   return probes;
 }
@@ -243,6 +247,13 @@ async function readBoundedBody(response, limit) {
 export async function verifyProbeResponse({ probe, response }) {
   if (response.status !== probe.expectedStatus) {
     throw new Error(`${probe.pathname} returned ${response.status}, expected ${probe.expectedStatus}`);
+  }
+  if (response.status === 404) {
+    const cache = response.headers.get("cache-control") ?? "";
+    const type = response.headers.get("content-type") ?? "";
+    if (/\bimmutable\b|\b(?:s-maxage|max-age)\s*=\s*"?0*[1-9]/iu.test(cache) || /(?:java|ecma)script/iu.test(type)) {
+      throw new Error(`${probe.pathname} returned asset headers on a missing resource`);
+    }
   }
   if (probe.expectedLocation !== undefined) {
     const location = response.headers.get("location");

@@ -11,7 +11,7 @@ import {
   sha256File,
 } from "./release-contract.mjs";
 
-function publicUrl(relative, rule) {
+export function publicUrl(relative, rule) {
   if (rule === "preserve-path") return `/${relative}`;
   if (rule === "no-public-body") return null;
   if (rule.startsWith("exact:")) return rule.slice("exact:".length);
@@ -54,8 +54,11 @@ export async function generateDistFilesManifest({ distDirectory, contractFile })
     }
     manifestEntries.push({ name: file.relative, digest: await sha256File(file.absolute) });
   }
-  if (htmlFiles.length !== 1 || htmlFiles[0] !== "index.html") {
-    throw new Error(`dist must contain index.html as its only HTML file: ${htmlFiles.join(", ")}`);
+  if (htmlFiles.sort().join(",") !== "404.html,index.html") {
+    throw new Error("dist must contain exactly index.html and 404.html as HTML files");
+  }
+  if (publicUrls.get("/404") !== "404.html") {
+    throw new Error("dist/404.html must map to the canonical public URL /404");
   }
   if (publicUrls.get("/") !== "index.html") {
     throw new Error("dist/index.html must map to the canonical public URL /");

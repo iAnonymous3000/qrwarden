@@ -12,7 +12,7 @@ import { gzipSync } from "node:zlib";
 import { injectManifest } from "workbox-build";
 
 import { checkKeyFile } from "./release/release-identity.mjs";
-import { expectedCspForClass } from "./release/header-rules.mjs";
+import { documentPolicyMeta, expectedCspForClass } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
 const EXPECTED_WASM_SHA256 =
@@ -61,6 +61,14 @@ const artifactContract = JSON.parse(
 const distRules = artifactContract.entries
   .filter((entry) => entry.kind === "dist")
   .map((entry) => ({ ...entry, pattern: new RegExp(entry.sourcePattern) }));
+
+// Insert after Vite (so development HMR is unaffected) and before the
+// service worker computes its integrity metadata over the shipped bytes.
+const indexFile = path.join(DIST, "index.html");
+const html = await readFile(indexFile, "utf8");
+await writeFile(indexFile, html.replace("<head>", () =>
+  `<head>\n    ${documentPolicyMeta(artifactContract.cspClasses)}`,
+));
 
 const builtServiceWorker = path.join(DIST, "sw.js");
 const serviceWorkerSource = path.join(DIST, "sw-source.js");
@@ -170,6 +178,19 @@ function requiredCsp(cspClass) {
 const documentCsp = requiredCsp("document");
 const decoderWorkerCsp = requiredCsp("decoder-worker");
 const serviceWorkerCsp = requiredCsp("service-worker");
+// Pages applies path rules to error responses too. Only published files
+// may inherit an asset MIME override or long-lived cache policy.
+const assetHeaders = sizeManifest
+  .filter(({ url }) => url.startsWith("/assets/"))
+  .map(({ url, mediaType }) => [
+    url,
+    `  Cache-Control: ${artifactContract.cacheClasses.immutable}`,
+    ...(url.endsWith(".js") ? [`  Content-Type: ${mediaType}`] : []),
+  ].join("\n"))
+  .join("\n\n");
+const documentHeaders = ["/", "/index.html", "/404", "/404.html"]
+  .map((url) => `${url}\n  Content-Security-Policy: ${documentCsp}\n  Cache-Control: no-cache, must-revalidate`)
+  .join("\n\n");
 const headers = `/*
   ! NEL
   ! Report-To
@@ -184,9 +205,7 @@ const headers = `/*
   Permissions-Policy: ${permissions}
   X-QRWarden-Release: ${releaseId}
 
-/
-  Content-Security-Policy: ${documentCsp}
-  Cache-Control: no-cache, must-revalidate
+${documentHeaders}
 
 /decoder-worker.js
   Content-Security-Policy: ${decoderWorkerCsp}
@@ -212,11 +231,7 @@ const headers = `/*
 /icons/*
   Cache-Control: no-cache, must-revalidate
 
-/assets/*.js
-  Content-Type: text/javascript; charset=utf-8
-
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+${assetHeaders}
 `;
 await writeFile(path.join(DIST, "_headers"), headers, "utf8");
 

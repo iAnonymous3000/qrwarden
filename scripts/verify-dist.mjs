@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
 import {
   assertExactCspForPath,
+  documentPolicyMeta,
   expectedHeadersForPath,
   parseHeaderRules,
   REPORTING_HEADER_NAMES,
@@ -46,8 +48,8 @@ for (const required of rules) {
     throw new Error(`missing required dist class: ${required.id}`);
   }
 }
-if (files.filter((file) => file.endsWith(".html")).length !== 1) {
-  throw new Error("production dist must contain exactly one HTML file");
+if (files.filter((file) => file.endsWith(".html")).sort().join(",") !== "404.html,index.html") {
+  throw new Error("production dist must contain exactly index.html and 404.html as HTML files");
 }
 for (const fixed of [
   "index.html",
@@ -62,6 +64,17 @@ for (const fixed of [
 }
 
 const html = await readFile(path.join(dist, "index.html"), "utf8");
+if (!html.includes(`<head>\n    ${documentPolicyMeta(contract.cspClasses)}`)) {
+  throw new Error("generated document must start its head with the fallback CSP");
+}
+// This page also appears at arbitrary paths, where a host might provide
+// no document headers. Pin the reviewed, script-free bytes, including its
+// deny-all meta policy and lone root link. Re-review on any copy change.
+const notFound = await readFile(path.join(dist, "404.html"));
+if (createHash("sha256").update(notFound).digest("hex") !==
+    "9bad4b23dcd4b42b40d931edb2fddf3afade6a3189e2474e1f4045464d10d968") {
+  throw new Error("404.html differs from the reviewed inert error document");
+}
 if (/<style\b|\sstyle=|\son[a-z]+=|javascript:/i.test(html)) {
   throw new Error("generated document contains forbidden inline markup");
 }
@@ -86,6 +99,13 @@ if (
 
 const headers = await readFile(path.join(dist, "_headers"), "utf8");
 const parsedHeaderRules = parseHeaderRules(headers);
+for (const { pattern, headers: entries } of parsedHeaderRules) {
+  if (entries.some(([name, value]) =>
+    name === "content-type" || (name === "cache-control" && value !== contract.cacheClasses.revalidate)
+  ) && (pattern.includes("*") || !files.includes(pattern.slice(1)))) {
+    throw new Error(`asset-specific headers must name an emitted file: ${pattern}`);
+  }
+}
 const catchAllRules = parsedHeaderRules.filter((rule) => rule.pattern === "/*");
 if (catchAllRules.length !== 1) {
   throw new Error("production headers must contain exactly one catch-all rule");
@@ -119,12 +139,28 @@ for (const expected of [
 for (const file of files) {
   const rule = rules.find((candidate) => candidate.pattern.test(file));
   if (rule === undefined) throw new Error(`${file} lacks an artifact-contract class`);
-  const pathname = file === "index.html" ? "/" : `/${file}`;
+  const pathname = publicUrl(file, rule.canonicalUrlRule);
+  if (pathname === null) continue;
+  const effective = expectedHeadersForPath(parsedHeaderRules, pathname);
+  if (effective.get("cache-control") !== contract.cacheClasses[rule.cacheClass]) {
+    throw new Error(`cache policy does not match the contract for ${pathname}`);
+  }
+  if (file.endsWith(".js") && effective.get("content-type") !== rule.mediaType) {
+    throw new Error(`JavaScript media type does not match the contract for ${pathname}`);
+  }
+  assertExactCspForPath({
+    headers: effective,
+    pathname,
+    cspClasses: contract.cspClasses,
+    cspClass: rule.cspClass,
+  });
+}
+for (const pathname of ["/index.html", "/404.html"]) {
   assertExactCspForPath({
     headers: expectedHeadersForPath(parsedHeaderRules, pathname),
     pathname,
     cspClasses: contract.cspClasses,
-    cspClass: rule.cspClass,
+    cspClass: "document",
   });
 }
 

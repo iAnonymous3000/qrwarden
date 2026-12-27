@@ -1406,8 +1406,20 @@ test("serves the closed production response contract", async ({ page, request })
   const canonical = await request.get("/index.html", { maxRedirects: 0 });
   expect(canonical.status()).toBe(307);
   expect(canonical.headers().location).toBe("/");
-  expect((await request.get("/not-in-contract")).status()).toBe(404);
-  expect((await request.get("/_headers")).status()).toBe(404);
+  const queried = await request.get("/index.html?test=1", { maxRedirects: 0 });
+  expect(queried.status()).toBe(307);
+  expect(queried.headers().location).toBe("/?test=1");
+  const fallback = await request.get("/404");
+  expect(fallback.status()).toBe(200);
+  expect(await fallback.text()).toContain("Page not found");
+  expect(await fallback.text()).not.toContain("<script");
+  for (const path of ["/not-in-contract", "/_headers", "/%5Fheaders", "/assets/gone-12345678.js"]) {
+    const missing = await request.get(path);
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()["cache-control"]).not.toContain("immutable");
+    expect(missing.headers()["content-type"]).toContain("text/html");
+    expect(await missing.text()).toEqual(await fallback.text());
+  }
 });
 
 test("reaches a controlled offline-ready shell", async ({ page }) => {

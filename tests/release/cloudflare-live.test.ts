@@ -63,10 +63,8 @@ async function fixture(): Promise<{
 /app.webmanifest
   Cache-Control: no-cache, must-revalidate
 
-/assets/*.js
+/assets/app-abcdefgh.js
   Content-Type: text/javascript; charset=utf-8
-
-/assets/*
   Cache-Control: public, max-age=31536000, immutable
 `,
   );
@@ -89,6 +87,7 @@ async function fixture(): Promise<{
           id: "document",
           kind: "dist",
           sourcePattern: "^index\\.html$",
+          canonicalUrlRule: "exact:/",
           expectedStatus: 200,
           mediaType: "text/html; charset=utf-8",
           cacheClass: "revalidate",
@@ -99,6 +98,7 @@ async function fixture(): Promise<{
           id: "manifest",
           kind: "dist",
           sourcePattern: "^app\\.webmanifest$",
+          canonicalUrlRule: "preserve-path",
           expectedStatus: 200,
           mediaType: "application/manifest+json",
           cacheClass: "revalidate",
@@ -109,6 +109,7 @@ async function fixture(): Promise<{
           id: "hashed-javascript",
           kind: "dist",
           sourcePattern: "^assets/.+\\.js$",
+          canonicalUrlRule: "preserve-path",
           expectedStatus: 200,
           mediaType: "text/javascript; charset=utf-8",
           cacheClass: "immutable",
@@ -201,7 +202,7 @@ describe("Cloudflare live release verifier", () => {
       },
     });
 
-    expect(count).toBe(8);
+    expect(count).toBe(10);
     expect(requests.map(({ pathname }) => pathname)).toEqual([
       "/app.webmanifest",
       "/assets/app-abcdefgh.js",
@@ -211,6 +212,8 @@ describe("Cloudflare live release verifier", () => {
       "/assets/app-abcdefgh.js.map",
       "/assets/qrwarden-live-probe-missing.map",
       "/.well-known/qrwarden-live-probe-missing",
+      "/qrwarden-live-probe-missing",
+      "/assets/qrwarden-live-probe-missing.js",
     ]);
     expect(requests.every(({ redirect }) => redirect === "manual")).toBe(true);
     expect(requests[0]?.headers.get("Cloudflare-Workers-Version-Overrides")).toBe(
@@ -352,19 +355,33 @@ describe("Cloudflare live release verifier", () => {
     expect(() => expectedHeadersForPath(rules, "/asset")).toThrow("multiple _headers values");
   });
 
-  it("parses the generated _headers and matches the /assets/*.js suffix route", async () => {
+  it.each([
+    ["Content-Type", "text/javascript; charset=utf-8"],
+    ["Cache-Control", "public, immutable"],
+    ["Cache-Control", "max-age=31536000"],
+    ["Cache-Control", "s-maxage=3600"],
+  ])("rejects a missing resource that inherits %s %s", async (name, value) => {
+    await expect(verifyProbeResponse({
+      probe: { pathname: "/assets/missing.js", expectedStatus: 404 },
+      response: new Response("", { status: 404, headers: { [name]: value } }),
+    })).rejects.toThrow("asset headers on a missing resource");
+  });
+
+  it("limits immutable caching and script type to published paths", async () => {
     const rules = parseHeaderRules(await readFile(generatedHeadersFixture, "utf8"));
-    expect(rules.map(({ pattern }: { pattern: string }) => pattern)).toContain("/assets/*.js");
+    const missing = expectedHeadersForPath(rules, "/assets/not-here-12345678.js");
+    expect(missing.has("content-type")).toBe(false);
+    expect(missing.has("cache-control")).toBe(false);
     const catchAll = rules.find(({ pattern }: { pattern: string }) => pattern === "/*");
     expect(catchAll?.detachments).toEqual([
       "nel",
       "report-to",
       "reporting-endpoints",
     ]);
-    const hashedScript = expectedHeadersForPath(rules, "/assets/app-abc123.js");
+    const hashedScript = expectedHeadersForPath(rules, "/assets/app-abcdefgh.js");
     expect(hashedScript.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(hashedScript.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    const hashedStylesheet = expectedHeadersForPath(rules, "/assets/style-abc123.css");
+    const hashedStylesheet = expectedHeadersForPath(rules, "/assets/app-abcdefgh.css");
     expect(hashedStylesheet.has("content-type")).toBe(false);
     expect(hashedStylesheet.get("cache-control")).toBe("public, max-age=31536000, immutable");
     const outsideAssets = expectedHeadersForPath(rules, "/other/x.js");

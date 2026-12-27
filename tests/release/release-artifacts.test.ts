@@ -160,6 +160,7 @@ describe("dist-files manifest", () => {
     const dist = path.join(root, "dist");
     await mkdir(path.join(dist, "assets"), { recursive: true });
     await writeFile(path.join(dist, "index.html"), "<!doctype html>\n");
+    await writeFile(path.join(dist, "404.html"), "<!doctype html><title>Page not found</title>\n");
     await writeFile(path.join(dist, "_headers"), "/\n");
     await writeFile(path.join(dist, "app.webmanifest"), "{}\n");
     await writeFile(path.join(dist, "assets/app-abcdefgh.js"), "export {};\n");
@@ -167,6 +168,7 @@ describe("dist-files manifest", () => {
     const manifest = await generateDistFilesManifest({ distDirectory: dist, contractFile });
     const entries = parseHashManifest(manifest, "dist") as HashManifestEntry[];
     expect(entries.map(({ name }) => name)).toEqual([
+      "dist/404.html",
       "dist/_headers",
       "dist/app.webmanifest",
       "dist/assets/app-abcdefgh.js",
@@ -187,6 +189,9 @@ describe("dist-files manifest", () => {
       "0 artifact-contract input classes",
     );
     await rm(path.join(dist, "payload.bin"));
+    await expect(generateDistFilesManifest({ distDirectory: dist, contractFile })).rejects.toThrow(
+      "exactly index.html and 404.html",
+    );
     await symlink("index.html", path.join(dist, "alias.html"));
     await expect(generateDistFilesManifest({ distDirectory: dist, contractFile })).rejects.toThrow(
       "symbolic links are forbidden",

@@ -326,6 +326,7 @@ if (artifact) {
   else {
     const requiredIds = [
       "document",
+      "not-found",
       "manifest",
       "decoder-worker",
       "service-worker",
@@ -375,6 +376,7 @@ if (artifact) {
     const byId = Object.fromEntries(artifact.entries.map((entry) => [entry.id, entry]));
     const critical = {
       document: ["exact:/", 200, "text/html; charset=utf-8", "revalidate", "document", true, true],
+      "not-found": ["exact:/404", 200, "text/html; charset=utf-8", "revalidate", "document", true, false],
       "decoder-worker": ["preserve-path", 200, "text/javascript; charset=utf-8", "revalidate", "decoder-worker", true, true],
       "service-worker": ["preserve-path", 200, "text/javascript; charset=utf-8", "revalidate", "service-worker", true, false],
       "platform-headers": ["no-public-body", 404, null, "infrastructure", "none", false, false],

@@ -8,6 +8,17 @@ export function normalizeHeaderValue(value) {
   return value.trim().replace(/[\t ]+/gu, " ");
 }
 
+// A fallback for static mirrors. frame-ancestors is enforced only by the
+// response header. Keep the remaining restrictions ahead of any subresource.
+export function documentPolicyMeta(cspClasses) {
+  const policy = expectedCspForClass(cspClasses, "document");
+  if (policy === null || /["&<>]/u.test(policy)) {
+    throw new Error("document CSP cannot be represented in an HTML attribute");
+  }
+  const content = policy.split("; ").filter((part) => !part.startsWith("frame-ancestors ")).join("; ");
+  return `<meta http-equiv="Content-Security-Policy" content="${content}">`;
+}
+
 /** Resolves one exact CSP class from the authoritative artifact contract. */
 export function expectedCspForClass(cspClasses, cspClass) {
   if (

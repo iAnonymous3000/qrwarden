@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -7,6 +7,7 @@ import {
   expectedHeadersForPath,
   parseHeaderRules,
 } from "./release/header-rules.mjs";
+import { collectRegularFiles } from "./release/release-contract.mjs";
 
 const DIST = path.resolve("dist");
 const HOST = "127.0.0.1";
@@ -24,27 +25,26 @@ const mediaTypes = new Map([
   [".webmanifest", "application/manifest+json"],
 ]);
 
-function safeRelativePath(pathname) {
-  let decoded;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return null;
-  }
-  if (
-    !decoded.startsWith("/") ||
-    decoded.includes("\\") ||
-    decoded.includes("\0") ||
-    decoded.split("/").some((part) => part === "." || part === "..")
-  ) {
-    return null;
-  }
-  return decoded.slice(1);
-}
-
 const headerRules = parseHeaderRules(
   await readFile(path.join(DIST, "_headers"), "utf8"),
 );
+// Exact lookup avoids serving the application or control file under an
+// encoded alias, including on case-insensitive development filesystems.
+const routes = new Map();
+for (const { relative, absolute } of await collectRegularFiles(DIST)) {
+  if (relative === "_headers") continue;
+  const route = relative === "index.html" ? "/" : relative === "404.html" ? "/404" : `/${relative}`;
+  routes.set(route, absolute);
+}
+const notFound = await readFile(path.join(DIST, "404.html"));
+
+function sendNotFound(response, method) {
+  response.statusCode = 404;
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.setHeader("Cache-Control", "no-cache, must-revalidate");
+  response.setHeader("Content-Length", String(notFound.byteLength));
+  response.end(method === "HEAD" ? undefined : notFound);
+}
 
 function applyContractHeaders(response, pathname) {
   for (const [name, value] of expectedHeadersForPath(headerRules, pathname)) {
@@ -68,36 +68,22 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const url = new URL(request.url ?? "/", `http://${HOST}:${PORT}`);
+  const url = URL.parse(request.url ?? "/", `http://${HOST}:${PORT}`);
+  if (url === null) return sendNotFound(response, method);
   const pathname = url.pathname;
   applyContractHeaders(response, pathname);
 
-  if (pathname === "/index.html" && url.search === "") {
+  if (pathname === "/index.html" || pathname === "/404.html") {
     response.statusCode = 307;
-    response.setHeader("Location", "/");
+    response.setHeader("Location", (pathname === "/index.html" ? "/" : "/404") + url.search);
     response.setHeader("Content-Length", "0");
     response.end();
     return;
   }
-  if (pathname === "/_headers") {
-    sendText(response, method, 404, "Not found\n");
-    return;
-  }
-
-  const relative = pathname === "/" ? "index.html" : safeRelativePath(pathname);
-  if (relative === null || relative.length === 0) {
-    sendText(response, method, 404, "Not found\n");
-    return;
-  }
-  const absolute = path.resolve(DIST, relative);
-  if (!absolute.startsWith(`${DIST}${path.sep}`)) {
-    sendText(response, method, 404, "Not found\n");
-    return;
-  }
+  const absolute = routes.get(pathname);
+  if (absolute === undefined) return sendNotFound(response, method);
 
   try {
-    const details = await stat(absolute);
-    if (!details.isFile()) throw new Error("not a regular file");
     const bytes = await readFile(absolute);
     response.statusCode = 200;
     response.setHeader(
@@ -107,7 +93,7 @@ const server = createServer(async (request, response) => {
     response.setHeader("Content-Length", String(bytes.byteLength));
     response.end(method === "HEAD" ? undefined : bytes);
   } catch {
-    sendText(response, method, 404, "Not found\n");
+    sendNotFound(response, method);
   }
 });
 

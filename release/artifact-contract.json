@@ -28,6 +28,18 @@
       "precache": true
     },
     {
+      "id": "not-found",
+      "kind": "dist",
+      "sourcePattern": "^404\\.html$",
+      "canonicalUrlRule": "exact:/404",
+      "expectedStatus": 200,
+      "mediaType": "text/html; charset=utf-8",
+      "cacheClass": "revalidate",
+      "cspClass": "document",
+      "releaseMarker": true,
+      "precache": false
+    },
+    {
       "id": "manifest",
       "kind": "dist",
       "sourcePattern": "^app\\.webmanifest$",
