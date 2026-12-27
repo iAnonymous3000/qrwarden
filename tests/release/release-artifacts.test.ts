@@ -647,10 +647,23 @@ describe("archive contracts", () => {
     expect(isGnuTarVersion("bsdtar 3.5.3\n")).toBe(false);
     expect(isGnuGzipVersion("gzip 1.13\n")).toBe(true);
     expect(isGnuGzipVersion("Apple gzip 479\n")).toBe(false);
-    expect(normalizedTarArguments("qrwarden-0.1.0-dist", 123)).toEqual([
+    expect(normalizedTarArguments("qrwarden-0.1.0", 123)).toEqual([
       "--sort=name",
       "--format=posix",
       "--pax-option=delete=atime,delete=ctime",
+      "--mtime=@123",
+      "--owner=0",
+      "--group=0",
+      "--numeric-owner",
+      "--mode=u+rwX,go+rX,go-w",
+      "-cf",
+      "-",
+      "qrwarden-0.1.0",
+    ]);
+    expect(normalizedTarArguments("qrwarden-0.1.0-dist", 123, { distribution: true })).toEqual([
+      "--sort=name",
+      "--format=ustar",
+      "--blocking-factor=20",
       "--mtime=@123",
       "--owner=0",
       "--group=0",

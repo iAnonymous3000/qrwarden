@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants as fs } from "node:fs";
-import { access, lstat, open, readFile, readdir, realpath } from "node:fs/promises";
+import { access, lstat, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { releaseCandidateNames } from "./assemble-release-candidate.mjs";
 import { verifyCandidateIdentity } from "./compare-release-candidates.mjs";
+import { readDistFiles, readRegularFile, verifyDistArchive } from "./dist-archive.mjs";
 import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
 import { assertCommit, isReleaseCommand, parseHashManifest, renderHashManifest, sha256 } from "./release-contract.mjs";
 import { checkKeyFile, KEY_FILE } from "./release-identity.mjs";
@@ -61,18 +62,6 @@ export function parseSignature(text, label) {
     return { errors, trusted: null };
   }
   return { errors, trusted: match.groups };
-}
-
-async function readRegularFile(file) {
-  // Do not follow a replaced link or block on a pipe between enumeration
-  // and open. Inspect the descriptor from which we read the actual bytes.
-  const handle = await open(file, fs.O_RDONLY | fs.O_NOFOLLOW | fs.O_NONBLOCK);
-  try {
-    if (!(await handle.stat()).isFile()) throw new Error(`not a regular file: ${file}`);
-    return await handle.readFile();
-  } finally {
-    await handle.close();
-  }
 }
 
 async function locateMinisign() {
@@ -150,15 +139,15 @@ async function readSet(directory, version) {
     }
     if (!entry.isFile()) errors.push(`signed set requires regular files: ${name}`);
   }
-  if (errors.length === 0) {
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    for (const name of expected) {
-      const bytes = await readRegularFile(path.join(directory, name));
-      digests.set(name, sha256(bytes));
-      if (!name.endsWith(".tar.gz")) text.set(name, decoder.decode(bytes));
-    }
+  if (errors.length) return { errors };
+  const dist = await readDistFiles(directory, version);
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  for (const name of expected) {
+    const bytes = dist.get(name) ?? await readRegularFile(path.join(directory, name));
+    digests.set(name, sha256(bytes));
+    if (!name.endsWith(".tar.gz")) text.set(name, decoder.decode(bytes));
   }
-  return { errors, digests, text };
+  return { errors, digests, text, dist };
 }
 
 function checkArchiveManifest(version, { text, digests }) {
@@ -216,6 +205,7 @@ export async function verifySignedSet({ directory, version, commit, publicKey })
     ];
     if (errors.length) return errors;
     await verifyCandidateIdentity({ version, commit, readText: (name) => input.text.get(name) });
+    verifyDistArchive(input.dist, version);
 
     const minisign = await verifiedMinisign();
     for (const name of signedArtifactNames(version)) {

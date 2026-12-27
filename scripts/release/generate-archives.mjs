@@ -80,12 +80,13 @@ export function locateArchiveTools(environment = process.env) {
   return { tar, gzip };
 }
 
-export function normalizedTarArguments(rootName, epoch) {
+export function normalizedTarArguments(rootName, epoch, { distribution = false } = {}) {
   assertSafeRelativePath(rootName);
   return [
     "--sort=name",
-    "--format=posix",
-    "--pax-option=delete=atime,delete=ctime",
+    ...(distribution
+      ? ["--format=ustar", "--blocking-factor=20"]
+      : ["--format=posix", "--pax-option=delete=atime,delete=ctime"]),
     `--mtime=@${assertEpoch(epoch)}`,
     "--owner=0",
     "--group=0",
@@ -193,12 +194,12 @@ function waitForChild(child, label) {
   });
 }
 
-async function createNormalizedArchive({ tools, stage, rootName, epoch, outputFile }) {
+async function createNormalizedArchive({ tools, stage, rootName, epoch, outputFile, distribution = false }) {
   await mkdir(path.dirname(outputFile), { recursive: true });
   const temporary = `${outputFile}.tmp-${process.pid}`;
   const environment = { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" };
   delete environment.GZIP;
-  const tar = spawn(tools.tar.command, normalizedTarArguments(rootName, epoch), {
+  const tar = spawn(tools.tar.command, normalizedTarArguments(rootName, epoch, { distribution }), {
     cwd: stage,
     env: environment,
     stdio: ["ignore", "pipe", "pipe"],
@@ -246,6 +247,7 @@ export async function generateArchives({ root, distDirectory, contractFile, outp
     await createNormalizedArchive({
       tools,
       stage: distStage,
+      distribution: true,
       rootName: distRoot,
       epoch: normalizedEpoch,
       outputFile: path.join(outputDirectory, `qrwarden-${version}-dist.tar.gz`),

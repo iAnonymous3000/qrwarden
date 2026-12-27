@@ -1,7 +1,8 @@
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
 
 import {
   assertReleaseOutputDirectory,
@@ -38,13 +39,13 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function writeCandidate(directory: string, source = "source\n"): Promise<void> {
+async function writeCandidate(directory: string, source = "source\n", archive = gzipTar(tarFixture())): Promise<void> {
   await mkdir(directory, { recursive: true });
   const version = "0.1.0";
   const distIndex = Buffer.from("index\n");
   const distHeaders = Buffer.from("headers\n");
   await writeFile(path.join(directory, `qrwarden-${version}-source.tar.gz`), source);
-  await writeFile(path.join(directory, `qrwarden-${version}-dist.tar.gz`), "dist archive\n");
+  await writeFile(path.join(directory, `qrwarden-${version}-dist.tar.gz`), archive);
   await writeFile(
     path.join(directory, `qrwarden-${version}-dist-files.sha256`),
     `${sha256(distHeaders)}  dist/_headers\n${sha256(distIndex)}  dist/index.html\n`,
@@ -423,8 +424,64 @@ describe("release candidate finalization", () => {
     const approved = path.join(work, "approved");
     await writeCandidate(first);
     await cp(first, second, { recursive: true });
-    const names = await compareReleaseCandidates({ first, second, output: approved, version: "0.1.0", commit });
+    for (const testedDigest of ["", "f".repeat(64)]) {
+      await expect(compareReleaseCandidates({
+        first, second, output: approved, version: "0.1.0", commit, testedDigest,
+      })).rejects.toThrow("browser-tested distribution");
+      await expect(readdir(approved)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
+    const names = await compareReleaseCandidates({
+      first, second, output: approved, version: "0.1.0", commit, testedDigest,
+    });
     expect(await readdir(approved)).toEqual(names);
+    for (const name of names) {
+      expect(await readFile(path.join(approved, name))).toEqual(await readFile(path.join(first, name)));
+    }
+  });
+
+  it.each([
+    ["an unexpected directory", (dir: string) => mkdir(path.join(dir, "empty")), "file set"],
+    ["a linked artifact", async (dir: string) => {
+      const name = path.join(dir, "qrwarden-0.1.0-dist.tar.gz");
+      const copy = path.join(dir, "../outside");
+      await cp(name, copy);
+      await rm(name);
+      await symlink(copy, name);
+    }, "file set"],
+    ["a stale outer digest", (dir: string) => writeFile(path.join(dir, "qrwarden-0.1.0-source.tar.gz"), "other"),
+      "archive manifest"],
+  ] as const)("rejects %s in either candidate", async (_label, change, reason) => {
+    const work = await temporary();
+    const first = path.join(work, "first");
+    const second = path.join(work, "second");
+    const output = path.join(work, "approved");
+    await writeCandidate(first);
+    await cp(first, second, { recursive: true });
+    const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
+    await change(second);
+    await expect(compareReleaseCandidates({
+      first, second, output, version: "0.1.0", commit, testedDigest,
+    })).rejects.toThrow(reason);
+    await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each([
+    ["an extra file", gzipTar(tarFixture({ ...standardFiles, "unexpected.js": "extra" }))],
+    ["a stale file", gzipTar(tarFixture({ ...standardFiles, "index.html": "stale\n" }))],
+    ["an invalid archive", Buffer.from("dist archive\n")],
+  ] as const)("rejects two identical sets with a tested manifest and %s inside the dist tarball", async (_label, archive) => {
+    const work = await temporary();
+    const first = path.join(work, "first");
+    const second = path.join(work, "second");
+    const output = path.join(work, "approved");
+    await writeCandidate(first, "source\n", archive);
+    await cp(first, second, { recursive: true });
+    const testedDigest = sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256")));
+    await expect(compareReleaseCandidates({
+      first, second, output, version: "0.1.0", commit, testedDigest,
+    })).rejects.toThrow(/distribution archive/u);
+    await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("rejects independently valid sets when any candidate byte differs", async () => {
@@ -438,6 +495,7 @@ describe("release candidate finalization", () => {
         first,
         second,
         output: path.join(work, "approved"),
+        testedDigest: sha256(await readFile(path.join(first, "qrwarden-0.1.0-dist-files.sha256"))),
         version: "0.1.0",
         commit,
       }),

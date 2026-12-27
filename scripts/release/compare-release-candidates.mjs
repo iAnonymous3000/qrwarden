@@ -1,17 +1,18 @@
-import { copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { generateArchiveManifest, ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
+import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
 import { releaseCandidateNames } from "./assemble-release-candidate.mjs";
+import { readDistFiles, readRegularFile, verifyDistArchive } from "./dist-archive.mjs";
 import {
   assertCommit,
   assertReleaseVersion,
-  collectRegularFiles,
   isReleaseCommand,
   optionsFromArgs,
   parseHashManifest,
+  renderHashManifest,
   sha256,
 } from "./release-contract.mjs";
 
@@ -38,33 +39,34 @@ async function assertAbsent(target) {
 }
 
 async function verifyCandidate(directory, version, commit) {
-  const files = await collectRegularFiles(directory);
-  const actual = files.map(({ relative }) => relative);
+  if (!(await lstat(directory)).isDirectory()) throw new Error("candidate requires a real directory");
+  const files = await readdir(directory, { withFileTypes: true });
+  const actual = files.map(({ name }) => name).sort();
   const expected = releaseCandidateNames(version);
-  if (actual.join("\0") !== expected.join("\0")) {
+  if (!files.every((file) => file.isFile()) || actual.join("\0") !== expected.join("\0")) {
     throw new Error(`candidate file set differs from locked contract: ${actual.join(", ")}`);
   }
+
+  // Check, compare and approve one snapshot. In particular, never reopen the
+  // distribution by pathname after tying its contents to the tested digest.
+  const contents = await readDistFiles(directory, version);
+  verifyDistArchive(contents, version);
+  for (const name of expected) {
+    if (!contents.has(name)) contents.set(name, await readRegularFile(path.join(directory, name)));
+  }
   const archiveName = `qrwarden-${version}-archive.sha256`;
-  const archiveBytes = await readFile(path.join(directory, archiveName));
-  const regenerated = await generateArchiveManifest({ artifactDirectory: directory, version });
-  if (!archiveBytes.equals(Buffer.from(regenerated, "utf8"))) {
+  const regenerated = renderHashManifest(ordinaryArtifactNames(version).map((name) => ({
+    name, digest: sha256(contents.get(name)),
+  })));
+  if (!contents.get(archiveName).equals(Buffer.from(regenerated, "utf8"))) {
     throw new Error("archive manifest does not authenticate the exact unsigned base set");
   }
-  const archiveEntries = parseHashManifest(archiveBytes.toString("utf8"));
-  const ordinary = [...ordinaryArtifactNames(version)].sort();
-  if (archiveEntries.map(({ name }) => name).join("\0") !== ordinary.join("\0")) {
-    throw new Error("archive manifest membership differs from the locked unsigned base set");
-  }
-  for (const { name, digest } of archiveEntries) {
-    if (sha256(await readFile(path.join(directory, name))) !== digest) {
-      throw new Error(`archive manifest digest mismatch: ${name}`);
-    }
-  }
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   await verifyCandidateIdentity({
     version, commit,
-    readText: (name) => readFile(path.join(directory, name), "utf8"),
+    readText: (name) => decoder.decode(contents.get(name)),
   });
-  return new Map(files.map(({ relative, absolute }) => [relative, absolute]));
+  return contents;
 }
 
 // Both independent builds and downloaded signed sets must describe the same
@@ -90,9 +92,12 @@ export async function verifyCandidateIdentity({ version, commit, readText }) {
   if (!changelog.startsWith(`## [${version}] - `)) throw new Error("version changelog identity mismatch");
 }
 
-export async function compareReleaseCandidates({ first, second, output, version, commit }) {
+export async function compareReleaseCandidates({ first, second, output, version, commit, testedDigest }) {
   assertReleaseVersion(version);
   assertCommit(commit);
+  if (typeof testedDigest !== "string" || !/^[a-f0-9]{64}$/u.test(testedDigest)) {
+    throw new Error("browser-tested distribution digest is required");
+  }
   assertSeparate(first, second, output);
   await assertAbsent(output);
   const [firstFiles, secondFiles] = await Promise.all([
@@ -100,11 +105,12 @@ export async function compareReleaseCandidates({ first, second, output, version,
     verifyCandidate(second, version, commit),
   ]);
   for (const name of releaseCandidateNames(version)) {
-    const [left, right] = await Promise.all([
-      readFile(firstFiles.get(name)),
-      readFile(secondFiles.get(name)),
-    ]);
+    const left = firstFiles.get(name);
+    const right = secondFiles.get(name);
     if (!left.equals(right)) throw new Error(`independent release candidates differ: ${name}`);
+    if (name === `qrwarden-${version}-dist-files.sha256` && sha256(left) !== testedDigest) {
+      throw new Error("release candidates differ from the browser-tested distribution");
+    }
   }
 
   const temporary = `${output}.tmp-${process.pid}`;
@@ -112,7 +118,7 @@ export async function compareReleaseCandidates({ first, second, output, version,
   await mkdir(temporary, { recursive: true, mode: 0o755 });
   try {
     for (const name of releaseCandidateNames(version)) {
-      await copyFile(firstFiles.get(name), path.join(temporary, name));
+      await writeFile(path.join(temporary, name), firstFiles.get(name), { flag: "wx", mode: 0o644 });
     }
     await rename(temporary, output);
   } catch (error) {
@@ -126,9 +132,9 @@ async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const options = optionsFromArgs(
     process.argv.slice(2),
-    new Set(["--first", "--second", "--output", "--version", "--commit"]),
+    new Set(["--first", "--second", "--output", "--version", "--commit", "--tested-digest"]),
   );
-  for (const required of ["--first", "--second", "--output", "--version", "--commit"]) {
+  for (const required of ["--first", "--second", "--output", "--version", "--commit", "--tested-digest"]) {
     if (options[required] === undefined) throw new Error(`missing required option: ${required}`);
   }
   const names = await compareReleaseCandidates({
@@ -137,6 +143,7 @@ async function main() {
     output: path.resolve(root, options["--output"]),
     version: options["--version"],
     commit: options["--commit"],
+    testedDigest: options["--tested-digest"],
   });
   process.stdout.write(`approved ${names.length} byte-identical unsigned release files\n`);
 }

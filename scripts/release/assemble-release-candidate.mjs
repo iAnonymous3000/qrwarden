@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
+import { readDistFiles, verifyDistArchive } from "./dist-archive.mjs";
 import {
   assertCommit,
   assertEpoch,
@@ -82,6 +83,7 @@ export async function assembleReleaseCandidate({ root, version, commit, epoch, o
     "--version", version,
     "--output", path.relative(root, outputDirectory),
   ]);
+  verifyDistArchive(await readDistFiles(outputDirectory, version), version, normalizedEpoch);
   await run(root, environment, "scripts/release/generate-archive-manifest.mjs", [
     "--version", version,
     "--artifacts", path.relative(root, outputDirectory),

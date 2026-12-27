@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
 
 import { ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
 import { parseHashManifest, renderHashManifest } from "../../scripts/release/release-contract.mjs";
@@ -50,9 +51,10 @@ const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).dig
 
 function artifactContents(name: string) {
   switch (name) {
+    case `${base}-dist.tar.gz`: return gzipTar(tarFixture());
     case `${base}-dist-files.sha256`: return renderHashManifest([
-      { name: "_headers", digest: "1".repeat(64) },
-      { name: "index.html", digest: "2".repeat(64) },
+      { name: "_headers", digest: sha256(Buffer.from(standardFiles._headers)) },
+      { name: "index.html", digest: sha256(Buffer.from(standardFiles["index.html"])) },
     ], "dist");
     case `${base}-sbom.cdx.json`: return JSON.stringify({
       bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version } },
@@ -64,7 +66,7 @@ function artifactContents(name: string) {
 }
 
 /** Builds a complete, internally consistent candidate directory. */
-async function candidate(overrides: Readonly<Record<string, string>> = {}): Promise<string> {
+async function candidate(overrides: Readonly<Record<string, string | Buffer>> = {}): Promise<string> {
   const directory = await temporaryDirectory();
   const ordinary = ordinaryArtifactNames(version);
 
@@ -161,6 +163,18 @@ describe("signed release set", () => {
     expect(await verifySignedSet({ directory, ...options })).toContainEqual(
       expect.stringContaining("does not match the artifact's sha256"),
     );
+  });
+
+  it.each([
+    ["an extra member", { ...standardFiles, "unexpected.js": "extra" }],
+    ["a changed member", { ...standardFiles, "index.html": "stale\n" }],
+  ] as const)("rejects a consistently rewrapped dist archive with %s", async (_label, files) => {
+    const calls = await fixtureTool();
+    const directory = await candidate({ [`${base}-dist.tar.gz`]: gzipTar(tarFixture(files)) });
+    expect(await verifySignedSet({ directory, ...options })).toContainEqual(
+      expect.stringContaining("distribution archive"),
+    );
+    expect(await calls()).toEqual([]);
   });
 
   it("rejects a signature carried over from another release or commit", async () => {
@@ -369,7 +383,7 @@ describe("Minisign executable and process checks", () => {
     await mkdir(scripts, { recursive: true });
     for (const name of [
       "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
-      "generate-archive-manifest", "release-contract", "release-identity",
+      "generate-archive-manifest", "release-contract", "release-identity", "dist-archive",
     ]) {
       await copyFile(new URL(`../../scripts/release/${name}.mjs`, import.meta.url), path.join(scripts, name + ".mjs"));
     }
