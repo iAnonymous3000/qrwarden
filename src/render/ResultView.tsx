@@ -8,6 +8,7 @@ import { COPY } from "../copy";
 import { fieldLabelForSentence, presentFieldValue } from "./fieldPresentation";
 import { kindLabel, redactedSummary, reviewFor } from "./review";
 import { SIGNAL_GLOSSARY } from "./signalGlossary";
+import { SiteName } from "./SiteName";
 
 // Copy feedback names its target so the confirmation renders beside the
 // button that was clicked; the field namespace keeps ids from colliding
@@ -26,14 +27,6 @@ export function copyFeedbackText(feedback: CopyFeedback): string {
   if (feedback.status === "retry") return COPY.copyRetry;
   if (feedback.status === "failed") return COPY.copyFailed;
   return feedback.target === COPY_REPORT_TARGET ? COPY.summaryCopied : COPY.copied;
-}
-
-// Prefer label boundaries when space is tight. A break opportunity adds
-// no punctuation or whitespace to the address a person selects or copies.
-function SiteName({ host }: { host: string }) {
-  return <>{host.split(".").map((label, index) => (
-    <>{index > 0 && <>.<wbr /></>}{label}</>
-  ))}</>;
 }
 
 function ConfirmationDialog({

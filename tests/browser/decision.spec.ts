@@ -361,6 +361,37 @@ test("a selected site has a numbered review before leaving, independent of tap t
   await expect(open).toBeVisible();
 });
 
+test("enlarged choices keep the number first and the site suffix together", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoControlled(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await scan(page, pair);
+
+  for (const [i, site] of ["east.example.org", "west.example.org"].entries()) {
+    const choice = page.locator("button.selection-option").nth(i);
+    await expect(choice).toHaveAccessibleName(i === 0 ? /^Code 1 .* east\.example\.org$/i : /^Code 2 .* west\.example\.org$/i);
+    const number = (await choice.locator(".number-badge").boundingBox())!;
+    const kind = (await choice.locator(".kind-chip").boundingBox())!;
+    const arrow = (await choice.locator(".choice-arrow").boundingBox())!;
+    expect(number.x + number.width).toBeLessThan(kind.x);
+    expect(kind.x + kind.width).toBeLessThan(arrow.x);
+
+    const host = choice.locator(".selection-site");
+    await expect(host).toHaveText(site);
+    const suffixLines = await host.evaluate((element) => {
+      const text = element.lastChild!;
+      const suffix = document.createRange();
+      suffix.setStart(text, text.textContent!.length - 3);
+      suffix.setEnd(text, text.textContent!.length);
+      return suffix.getClientRects().length;
+    });
+    expect(suffixLines).toBe(1);
+  }
+
+  await page.getByRole("button", { name: /^Code 2 /i }).press("Enter");
+  await expect(page.locator(".site-name")).toHaveText("west.example.org");
+});
+
 test("numbered choices stay aligned across 1024px and retain the selected code", async ({ page }) => {
   await gotoControlled(page);
   for (const [width, index] of [[1023, 0], [1025, 1]] as const) {

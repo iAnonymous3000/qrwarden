@@ -6,6 +6,7 @@ import type { Quadrilateral } from "../decoder/types";
 import { selectionPositionLabel, type OwnedSelectionPreview, type RowPosition } from "../app/selectionPreview";
 import { COPY } from "../copy";
 import { firstSite, kindLabel } from "./review";
+import { SiteName } from "./SiteName";
 
 function SelectionCanvas({
   preview,
@@ -169,7 +170,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
             entryReport === null ? COPY.unsupportedCodeChip : kindLabel(entryReport);
           const region = regions[index]!;
           const repeated = regions.indexOf(region) !== regions.lastIndexOf(region);
-          const cell = `${COPY.rowLabel} ${entry.row}, ${COPY.columnLabel} ${entry.column}`;
+          const cell = `${COPY.rowLabel}\u00a0${entry.row}, ${COPY.columnLabel}\u00a0${entry.column}`;
           const positionLabel = sharedRegion ? cell
             : COPY.positionLabels[region] + (repeated ? ` · ${cell}` : "");
           const site = entryReport === null ? null : firstSite(entryReport);
@@ -181,7 +182,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
               <span class="kind-chip">{payloadKind}</span>
               <span class="selection-location">
                 <span class="selection-position">{positionLabel}</span>
-                {site && <bdi dir="ltr" class="selection-site">{site.host}</bdi>}
+                {site && <bdi dir="ltr" class="selection-site"><SiteName host={site.host} /></bdi>}
               </span>
             </>
           );
