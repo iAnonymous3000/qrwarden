@@ -13,6 +13,19 @@ or take an action. Keep the following lifetimes separate.
 | `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, failed release check or non-persisted page exit drops it. |
 | Action controllers | Bind a confirmation to one review. Associate a clipboard receipt with the initiating work, report and field. | Leaving the review ends the interaction. A browser write already in progress can still finish. Block overlapping writes within this page and require a new tap to retry. |
 
+## Repeated input
+
+A second trusted click can arrive at a new control under the same finger.
+The app records only the last pointer location, event time and whether
+the view, dialog or link action has finished. Across that boundary it
+groups rapid repeats within 24 CSS pixels and 500 ms. This is a design
+tradeoff. A fast, deliberate second action in that small area can require
+a pause. It never schedules an action for later. Cancel and Scan again
+remain available, a file choice or keyboard action starts a fresh
+interaction, and Reveal can immediately toggle back to Mask. The guard
+does not authorize actions. The brokers still check trusted activation,
+the live report and any required confirmation.
+
 ## Follow the data
 
 1. `src/image/policy.ts` limits intake to one supported file of at most

@@ -10,6 +10,9 @@ The encoder and compositor are not app or test dependencies.
   (470, 100), respectively, the two complete images encode
   `https://east.example.org/parking` and `https://west.example.org/parking`.
 
+* `four-sites.png` is a 736 × 736 white image with a symbol centered in
+  each 368 × 368 cell. In reading order the four values are
+  `https://qrdemo-<number>.pages.dev/parking` with numbers 0 through 3.
 * `corner.png` uses a 1620 × 1920 white background with four scale-4
   symbols. Each encodes `https://<name>.example.org/parking`. Reading by
   row, the names and upper-left image origins are east (18, 14), west

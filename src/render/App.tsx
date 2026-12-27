@@ -7,6 +7,7 @@ import {
 } from "preact/hooks";
 
 import { ClipboardBroker } from "../action/clipboard";
+import { PointerSequence } from "../action/pointerSequence";
 import {
   NavigationBroker,
   type OpenConfirmation,
@@ -208,6 +209,8 @@ export function App(props: AppProps) {
     useState<OpenConfirmation<AnalysisReport> | null>(null);
   const [updateActivationFeedback, setUpdateActivationFeedback] =
     useState<UpdateActivationFeedback>(null);
+  const pointer = useMemo(() => new PointerSequence(), []);
+  useLayoutEffect(() => pointer.retire(), [pointer, view, confirmation]);
   const installRef = useRef<HTMLButtonElement>(null);
   const [cameraUi, setCameraUi] = useState<CameraUi>(EMPTY_CAMERA_UI);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -472,6 +475,8 @@ export function App(props: AppProps) {
       if (!input.isConnected || viewRef.current !== view ||
           (pickerRef.current !== null && pickerRef.current !== input)) return;
       pickerRef.current = null;
+      // Choosing or canceling a file is a distinct native interaction.
+      pointer.reset();
       if (files.length === 0) {
         setShareRevision((current) => current + 1);
         return;
@@ -861,7 +866,27 @@ export function App(props: AppProps) {
   });
 
   return (
-    <div class={`app-shell view-${view.kind}`}>
+    <div
+      class={`app-shell view-${view.kind}`}
+      onClickCapture={(event) => {
+        // A quick exit must always work, even where a previous dialog
+        // button used to be. Record the exit to protect what comes next.
+        if (event.target instanceof Element && event.target.closest("[data-dismiss]")) {
+          pointer.reset();
+        }
+        if (!pointer.repeated(event)) return;
+        // Stop both Preact actions and native label/input activation.
+        event.stopPropagation();
+        event.preventDefault();
+      }}
+      onKeyDownCapture={(event) => {
+        // Escape then an immediate click on the trigger is a fresh choice.
+        if (event.isTrusted) pointer.reset();
+        if (event.repeat && event.key === "Enter" && event.target instanceof HTMLButtonElement) {
+          event.preventDefault();
+        }
+      }}
+    >
       <a class="skip-link" href="#main-content">
         {COPY.skipToContent}
       </a>
@@ -870,6 +895,7 @@ export function App(props: AppProps) {
           class="brand-button"
           type="button"
           aria-label={COPY.brandHomeLabel}
+          data-dismiss=""
           onClick={goHome}
         >
           <span class="brand-mark" aria-hidden="true">
@@ -1053,7 +1079,7 @@ export function App(props: AppProps) {
             <span class="reader-pulse" aria-hidden="true" />
             <h1 ref={viewHeadingRef} tabIndex={-1}>{COPY.readingHeading}</h1>
             <p>{COPY.readingBody}</p>
-            <button type="button" class="secondary-button" onClick={goHome}>{COPY.cancel}</button>
+            <button type="button" class="secondary-button" data-dismiss="" onClick={goHome}>{COPY.cancel}</button>
           </section>
         ) : null}
 
@@ -1070,7 +1096,7 @@ export function App(props: AppProps) {
                   {COPY.cameraHeading}
                 </h1>
               </div>
-              <button type="button" class="secondary-button" onClick={goHome}>{COPY.cancel}</button>
+              <button type="button" class="secondary-button" data-dismiss="" onClick={goHome}>{COPY.cancel}</button>
             </div>
             <div class="video-frame">
               {cameraUi.starting && <span class="camera-prompt">{COPY.awaitingCamera}</span>}
@@ -1222,6 +1248,8 @@ export function App(props: AppProps) {
             }}
             onOpen={(event) => {
               if (!ownsReview()) return;
+              // A direct launch can leave the same Open button in place.
+              pointer.retire();
               navigation.openReviewedLink(event, view.active, confirmation);
               setConfirmation(null);
             }}

@@ -153,7 +153,7 @@ export function SelectionView({ view, locked, headingRef, onCancel, onChoose, on
           </h1>
           <p id="selection-help">{COPY.chooseQrBody}</p>
         </div>
-        <button type="button" class="secondary-button" onClick={onCancel}>{COPY.cancel}</button>
+        <button type="button" class="secondary-button" data-dismiss="" onClick={onCancel}>{COPY.cancel}</button>
       </div>
       <SelectionCanvas
         preview={view.preview}

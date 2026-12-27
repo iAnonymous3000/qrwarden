@@ -111,7 +111,7 @@ function ConfirmationDialog({
         <p>{COPY.launchNotice}</p>
       </div>
       <div class="dialog-actions">
-        <button type="button" class="primary-button" onClick={onCancel}>
+        <button type="button" class="primary-button" data-dismiss="" onClick={onCancel}>
           {COPY.cancel}
         </button>
         <button type="button" class="secondary-button" disabled={locked} onClick={onOpen}>
@@ -430,7 +430,7 @@ export function ResultView(props: ResultProps) {
             {site && <p class="caution" id="caution">{COPY.redirectCaution}</p>}
           </div>
           <div class="result-actions">
-            <button type="button" class="secondary-button" onClick={props.onDismiss}>
+            <button type="button" class="secondary-button" data-dismiss="" onClick={props.onDismiss}>
               {COPY.scanAnother}
             </button>
             {policy === "open-web" && (

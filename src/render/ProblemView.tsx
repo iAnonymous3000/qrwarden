@@ -57,6 +57,7 @@ export function ProblemView({
       type="button"
       class={hasCameraAction || canChooseImage ? "secondary-button" : "primary-button"}
       disabled={locked}
+      data-dismiss=""
       onClick={onDismiss}
     >
       {dismissLabel}
@@ -105,7 +106,7 @@ export function ProblemView({
       )}
       {canChooseImage && !offerReload && <p class="microcopy intake-hint">{COPY.pasteHint}</p>}
       {hasCameraAction && canChooseImage && !offerReload && (
-        <button type="button" class="text-button" onClick={onDismiss}>{COPY.backToScanner}</button>
+        <button type="button" class="text-button" data-dismiss="" onClick={onDismiss}>{COPY.backToScanner}</button>
       )}
     </section>
   );

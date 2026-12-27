@@ -271,3 +271,120 @@ test("copy feedback is visible at the lower edge without chasing a late response
   await expect(receipt).toHaveText("Redacted summary copied.");
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
+
+test.describe("repeat presses", () => {
+  test.beforeEach(async ({ page }) => {
+    // Count attempts at the browser boundary without opening any destination,
+    // touching a real camera or changing the system clipboard.
+    await page.addInitScript(() => {
+      const record = (name: string) => {
+        const key = "data-count-" + name;
+        document.body.setAttribute(key, String(Number(document.body.getAttribute(key)) + 1));
+      };
+      HTMLAnchorElement.prototype.click = function () {
+        record("open");
+        document.body.setAttribute("data-requested", this.href);
+      };
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async () => record("copy") },
+      });
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia() {
+            record("camera");
+            return Promise.reject(new DOMException("Denied", "NotAllowedError"));
+          },
+        },
+      });
+    });
+    await gotoControlled(page);
+  });
+
+  test("a second tap on Review cannot authorize the dialog underneath", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.locator('input[type=file]').setInputFiles(corpus("url-review"));
+    const trigger = page.getByRole("button", { name: "Review link…" });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    const box = (await trigger.boundingBox())!;
+    const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await tap();
+    await tap();
+    const dialog = page.getByRole("dialog");
+    expect(await page.locator("body").getAttribute("data-count-open")).toBeNull();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Open link" }).press("Enter");
+    await expect(page.locator("body")).toHaveAttribute("data-count-open", "1");
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-requested", "http://127.0.0.1:8080/review?token=hidden#part",
+    );
+  });
+
+  test("Escape allows immediate reconsideration at the original pointer position", async ({ page }) => {
+    await page.locator('input[type=file]').setInputFiles(corpus("url-review"));
+    const review = page.getByRole("button", { name: "Review link…" });
+    await review.tap();
+    await page.keyboard.press("Escape");
+    await expect(review).toBeFocused();
+    await review.tap();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await page.locator("body").getAttribute("data-count-open")).toBeNull();
+  });
+
+  test("a held Enter cannot repeat Open, but another press works", async ({ page }) => {
+    await page.locator('input[type=file]').setInputFiles(corpus("tenant"));
+    await page.getByRole("button", { name: "Open link" }).focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    const body = page.locator("body");
+    expect(await body.getAttribute("data-count-open")).toBe("1");
+    await page.keyboard.press("Enter");
+    expect(await body.getAttribute("data-count-open")).toBe("2");
+  });
+
+  test("a repeated marker tap selects once without opening or copying", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('input[type=file]').setInputFiles(
+      new URL("./fixtures/four-sites.png", import.meta.url).pathname,
+    );
+    const fourth = page.locator(".marker-target").nth(3);
+    await expect(fourth).toBeInViewport({ ratio: 1 });
+    const box = (await fourth.boundingBox())!;
+    for (let tap = 0; tap < 2; tap += 1) {
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    await expect(page.locator(".site-name")).toHaveText("qrdemo-3.pages.dev");
+    const body = page.locator("body");
+    expect(await body.getAttribute("data-count-open")).toBeNull();
+    expect(await body.getAttribute("data-count-copy")).toBeNull();
+    await page.getByRole("button", { name: "Open link" }).press("Space");
+    await expect(body).toHaveAttribute("data-requested", "https://qrdemo-3.pages.dev/parking");
+  });
+
+  test("a second tap on Scan again cannot start the camera or picker", async ({ page }) => {
+    await page.setViewportSize({ width: 414, height: 896 });
+    await page.locator('input[type=file]').setInputFiles(corpus("tenant"));
+    const exit = page.getByRole("button", { name: "Scan again" });
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    const box = (await exit.boundingBox())!;
+    let opened = false;
+    page.on("filechooser", () => { opened = true; });
+    for (let tap = 0; tap < 2; tap += 1) {
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    expect(await page.locator("body").getAttribute("data-count-camera")).toBeNull();
+    await expect(page.locator(".view-home")).toBeVisible();
+    expect(opened).toBe(false);
+  });
+
+  test("one quick pair on Open link makes only one request", async ({ page }) => {
+    await page.locator('input[type=file]').setInputFiles(corpus("tenant"));
+    const open = page.getByRole("button", { name: "Open link" });
+    await open.scrollIntoViewIfNeeded();
+    const box = (await open.boundingBox())!;
+    for (const shift of [0, 3]) {
+      await page.touchscreen.tap(box.x + box.width / 2 + shift, box.y + box.height / 2);
+    }
+    expect(await page.locator("body").getAttribute("data-count-open")).toBe("1");
+  });
+});
