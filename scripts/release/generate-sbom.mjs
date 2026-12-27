@@ -257,6 +257,8 @@ export function normalizeCycloneDx(
     ...applicationDependency.dependsOn,
     ...normalizedDataComponents.map(({ purl }) => purl),
   ])].sort(compareBytes);
+  // UUIDv5 labels this public version and revision reproducibly. It is
+  // never used to authenticate the SBOM or to verify artifact integrity.
   const serialName = `qrwarden-sbom:v${version}:${commit}`;
   const normalized = {
     ...structuredClone(raw),

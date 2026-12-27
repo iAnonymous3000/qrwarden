@@ -339,7 +339,13 @@ describe("signed release set", () => {
 
   it("rejects a malformed or re-commented signature file", async () => {
     const valid = signature("a", "0".repeat(64));
-    for (const malformed of [valid.trimEnd(), valid + "\n", valid.replace("\n", "\n\n"), valid.replaceAll("\n", "\r\n")]) {
+    const lines = valid.split("\n");
+    for (const malformed of [
+      valid.trimEnd(),
+      valid + "\n",
+      ...[0, 1, 2, 3].map((index) => lines.toSpliced(index, 0, "").join("\n")),
+      lines.join("\r\n"),
+    ]) {
       expect(parseSignature(malformed, "a.minisig").errors).toContainEqual(
         expect.stringContaining("expected exactly four lines"),
       );

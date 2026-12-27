@@ -129,7 +129,8 @@ describe("context without implicit actions", () => {
     "/#next=" + encodeURIComponent(address),
     "/#" + address,
     "/?to=" + encodeURIComponent("https://provider.test;label@books.example.org/pass"),
-    "/?to=" + encodeURIComponent("https://provider.test'ok@books.example.org/pass").replace("'", "%27"),
+    "/?to=" + encodeURIComponent("https://provider.test'ok@books.example.org/pass").replaceAll("'", "%27"),
+    "/?to=" + encodeURIComponent("https://provider.test'a'b@books.example.org/pass").replaceAll("'", "%27"),
   ])("keeps the outer address and the complete secondary authority separate in %s", (suffix) => {
     const outer = "https://outer.net" + suffix;
     const report = analyzeText(outer);

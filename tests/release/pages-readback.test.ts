@@ -17,12 +17,11 @@ const probes = [
   { id: "index-redirect", pathname: "/index.html", expectedStatus: 307, expectedLocation: "/" },
   { id: "unknown-path", pathname: "/assets/absent.js", expectedStatus: 404 },
 ];
-const policies = {
-  nel: JSON.stringify({ report_to: "cf-nel", success_fraction: 0, max_age: 604800 }),
-  "report-to": JSON.stringify({
-    group: "cf-nel", max_age: 604800, endpoints: [{ url: "https://a.nel.cloudflare.com/report/v4?s=example" }],
-  }),
+const nel = { report_to: "cf-nel", success_fraction: 0, max_age: 604800 };
+const reportTo = {
+  group: "cf-nel", max_age: 604800, endpoints: [{ url: "https://a.nel.cloudflare.com/report/v4?s=example" }],
 };
+const policies = { nel: JSON.stringify(nel), "report-to": JSON.stringify(reportTo) };
 function app(headers: Record<string, string> = {}) {
   return new Response("app", { headers: {
     "content-type": html, "content-security-policy": "strict", "x-qrwarden-release": release, ...headers,
@@ -66,17 +65,19 @@ describe("development Pages readback", () => {
     await expect(verifyPagesResponse(document, app())).resolves.toBe(false);
     await expect(verifyPagesResponse(document, app(policies))).resolves.toBe(true);
     await expect(verifyPagesResponse(document, app({
-      ...policies, nel: policies.nel.replace("{", '{"failure_fraction":1,'),
+      ...policies, nel: JSON.stringify({ ...nel, failure_fraction: 1 }),
     }))).resolves.toBe(true);
     await expect(verifyProbeResponse({ probe: document, response: app(policies) })).rejects.toThrow("reporting");
     for (const change of [
-      { nel: policies.nel.replace('":0', '":1') },
-      { nel: policies.nel.replace("{", '{"failure_fraction":0.5,') },
-      { nel: policies.nel.replace("{", '{"include_subdomains":true,') },
-      { nel: policies.nel.replace("604800", "31536000") },
-      { "report-to": policies["report-to"].replace("604800", "31536000") },
-      { "report-to": policies["report-to"].replace("?s=", "?another=") },
-      { "report-to": policies["report-to"].replace("cloudflare.com", "example.org") },
+      { nel: JSON.stringify({ ...nel, success_fraction: 1 }) },
+      { nel: JSON.stringify({ ...nel, failure_fraction: 0.5 }) },
+      { nel: JSON.stringify({ ...nel, include_subdomains: true }) },
+      { nel: JSON.stringify({ ...nel, max_age: 31536000 }) },
+      { "report-to": JSON.stringify({ ...reportTo, max_age: 31536000 }) },
+      { "report-to": JSON.stringify({ ...reportTo, include_subdomains: true }) },
+      { "report-to": JSON.stringify({ ...reportTo, endpoints: [...reportTo.endpoints, { url: "https://example.org" }] }) },
+      { "report-to": JSON.stringify({ ...reportTo, endpoints: [{ url: "https://a.nel.cloudflare.com/report/v4?another=example" }] }) },
+      { "report-to": JSON.stringify({ ...reportTo, endpoints: [{ url: "https://a.nel.example.org/report/v4?s=example" }] }) },
       { "reporting-endpoints": "unknown" },
       { "content-security-policy": "other" },
     ]) {
