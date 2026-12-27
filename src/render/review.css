@@ -142,7 +142,15 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
   display: block; color: var(--ink); font: 670 1.12rem/1.32 var(--mono);
   font-variant-ligatures: none; overflow-wrap: anywhere; margin-block: .15rem;
 }
-.confirm-full-url span { display: block; font-size: .9rem; font-weight: 610; }
+.confirm-full-url > span {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: .15rem .65rem; font-size: .9rem; font-weight: 610;
+}
+.confirm-full-url small { color: var(--muted); font-size: .84rem; font-weight: 500; }
+.confirm-full-url bdi { display: block; }
+.result-status > div { min-width: 0; }
+.result-status #embedded-hosts .microcopy { font-size: .84rem; }
+.result-status #embedded-hosts bdi + bdi { margin-top: .25rem; }
 .confirm-full-url > div {
   display: block;
   max-height: clamp(5rem, 24dvh, 16rem);
@@ -210,18 +218,48 @@ button.selection-option { border-color: var(--line); }
 @media (max-height: 38rem) and (orientation: portrait) {
   .selection-canvas { max-height: 33svh; }
 }
-@media (orientation: landscape) and (max-height: 30rem) and (min-width: 36rem) {
-  .web-result .destination-card {
-    display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
-    column-gap: 1.3rem; align-items: start;
-  }
-  .web-result .result-status { grid-area: 1 / 2 / 3; margin: 0; padding: 0; border: 0; }
-  .web-result .site-name { font-size: 1.28rem; }
-  .web-result #recipient { grid-column: 1; margin-top: .55rem; }
-  .web-result .caution { grid-column: 1 / -1; margin-top: .35rem; }
+/* Short screens have room for a site next to its explanation, but not
+   for that split inside a second pair of desktop columns. Lay the evidence
+   out underneath. Keep enlarged text in a single reading column. */
+@media (orientation: landscape) and (max-height: 30rem) and (min-width: 35rem) {
   .result-layout, .selection-layout { margin-block: .8rem; }
   .result-card { padding: .9rem; }
-  .result-actions { margin-top: .8rem; }
+  .result-actions { margin-top: .75rem; }
+  .view-result .site-header { padding-block: calc(.25rem + env(safe-area-inset-top)) .25rem; }
+  .result-layout.web-result {
+    max-width: 58rem;
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: .65rem;
+  }
+  @container app (min-width: 35rem) {
+    .web-result .destination-card:has(#recipient) {
+      display: grid;
+      grid-template-columns: minmax(0, .98fr) minmax(0, 1.02fr);
+      column-gap: 1.25rem;
+      align-items: start;
+    }
+    .web-result .result-status { grid-area: 1 / 2 / 3; margin: 0; padding: 0; border: 0; }
+    .web-result .result-status h1 { font-size: 1.16rem; }
+    .web-result .site-name { font-size: 1.25rem; }
+    .web-result #recipient { grid-column: 1; margin-top: .55rem; }
+    .web-result .destination-card > .field-row { grid-column: 1; margin-top: .1rem; }
+    .web-result .caution { grid-column: 2; margin-top: .3rem; text-wrap: balance; }
+    .web-result .destination-card:has(details[open]) > :is(.field-row, .caution) {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (max-height: 22rem) {
+    .view-result { --page: .75rem; }
+    .result-layout.web-result { margin-block: .5rem; }
+    .web-result .result-card { padding: .7rem; }
+    .web-result .site-name { font-size: 1.1rem; }
+    .web-result .site-facts { gap: .3rem .6rem; font-size: .84rem; margin-top: .32rem; }
+    .web-result #recipient { margin-top: .33rem; }
+    .web-result .result-status p { line-height: 1.35; }
+    .web-result .result-status h1 { font-size: 1.14rem; }
+    .web-result .caution { margin-top: .18rem; }
+    .web-result .result-actions { margin-top: .53rem; }
+  }
   .confirm-dialog { width: min(calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)), 44rem); padding: 1rem; }
   .dialog-body {
     display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.2fr);

@@ -12,16 +12,17 @@ export const COPY = Object.freeze({
   primaryMessage: "Inspect a QR code",
   privacyStatement: "Scans stay in this browser. The camera and image picker work without uploading your images.",
   noReviewHeading: "Check the address.",
-  noReviewBody: "Compare the full site name with one you trust.",
+  noReviewBody: "Match the full site name to an address you already trust.",
+  subdomainNote: "Familiar words at the start can be misleading. Check the main domain too.",
   openingDisabledHeading: "Opening is disabled.",
   userInfoBody:
-    "The site starts after @. We block this link because login text before the @ sign can look like a site name.",
+    "The site starts after @. Login text before the @ sign can look like a site you know.",
   unavailableLinkBody: "QRWarden can’t check the complete address. See the details below.",
   reviewHeading: "Review before opening.",
   reviewBody: (count: number): string =>
     `${count} ${count === 1 ? "detail" : "details"} to review`,
   sharedSuffixNote: (suffix: string) =>
-    `Sites under ${suffix} can have different owners.`,
+    `Match the full name to one you trust. Sites under ${suffix} can have different owners.`,
   exampleNote: "This site name is reserved for examples. Check why it’s here.",
   loopbackNote: "This link points back to this device. It could reach a service running here.",
   reviewReasons: Object.freeze({
@@ -35,7 +36,7 @@ export const COPY = Object.freeze({
     "material-browser-rewrite": "Your browser would change the address in the code. Check the full address before opening.",
     "hidden-character": "The code contains characters you might not see. Check how the address would open.",
     "link-shortener": "This site shortens links. The code doesn’t tell us where you’ll end up.",
-    "embedded-address": "This link contains another web address. The first site may send you there.",
+    "embedded-address": "This link includes another address.",
     "http": "This link uses HTTP. Someone on the network could read or change what you receive.",
     "local-or-special-destination": "This address is reserved for special use or a local network. Check why it’s here.",
     "ip-address": "The code gives a network address instead of a site name. Check that you recognize it.",
@@ -69,6 +70,7 @@ export const COPY = Object.freeze({
   confirmHeading: "Open this link?",
   confirmBody: "It may redirect you to another site.",
   confirmFullUrlLabel: "Complete address",
+  scrollAddress: "Scroll to read",
   cancel: "Cancel",
   scanAnother: "Scan again",
   chooseImage: "Choose an image",
@@ -205,6 +207,7 @@ export const COPY = Object.freeze({
   summaryNote: "Includes the type of code and review details. Private fields stay hidden even after you reveal them.",
   imageTypes: "JPEG, PNG or WebP · Up to 25 MB",
   openNotice: "Opens the full address in a browser or app.",
+  openWithDetails: "Opens the entire link, including hidden details, in a browser or app.",
   versionFailed:
     "Scanning is paused. Reload online to check the app files. If that fails, try another browser.",
   awaitingCamera: "Allow camera access when prompted.",
@@ -274,7 +277,7 @@ export const COPY = Object.freeze({
   addressPreview: "address preview",
   loginWarning: "May show a username or password.",
   addressSummaryLabel: "Address summary",
-  redirectCaution: "We haven’t visited this site or checked who runs it. It may send you elsewhere.",
+  redirectCaution: "We can’t tell who runs this site or where it may send you.",
   signalsHeading: "Details to notice",
   selectedFieldsOnly: "Only selected fields are listed. Reveal the original to check other details.",
   embeddedNotice: "This code may also contain a web address.",
@@ -457,7 +460,7 @@ export const COPY = Object.freeze({
     userinfo: {
       title: "Text before @ is not the destination",
       explanation:
-        "Everything before the @ sign in a web address is ignored by the browser when choosing the site. Attackers place a familiar name there so the address reads like a site you trust.",
+        "In a web address with login text, the site name follows the login’s last @ sign. An @ later in the path or query doesn’t change the site.",
     },
     "forbidden-authority-character": {
       title: "Forbidden character in the address authority",

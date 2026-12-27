@@ -47,7 +47,7 @@ function webReason(report: AnalysisReport): { body: string; primary?: AnalysisSi
   return reason ? { body: COPY.reviewReasons[reason], primary: reason } : { body: COPY.noReviewBody };
 }
 
-function statusForReport(report: AnalysisReport): {
+function statusForReport(report: AnalysisReport, hasParent: boolean): {
   heading: string;
   body: string;
   tone: "neutral" | "review" | "unavailable";
@@ -103,7 +103,8 @@ function statusForReport(report: AnalysisReport): {
   const suffix = typeof report.hostContext === "object" ? report.hostContext.privateSuffix : null;
   return {
     heading: COPY.noReviewHeading,
-    body: suffix && suffix.length <= 40 ? COPY.sharedSuffixNote(suffix) : COPY.noReviewBody,
+    body: suffix && suffix.length <= 40
+      ? COPY.sharedSuffixNote(suffix) : hasParent ? COPY.subdomainNote : COPY.noReviewBody,
     tone: "neutral",
   };
 }
@@ -140,6 +141,7 @@ export function reviewFor(report: AnalysisReport) {
   const policy = canOpen ? report.actionPolicy : "inspect-only";
   const status = statusForReport(
     policy === report.actionPolicy ? report : { ...report, actionPolicy: policy },
+    Boolean(site?.parent),
   );
   // The first explanation in the details should match the decision above it.
   const rank = (item: AnalysisReport["signals"][number]) =>

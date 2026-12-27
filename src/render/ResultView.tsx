@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { canCopyField, type ClipboardStatus } from "../action/clipboard";
 import { loginSeparator, type AnalysisReport, type DisplayField } from "../analyzer";
@@ -54,6 +54,8 @@ function ConfirmationDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const addressRef = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
 
   useLayoutEffect(() => {
     const previous =
@@ -84,6 +86,19 @@ function ConfirmationDialog({
     };
   }, [fallbackFocus, returnFocus]);
 
+  // Overlay scrollbars may be invisible until the first swipe. Measure
+  // the actual text after showModal and again on rotation or text resize.
+  useLayoutEffect(() => {
+    const box = addressRef.current;
+    if (!box) return;
+    const update = (): void => setScrollable(box.scrollHeight > box.clientHeight + 1);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <dialog
       class="confirm-dialog"
@@ -103,8 +118,12 @@ function ConfirmationDialog({
           {COPY.confirmBody}
         </p>
         <div class="confirm-full-url">
-          <span>{COPY.confirmFullUrlLabel}</span>
-          <div tabIndex={0} role="region" aria-label={COPY.confirmFullUrlLabel}>
+          <span>
+            {COPY.confirmFullUrlLabel}
+            {scrollable && <small id="address-scroll">{COPY.scrollAddress}</small>}
+          </span>
+          <div ref={addressRef} tabIndex={0} role="region" aria-label={COPY.confirmFullUrlLabel}
+            aria-describedby={scrollable ? "address-scroll" : undefined}>
             <bdi dir="ltr">{canonicalHref}</bdi>
           </div>
         </div>
@@ -338,7 +357,11 @@ export function ResultView(props: ResultProps) {
   fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
   const controls = { locked, revealed, onToggle, feedback, onCopy: props.onCopy };
   const login = site !== null && orderedSignals.some((item) => item.code === "userinfo");
-  const embedded = !web && orderedSignals.find((item) => item.privateHosts)?.privateHosts;
+  const otherSites = orderedSignals.find((item) => item.privateHosts)?.privateHosts;
+  const embedded = !web && otherSites;
+  const sitesByReason = status.primary === "embedded-address";
+  const hiddenDetails = address !== null && !revealed.has("original") &&
+    (address.pathname !== "/" || address.search !== "" || address.hash !== "");
   const description = site ? "result-kind recipient result-reason caution"
     : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
   const signals = orderedSignals.length > 0 ? (
@@ -364,7 +387,7 @@ export function ResultView(props: ResultProps) {
                 <p>{SIGNAL_GLOSSARY[signal.code].explanation}</p>
                 <p>{signal.detail}</p>
               </details>
-              {web && signal.privateHosts && (
+              {web && !sitesByReason && signal.privateHosts && (
                 <EmbeddedSites names={signal.privateHosts} revealed={revealed} locked={locked} onToggle={onToggle} />
               )}
             </div>
@@ -434,6 +457,9 @@ export function ResultView(props: ResultProps) {
                   {typeHeading ? kindLabel(report) : status.heading}
                 </h1>
                 <p id="result-reason">{status.body}</p>
+                {sitesByReason && otherSites && (
+                  <EmbeddedSites names={otherSites} revealed={revealed} locked={locked} onToggle={onToggle} />
+                )}
               </div>
             </div>
             {original && <EvidenceRow field={original} address loginHost={login ? site.host : null} {...controls} />}
@@ -462,7 +488,7 @@ export function ResultView(props: ResultProps) {
           </div>
           {policy !== "inspect-only" && (
             <p class="open-notice" id="action-notice">
-              {policy === "open-web" ? COPY.openNotice : COPY.reviewNotice}
+              {policy === "confirm-web" ? COPY.reviewNotice : hiddenDetails ? COPY.openWithDetails : COPY.openNotice}
             </p>
           )}
           {policy === "confirm-web" && props.confirming && address && (

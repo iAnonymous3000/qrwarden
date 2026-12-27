@@ -60,6 +60,7 @@ test("reading a long link starts at the top and does not commit a navigation", a
   const title = dialog.getByRole("heading");
   const address = dialog.getByRole("region", { name: COPY.confirmFullUrlLabel });
   await expect(title).toBeFocused();
+  await expect(address).toHaveAccessibleDescription("Scroll to read");
   await expect(title).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByRole("button", { name: COPY.cancel })).toBeInViewport({ ratio: 1 });
   expect(await dialog.evaluate((element) => element.scrollTop)).toBe(0);
@@ -117,6 +118,8 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(page.locator(".site-facts bdi")).toHaveText("north-lot.pages.dev");
   await expect(copy).toHaveCount(0);
   await expect(page.locator("main")).not.toContainText("CANARY-17");
+  const open = page.getByRole("button", { name: "Open link" });
+  await expect(open).toHaveAccessibleDescription(/including hidden details.*browser or app/u);
   await expect(summary).toHaveAccessibleDescription(/site name.*personal ID.*hides logins/i);
   // At the first point the full button is visible, the exception to
   // redaction should already be readable on a short screen.
@@ -138,6 +141,7 @@ test("copying the exact code is distinct from copying a redacted summary", async
   expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
   await page.getByText("Show original address", { exact: true }).click();
   await expect(page.locator("#field-value-original")).toHaveText(exact);
+  await expect(open).toHaveAccessibleDescription("Opens the full address in a browser or app.");
   await copy.click();
   await expect(page.locator("body")).toHaveAttribute("data-write", exact);
   expect(await preview.textContent()).toBe(text);
@@ -168,6 +172,7 @@ test("an address in a fragment stays private and cannot replace the first site",
   const review = page.getByRole("button", { name: "Review link…" });
   await expect(review).toBeInViewport({ ratio: 1 });
   const other = page.getByRole("button", { name: "Reveal site names" });
+  await expect(other).toBeInViewport({ ratio: 1 });
   await expect(page.locator("main")).not.toContainText("reader.example.org");
   await other.click();
   await expect(page.locator("#embedded-hosts bdi")).toHaveText("reader.example.org");
@@ -181,6 +186,40 @@ test("an address in a fragment stays private and cannot replace the first site",
   await review.click();
   await dialog.getByRole("button", { name: "Open link" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-intent", outer);
+});
+
+test("the scroll hint follows the actual text height at large and ordinary sizes", async ({ page }) => {
+  await gotoControlled(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await scan(page, corpus("url-review"));
+  await page.locator(".review-button").click();
+  const box = page.getByRole("dialog").getByRole("region");
+  const hint = page.getByText("Scroll to read", { exact: true });
+  await expect(box).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  await page.locator("html").evaluate((el) => { el.style.fontSize = "200%"; });
+  await expect(hint).toBeVisible();
+  await expect(box).toHaveAccessibleDescription("Scroll to read");
+  await page.locator("html").evaluate((el) => { el.style.removeProperty("font-size"); });
+  await expect(hint).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".review-button")).toBeFocused();
+});
+
+test("short landscape keeps the first site and both decisions together across the column change", async ({ page }) => {
+  await gotoControlled(page);
+  await scan(page, parking);
+  for (const [width, height] of [[568, 320], [815, 390], [817, 390], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    const site = page.locator(".site-name");
+    await expect(site).toHaveText("pay.north-lot.pages.dev");
+    for (const item of [site, page.locator("#result-reason"), page.locator("#caution"),
+      page.getByRole("button", { name: "Scan again" }), page.getByRole("button", { name: "Open link" })]) {
+      await expect(item).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });
 
 test("a keyboard preview shows the entire redacted text and closes on leaving the review", async ({ page }) => {

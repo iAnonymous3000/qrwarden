@@ -63,6 +63,10 @@ describe("the decision shown before acting", () => {
     const other = reviewFor(analyzeText("https://parking.pages.dev.other-site.org"));
     expect(other.status.body).not.toContain("pages.dev");
     expect(other.site?.parent).toBe("other-site.org");
+    expect(other.status.body).toContain("main domain");
+    const bare = reviewFor(analyzeText("https://other-site.org"));
+    expect(bare.status.body).toContain("address you already trust");
+    expect(bare.status.body).not.toContain("main domain");
   });
 
   it("only shows a shorter parent that matches whole labels in the first site", () => {

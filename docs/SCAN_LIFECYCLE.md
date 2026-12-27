@@ -41,8 +41,10 @@ the live report and any required confirmation.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
-   a navigation target from a rendered label. `reportText.ts` handles
-   visible text and the separate redacted summary. A possible embedded
+   a navigation target from a rendered label. A shortened original
+   requires confirmation with the full target before opening.
+   `reportText.ts` handles visible text and the separate redacted summary.
+   A possible embedded
    address in a path, query value, fragment, message or card is a clue.
    Look for explicit HTTP(S) addresses within the input limit, without
    following them or recursively decoding their contents. The preview
