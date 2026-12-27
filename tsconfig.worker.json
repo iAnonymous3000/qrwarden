@@ -24,6 +24,7 @@
     "src/decoder/frozenBytes.ts",
     "src/decoder/publicResultAdapter.ts",
     "src/decoder/types.ts",
+    "src/decoder/limits.ts",
     "src/decoder/workerProtocol.ts",
     "src/image/policy.ts",
     "src/sw/sharedImage.ts",

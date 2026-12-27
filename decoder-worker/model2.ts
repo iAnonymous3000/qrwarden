@@ -1,5 +1,6 @@
 import type { CapturedReaderResult } from "../src/decoder/publicResultAdapter";
-import { MAX_SELECTION_CODES, MAX_SYMBOL_BYTES } from "../src/decoder/types";
+import { MAX_SELECTION_CODES } from "../src/decoder/limits";
+import { MAX_SYMBOL_BYTES } from "../src/decoder/types";
 
 export { MAX_SYMBOL_BYTES };
 

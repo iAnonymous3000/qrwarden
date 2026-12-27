@@ -1,4 +1,4 @@
-import { MAX_SELECTION_CODES } from "../decoder/types";
+import { MAX_SELECTION_CODES } from "../decoder/limits";
 import {
   matchConsecutiveFrames,
   type CameraDetection,

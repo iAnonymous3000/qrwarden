@@ -13,7 +13,8 @@ import {
   type WorkerDetection,
   type WorkerDecoderOutcome,
 } from "./workerProtocol";
-import { MAX_SELECTION_CODES, type DecodeSource } from "./types";
+import { MAX_SELECTION_CODES } from "./limits";
+import type { DecodeSource } from "./types";
 
 export const DEFAULT_DECODE_TIMEOUT_MS = 5_000;
 /**

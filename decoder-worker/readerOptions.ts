@@ -1,6 +1,6 @@
 import type { ReaderOptions } from "zxing-wasm/reader";
 
-import { MAX_SELECTION_CODES } from "../src/decoder/types";
+import { MAX_SELECTION_CODES } from "../src/decoder/limits";
 import { SUPPORTED_READER_FORMATS } from "./symbolProfiles";
 
 /** The complete matrix-symbology reader configuration. */

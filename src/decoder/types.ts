@@ -1,7 +1,6 @@
 export type DecodeSource = "camera" | "image";
 
 export const MAX_SYMBOL_BYTES = 8_192;
-export const MAX_SELECTION_CODES = 8;
 
 export type SupportedEci = 3 | 20 | 26;
 
