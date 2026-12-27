@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
@@ -180,12 +180,60 @@ function assertExactSubjects(subjects, expectedSubjects, label) {
   }
 }
 
+// Compare the signed envelope, not unsigned URL/initiator fields or JSON
+// serialization. The pinned gh returns the Sigstore bundle under
+// attestation.bundle. The attest action saves that same bundle directly.
+function envelopeId(bundle, label) {
+  const envelope = bundle?.dsseEnvelope;
+  const sig = envelope?.signatures?.[0]?.sig;
+  const canonical = (value) => typeof value === "string" && value.length > 0 &&
+    Buffer.from(value, "base64").toString("base64") === value;
+  if (envelope?.payloadType !== "application/vnd.in-toto+json" ||
+      !Array.isArray(envelope.signatures) || envelope.signatures.length !== 1 ||
+      !canonical(envelope.payload) || !canonical(sig)) {
+    throw new Error(`${label}: malformed signed DSSE envelope`);
+  }
+  return sha256(Buffer.from(JSON.stringify([envelope.payloadType, envelope.payload, sig])));
+}
+
+async function exactEntries(directory, expected) {
+  if (!(await lstat(directory)).isDirectory() ||
+      (await readdir(directory)).sort().join("\0") !== expected.join("\0")) {
+    throw new Error("attestation evidence does not match the two-replica contract");
+  }
+}
+
+async function readReplicaEvidence(directory) {
+  const replicas = ["first", "second"];
+  await exactEntries(directory, replicas);
+  const evidence = new Map([
+    [PROVENANCE_PREDICATE_TYPE, new Map()],
+    [CYCLONEDX_PREDICATE_TYPE, new Map()],
+  ]);
+  const seen = new Set();
+  for (const replica of replicas) {
+    const root = path.join(directory, replica);
+    await exactEntries(root, ["cyclonedx.json", "provenance.json"]);
+    for (const [type, ids] of evidence) {
+      const name = type === PROVENANCE_PREDICATE_TYPE ? "provenance.json" : "cyclonedx.json";
+      const file = path.join(root, name);
+      if (!(await lstat(file)).isFile()) throw new Error("expected regular attestation bundle");
+      const id = envelopeId(JSON.parse(await readFile(file, "utf8")), `${replica}/${name}`);
+      if (seen.has(id)) throw new Error("duplicate signed evidence across build replicas or predicates");
+      seen.add(id);
+      ids.set(replica, id);
+    }
+  }
+  return evidence;
+}
+
 export function parseVerifiedAttestations({
   stdout,
   predicateType,
   expectedSubjects,
   expectedPredicate,
   expectedRunInvocationUri,
+  replicaEnvelopes,
 }) {
   if (
     typeof expectedRunInvocationUri !== "string" ||
@@ -243,7 +291,7 @@ export function parseVerifiedAttestations({
         throw new Error(`${label}: signed CycloneDX predicate differs from the local SBOM`);
       }
     }
-    distinctBundles.add(sha256(Buffer.from(stableJson(result.attestation), "utf8")));
+    distinctBundles.add(envelopeId(result.attestation.bundle, label));
   }
 
   if (distinctBundles.size < MINIMUM_ATTESTATIONS) {
@@ -251,11 +299,20 @@ export function parseVerifiedAttestations({
       `${predicateType}: requires at least ${MINIMUM_ATTESTATIONS} distinct verified attestations; found ${distinctBundles.size}`,
     );
   }
+  for (const replica of ["first", "second"]) {
+    if (!distinctBundles.has(replicaEnvelopes?.get(replica))) {
+      throw new Error(`${predicateType}: missing verified evidence from the ${replica} replica`);
+    }
+  }
+  if (distinctBundles.size !== MINIMUM_ATTESTATIONS) {
+    throw new Error(`${predicateType}: unexpected additional signed evidence in this attempt`);
+  }
   return distinctBundles.size;
 }
 
 export async function verifyReleaseAttestations({
   directory,
+  evidenceDirectory,
   version,
   commit,
   repository,
@@ -269,6 +326,7 @@ export async function verifyReleaseAttestations({
   const expectedRunInvocationUri = githubRunInvocationUri({ repository, runId, runAttempt });
 
   const expectedSubjects = await collectCandidateSubjects({ directory, version });
+  const evidence = await readReplicaEvidence(evidenceDirectory);
   const artifact = path.join(directory, `qrwarden-${version}-archive.sha256`);
   const sbomFile = path.join(directory, `qrwarden-${version}-sbom.cdx.json`);
   let expectedCycloneDx;
@@ -301,6 +359,7 @@ export async function verifyReleaseAttestations({
       expectedPredicate:
         predicateType === CYCLONEDX_PREDICATE_TYPE ? expectedCycloneDx : undefined,
       expectedRunInvocationUri,
+      replicaEnvelopes: evidence.get(predicateType),
     });
   }
 
@@ -311,7 +370,7 @@ async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const options = optionsFromArgs(
     process.argv.slice(2),
-    new Set(["--artifacts", "--version", "--commit", "--run-id", "--run-attempt"]),
+    new Set(["--artifacts", "--evidence", "--version", "--commit", "--run-id", "--run-attempt"]),
   );
   const packageMetadata = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const constants = JSON.parse(await readFile(path.join(root, "release/constants.json"), "utf8"));
@@ -334,9 +393,11 @@ async function main() {
     "GitHub run attempt",
   );
   const directory = path.resolve(root, options["--artifacts"] ?? "release-output");
+  if (!options["--evidence"]) throw new Error("missing required option: --evidence");
 
   const result = await verifyReleaseAttestations({
     directory,
+    evidenceDirectory: path.resolve(root, options["--evidence"]),
     version,
     commit,
     repository,

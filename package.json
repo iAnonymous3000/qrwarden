@@ -34,6 +34,7 @@
     "test:browser": "playwright test",
     "test:endurance": "playwright test --config tests/acceptance/playwright.config.ts",
     "verify:reproducible": "node scripts/verify-reproducible-dist.mjs",
+    "verify:pages": "node scripts/release/verify-pages.mjs",
     "validate:runtime": "node scripts/validate-runtime.mjs",
     "validate:install-policy": "node scripts/validate-install-script-policy.mjs",
     "validate:data": "node scripts/build-data/build-data.mjs --check",

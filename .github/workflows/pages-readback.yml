@@ -1,0 +1,47 @@
+name: Verify development deployment
+
+# Pages waits for every push workflow on main. A workflow_run follow-up
+# checks the published bytes without making the build wait for itself.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  readback:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.workflow_id == 314134110 &&
+      github.event.workflow_run.head_repository.id == 1302208593 &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QRWARDEN_COMMIT: ${{ github.sha }}
+    steps:
+      - name: Check out the trusted main revision
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the locked Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Rebuild with the Pages install policy
+        run: |
+          npm install --global --ignore-scripts npm@11.16.0
+          test "$(npm --version)" = '11.16.0'
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
+      - name: Verify the live distribution and missing paths
+        run: npm run verify:pages

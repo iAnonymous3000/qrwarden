@@ -1,10 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { assertCommit, assertReleaseVersion, isReleaseCommand } from "./release-contract.mjs";
+import {
+  REPOSITORY, readTestedDistribution, requireReleaseControls, requireSameEvidence,
+} from "./ci-evidence.mjs";
+import { github as readPublicPolicy } from "./pages-ci.mjs";
 
 function required(environment, name) {
   const value = environment[name];
@@ -15,10 +19,12 @@ function required(environment, name) {
 async function githubJson(url, token, expectedStatus = 200) {
   const response = await fetch(url, {
     redirect: "error",
+    signal: AbortSignal.timeout(15_000),
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": "2022-11-28",
+      "X-GitHub-Api-Version": "2026-03-10",
+      "Cache-Control": "no-cache",
     },
   });
   if (response.status !== expectedStatus) {
@@ -66,8 +72,8 @@ export async function verifyReleaseContext({ root, environment = process.env }) 
     releaseConstants,
   );
   const api = new URL(required(environment, "GITHUB_API_URL"));
-  if (api.protocol !== "https:" || api.username !== "" || api.password !== "") {
-    throw new Error("GITHUB_API_URL must be an authenticated HTTPS API origin");
+  if (api.href !== "https://api.github.com/" || repository !== REPOSITORY) {
+    throw new Error("release evidence requires the QRWarden repository on api.github.com");
   }
   const token = required(environment, "GITHUB_TOKEN");
   const metadata = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
@@ -80,11 +86,9 @@ export async function verifyReleaseContext({ root, environment = process.env }) 
   });
   if (dirty !== "") throw new Error("release context worktree is not clean");
 
-  const encodedRepository = repository.split("/").map(encodeURIComponent).join("/");
-  const commitData = await githubJson(
-    new URL(`/repos/${encodedRepository}/commits/${commit}`, api).href,
-    token,
-  );
+  const read = (endpoint, status = 200) =>
+    githubJson(`${api.origin}/repos/${repository}${endpoint}`, token, status);
+  const commitData = await read(`/commits/${commit}`);
   if (
     commitData?.sha !== commit ||
     commitData.commit?.verification?.verified !== true ||
@@ -94,15 +98,30 @@ export async function verifyReleaseContext({ root, environment = process.env }) 
     throw new Error("GitHub does not verify the exact release commit signature");
   }
   const tag = encodeURIComponent(`v${version}`);
-  await githubJson(new URL(`/repos/${encodedRepository}/git/ref/tags/${tag}`, api).href, token, 404);
-  await githubJson(new URL(`/repos/${encodedRepository}/releases/tags/${tag}`, api).href, token, 404);
-  return { commit, version };
+  await read(`/git/ref/tags/${tag}`, 404);
+  await read(`/releases/tags/${tag}`, 404);
+  // These settings are publicly readable. Never grant the workflow an
+  // administration token to inspect them.
+  await requireReleaseControls(readPublicPolicy);
+  const evidence = await readTestedDistribution(commit, read);
+  const job = required(environment, "GITHUB_JOB");
+  if (job === "finalize") {
+    requireSameEvidence(evidence, {
+      attempt: required(environment, "EXPECTED_CI_ATTEMPT"),
+      digest: required(environment, "EXPECTED_CI_DIGEST"),
+    });
+  } else if (job !== "preflight") {
+    throw new Error("unexpected release context job");
+  }
+  return { commit, version, evidence };
 }
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const { commit, version } = await verifyReleaseContext({ root });
-  process.stdout.write(`verified protected release-candidate context v${version} at ${commit}\n`);
+  const { commit, version, evidence } = await verifyReleaseContext({ root });
+  await appendFile(required(process.env, "GITHUB_OUTPUT"),
+    `attempt=${evidence.attempt}\ndigest=${evidence.digest}\n`);
+  process.stdout.write(`verified v${version} at ${commit}, CI ${evidence.attempt}, manifest ${evidence.digest}\n`);
 }
 
 if (isReleaseCommand(import.meta)) await main();

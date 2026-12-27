@@ -22,6 +22,7 @@ import {
   validateActionPins,
   validateCiWorkflow,
   validateInstallScriptPolicy,
+  validatePagesWorkflow,
   validateReleaseWorkflow,
 } from "../../scripts/release/validate-workflows.mjs";
 
@@ -69,6 +70,79 @@ async function writeCandidate(directory: string, source = "source\n", archive = 
 }
 
 describe("release workflow policy", () => {
+  it.each([
+    ["release", validateReleaseWorkflow, "Require both replicas' provenance and CycloneDX attestations"],
+    ["release", validateReleaseWorkflow, "Recheck the release context and the exact CI attempt"],
+    ["release", validateReleaseWorkflow, "Match this replica to the browser-tested distribution"],
+    ["ci", validateCiWorkflow, "Audit the build and test dependency tree"],
+    ["ci", validateCiWorkflow, "Run production-serving browser checks"],
+    ["pages-readback", validatePagesWorkflow, "Verify the live distribution and missing paths"],
+  ] as const)("rejects a skipped or advisory-only %s gate %#", async (file, validate, name) => {
+    const text = await readFile(path.join(root, `.github/workflows/${file}.yml`), "utf8");
+    const step = `      - name: ${name}`;
+    expect(text).toContain(step);
+    for (const bypass of ["if: false", "'if': false", "continue-on-error: ${{ true }}"]) {
+      expect(validate(text.replace(step, `${step}\n        ${bypass}`))).not.toEqual([]);
+    }
+  });
+
+  it.each([
+    ["release", validateReleaseWorkflow, "node scripts/validate-release-readiness.mjs"],
+    ["release", validateReleaseWorkflow, "node scripts/release/verify-release-context.mjs"],
+    ["release", validateReleaseWorkflow, "npm ci --ignore-scripts=false --strict-allow-scripts"],
+    ["ci", validateCiWorkflow, "node scripts/validate-install-script-policy.mjs"],
+    ["ci", validateCiWorkflow, "npm audit --audit-level=high"],
+    ["ci", validateCiWorkflow, "npm run validate"],
+    ["ci", validateCiWorkflow, "npm run test:browser"],
+    ["ci", validateCiWorkflow, "node scripts/release/generate-dist-files-manifest.mjs"],
+    ["pages-readback", validatePagesWorkflow, "npm run verify:pages"],
+  ] as const)("rejects inactive commands in %s case %#", async (file, validate, command) => {
+    const text = await readFile(path.join(root, `.github/workflows/${file}.yml`), "utf8");
+    expect(text).toContain(command);
+    for (const replacement of [`echo ${command}`, `true # run: ${command}`, `${command} || true`]) {
+      expect(validate(text.replace(command, replacement))).not.toEqual([]);
+    }
+  });
+
+  it("rejects a conditional job or an altered readback condition with the original checks intact", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    expect(validateCiWorkflow(ci.replace("  browser:\n", "  browser:\n    if: false\n"))).not.toEqual([]);
+    const pages = await readFile(path.join(root, ".github/workflows/pages-readback.yml"), "utf8");
+    expect(validatePagesWorkflow(pages.replace("if: >-", "if: >-\n      false &&"))).not.toEqual([]);
+  });
+
+  it("keeps concurrent main pushes independent and the toolchain audit blocking", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    expect(validateCiWorkflow(ci.replace("github.run_id", "github.ref"))).toContain(
+      "each main push needs an independent concurrency group",
+    );
+    expect(validateCiWorkflow(ci.replace("npm audit --audit-level=high", "true"))).toContain(
+      "CI must audit the build and test toolchain",
+    );
+    expect(validateCiWorkflow(ci.replace("run: npm audit --audit-level=high",
+      "continue-on-error: true\n        run: npm audit --audit-level=high"))).toContain(
+      "CI gates must not be marked continue-on-error",
+    );
+  });
+
+  it.each([
+    ["ref: ${{ github.sha }}", "ref: ${{ inputs.release_commit }}"],
+    ["ci_digest: ${{ steps.context.outputs.digest }}", "ci_digest: stale"],
+    ["ci_attempt: ${{ steps.context.outputs.attempt }}", "ci_attempt: 1"],
+    ["EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}", "EXPECTED_CI_DIGEST: missing"],
+    ["node scripts/release/verify-release-context.mjs", "true"],
+    ["--tested-digest", "--untested-digest"],
+    ["--check --strict -", "--ignore-missing -"],
+    ["steps.provenance.outputs.bundle-path", "steps.cyclone.outputs.bundle-path"],
+    ["evidence/cyclonedx.json", "evidence/provenance.json"],
+    ["attestation-evidence-second-", "attestation-evidence-first-"],
+    ["--evidence evidence", "--evidence untrusted"],
+  ])("rejects release evidence drift in %s", async (source, replacement) => {
+    const release = await readFile(path.join(root, ".github/workflows/release.yml"), "utf8");
+    expect(release).toContain(source);
+    expect(validateReleaseWorkflow(release.replace(source, replacement))).not.toEqual([]);
+  });
+
   it("pins every action in every workflow and enforces the release topology", async () => {
     const workflowDirectory = path.join(root, ".github/workflows");
     for (const name of await readdir(workflowDirectory)) {
@@ -232,7 +306,7 @@ describe("release workflow policy", () => {
     ).toContain("release attestation readback must execute the exact verifier command");
     expect(
       validateReleaseWorkflow(
-        release.replace("needs: [build, verify-attestations]", "needs: build"),
+        release.replace("needs: [preflight, build, verify-attestations]", "needs: build"),
       ),
     ).toContain("candidate finalization must depend on successful attestation readback");
     expect(

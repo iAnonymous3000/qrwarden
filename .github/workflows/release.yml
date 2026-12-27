@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  QRWARDEN_RELEASE_COMMIT: ${{ inputs.release_commit }}
+  QRWARDEN_RELEASE_VERSION: ${{ inputs.release_version }}
+
 concurrency:
   group: qrwarden-production-release
   cancel-in-progress: false
@@ -29,6 +33,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production-release
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ci_attempt: ${{ steps.context.outputs.attempt }}
+      ci_digest: ${{ steps.context.outputs.digest }}
     container:
       image: node:24.18.0-bookworm-slim@sha256:d45d78e7929b46875bbd4e29bea672d5bc48186c6c3588306521c815e78352d6
       options: --platform linux/amd64
@@ -55,15 +65,14 @@ jobs:
       - name: Check out the exact release commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ inputs.release_commit }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           clean: true
           persist-credentials: false
 
       - name: Verify protected main, signature, version, and absent release identity
+        id: context
         env:
-          QRWARDEN_RELEASE_COMMIT: ${{ inputs.release_commit }}
-          QRWARDEN_RELEASE_VERSION: ${{ inputs.release_version }}
           GITHUB_REF_PROTECTED: ${{ github.ref_protected }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release/verify-release-context.mjs
@@ -86,9 +95,8 @@ jobs:
       image: node:24.18.0-bookworm-slim@sha256:d45d78e7929b46875bbd4e29bea672d5bc48186c6c3588306521c815e78352d6
       options: --platform linux/amd64
     env:
-      QRWARDEN_COMMIT: ${{ inputs.release_commit }}
-      QRWARDEN_RELEASE_COMMIT: ${{ inputs.release_commit }}
-      QRWARDEN_RELEASE_VERSION: ${{ inputs.release_version }}
+      QRWARDEN_COMMIT: ${{ github.sha }}
+      EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}
       NPM_CONFIG_CACHE: /tmp/qrwarden-npm-cache
       TZ: UTC
       LC_ALL: C
@@ -116,7 +124,7 @@ jobs:
       - name: Check out the exact release commit in a clean workspace
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ inputs.release_commit }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           clean: true
           persist-credentials: false
@@ -173,30 +181,56 @@ jobs:
             --epoch "$SOURCE_DATE_EPOCH" \
             --output release-output
 
+      - name: Match this replica to the browser-tested distribution
+        run: |
+          set -euo pipefail
+          echo "$EXPECTED_CI_DIGEST  release-output/qrwarden-$QRWARDEN_RELEASE_VERSION-dist-files.sha256" | sha256sum --check --strict -
+
       - name: Attest independent build provenance
+        id: provenance
         uses: actions/attest@a1948c3f048ba23858d222213b7c278aabede763 # v4.1.1
         with:
           subject-path: |
-            release-output/qrwarden-${{ inputs.release_version }}-source.tar.gz
-            release-output/qrwarden-${{ inputs.release_version }}-dist.tar.gz
-            release-output/qrwarden-${{ inputs.release_version }}-dist-files.sha256
-            release-output/qrwarden-${{ inputs.release_version }}-archive.sha256
-            release-output/qrwarden-${{ inputs.release_version }}-sbom.cdx.json
-            release-output/qrwarden-${{ inputs.release_version }}-licenses.txt
-            release-output/qrwarden-${{ inputs.release_version }}-changelog.md
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-source.tar.gz
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-dist.tar.gz
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-dist-files.sha256
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-archive.sha256
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-sbom.cdx.json
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-licenses.txt
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-changelog.md
+
+      # The next attestation may overwrite the action's temporary bundle.
+      - name: Retain this replica's provenance bundle
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: install -Dm 0644 -- "$BUNDLE" evidence/provenance.json
 
       - name: Attest the CycloneDX SBOM against the exact artifact set
+        id: cyclone
         uses: actions/attest@a1948c3f048ba23858d222213b7c278aabede763 # v4.1.1
         with:
           subject-path: |
-            release-output/qrwarden-${{ inputs.release_version }}-source.tar.gz
-            release-output/qrwarden-${{ inputs.release_version }}-dist.tar.gz
-            release-output/qrwarden-${{ inputs.release_version }}-dist-files.sha256
-            release-output/qrwarden-${{ inputs.release_version }}-archive.sha256
-            release-output/qrwarden-${{ inputs.release_version }}-sbom.cdx.json
-            release-output/qrwarden-${{ inputs.release_version }}-licenses.txt
-            release-output/qrwarden-${{ inputs.release_version }}-changelog.md
-          sbom-path: release-output/qrwarden-${{ inputs.release_version }}-sbom.cdx.json
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-source.tar.gz
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-dist.tar.gz
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-dist-files.sha256
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-archive.sha256
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-sbom.cdx.json
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-licenses.txt
+            release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-changelog.md
+          sbom-path: release-output/qrwarden-${{ env.QRWARDEN_RELEASE_VERSION }}-sbom.cdx.json
+
+      - name: Retain this replica's CycloneDX bundle
+        env:
+          BUNDLE: ${{ steps.cyclone.outputs.bundle-path }}
+        run: install -Dm 0644 -- "$BUNDLE" evidence/cyclonedx.json
+
+      - name: Upload this replica's attestation evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attestation-evidence-${{ matrix.replica }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload this independent unsigned set
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -220,7 +254,7 @@ jobs:
       - name: Check out the exact attestation verifier
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ inputs.release_commit }}
+          ref: ${{ github.sha }}
           clean: true
           persist-credentials: false
 
@@ -234,6 +268,20 @@ jobs:
         with:
           name: unsigned-release-first
           path: attestation-candidate
+          digest-mismatch: error
+
+      - name: Download attestation evidence from the first replica
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: attestation-evidence-first-${{ github.run_attempt }}
+          path: evidence/first
+          digest-mismatch: error
+
+      - name: Download attestation evidence from the second replica
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: attestation-evidence-second-${{ github.run_attempt }}
+          path: evidence/second
           digest-mismatch: error
 
       - name: Install the checksum-pinned GitHub CLI verifier
@@ -258,15 +306,21 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/release/verify-attestations.mjs \
-            --artifacts attestation-candidate \
-            --version '${{ inputs.release_version }}' \
-            --commit '${{ inputs.release_commit }}' \
-            --run-id '${{ github.run_id }}' \
-            --run-attempt '${{ github.run_attempt }}'
+            --artifacts attestation-candidate --evidence evidence \
+            --version "$QRWARDEN_RELEASE_VERSION" \
+            --commit "$QRWARDEN_RELEASE_COMMIT" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
 
   finalize:
     name: Compare and approve unsigned candidate
-    needs: [build, verify-attestations]
+    needs: [preflight, build, verify-attestations]
+    permissions:
+      contents: read
+      actions: read
+    env:
+      EXPECTED_CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}
+      EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -295,9 +349,15 @@ jobs:
       - name: Check out the exact finalizer
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ inputs.release_commit }}
+          ref: ${{ github.sha }}
           clean: true
           persist-credentials: false
+
+      - name: Recheck the release context and the exact CI attempt
+        env:
+          GITHUB_REF_PROTECTED: ${{ github.ref_protected }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/verify-release-context.mjs
 
       - name: Download the first independent set
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -321,8 +381,9 @@ jobs:
             --first candidates/first \
             --second candidates/second \
             --output approved-unsigned-release \
-            --version '${{ inputs.release_version }}' \
-            --commit '${{ inputs.release_commit }}'
+            --version "$QRWARDEN_RELEASE_VERSION" \
+            --commit "$QRWARDEN_RELEASE_COMMIT" \
+            --tested-digest "$EXPECTED_CI_DIGEST"
 
       - name: Upload the approved unsigned release candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -70,19 +70,23 @@ function indentedBlock(lines, start, parentIndent) {
   return lines.slice(start, end);
 }
 
-function namedReleaseStep(text, jobName, stepName) {
+function namedStep(text, jobName, stepName) {
   const lines = text.split("\n");
-  const jobStart = lines.findIndex((line) => line === `  ${jobName}:`);
-  if (jobStart === -1) return [];
+  const jobStart = lines.indexOf(`  ${jobName}:`);
+  if (jobStart === -1 || jobStart !== lines.lastIndexOf(lines[jobStart])) return [];
   const job = indentedBlock(lines, jobStart, 2);
-  const stepStart = job.findIndex((line) => line === `      - name: ${stepName}`);
-  return stepStart === -1 ? [] : indentedBlock(job, stepStart, 6);
+  const stepStart = job.indexOf(`      - name: ${stepName}`);
+  if (stepStart === -1 || stepStart !== job.lastIndexOf(job[stepStart])) return [];
+  return indentedBlock(job, stepStart, 6);
 }
 
 function logicalShellCommands(step) {
-  const runStart = step.findIndex((line) => /^ {8}run:\s*\|\s*$/u.test(line));
-  if (runStart === -1) return [];
+  const run = step.filter((line) => /^ {8}run:/u.test(line));
+  if (run.length !== 1) return [];
+  const runStart = step.indexOf(run[0]);
+  const value = run[0].slice("        run:".length).trim();
   const body = indentedBlock(step, runStart, 8).slice(1);
+  if (value !== "|") return body.some((line) => line.trim() !== "") ? [] : [value];
   const commands = [];
   let pending = "";
   for (const line of body) {
@@ -98,6 +102,18 @@ function logicalShellCommands(step) {
   if (pending !== "") commands.push(pending.trimEnd());
   return commands;
 }
+
+function executes(step, ...expected) {
+  const commands = logicalShellCommands(step);
+  return commands.length === expected.length && commands.every((command, i) => command === expected[i]);
+}
+
+// A skipped gate can leave the entire job green. Check both jobs and steps,
+// reserving only the exact conditions attached to their reviewed locations.
+const CONDITION = /^\s*(?:-\s*)?["']?if["']?\s*:/imu;
+const ALLOW_FAILURE = /^\s*(?:-\s*)?["']?continue-on-error["']?\s*:/imu;
+const INSTALL_PROOF = "node scripts/validate-install-script-policy.mjs";
+const LOCKED_INSTALL = "npm ci --ignore-scripts=false --strict-allow-scripts";
 
 export function validateActionPins(text, label = "workflow") {
   const errors = [];
@@ -138,7 +154,7 @@ export function validateInstallScriptPolicy(text, label = "workflow") {
     errors.push(`${label} must never bypass the dependency install-script allowlist`);
   }
   for (const [index, line] of lines.entries()) {
-    if (line.includes("node scripts/validate-install-script-policy.mjs")) lastProof = index;
+    if (line.includes(INSTALL_PROOF)) lastProof = index;
     if (!line.includes("npm ci") || !line.includes("--ignore-scripts=false")) continue;
     if (!line.includes("--strict-allow-scripts")) {
       errors.push(`${label}:${index + 1} scripts-enabled npm ci must explicitly enable strict allowlist enforcement`);
@@ -163,7 +179,8 @@ export function validateReleaseWorkflow(text) {
   const requireText = (fragment, message) => {
     if (!text.includes(fragment)) errors.push(message);
   };
-  if (/continue-on-error:\s*true/u.test(text)) {
+  if (CONDITION.test(text)) errors.push("release gates must run unconditionally");
+  if (ALLOW_FAILURE.test(text)) {
     errors.push("release gates must not be marked continue-on-error");
   }
   requireText("workflow_dispatch:", "release workflow must be manually dispatched");
@@ -208,14 +225,10 @@ export function validateReleaseWorkflow(text) {
     errors.push("release workflow must rely on GitHub signature preflight without a local keyring");
   }
   requireText("npm run release:wrangler:check", "committed Wrangler configuration gate is missing");
-  requireText(
-    "npm ci --ignore-scripts=false --strict-allow-scripts",
-    "independent builds must explicitly enable reviewed scripts and fail on unreviewed scripts",
-  );
-  requireText(
-    "node scripts/validate-install-script-policy.mjs",
-    "independent builds must prove the pinned npm install-script policy before dependency installation",
-  );
+  if (!executes(namedStep(text, "build", "Install dependencies from an empty job-local cache"),
+    "set -euo pipefail", 'test ! -e "$NPM_CONFIG_CACHE"', INSTALL_PROOF, LOCKED_INSTALL)) {
+    errors.push("independent builds must prove the pinned install policy and install from an empty cache");
+  }
   requireText("scripts/release/assemble-release-candidate.mjs", "locked release artifact assembly is missing");
   requireText("SOURCE_DATE_EPOCH", "release build must derive SOURCE_DATE_EPOCH");
   requireText("NPM_CONFIG_CACHE: /tmp/qrwarden-npm-cache", "release build must use an isolated npm cache");
@@ -233,15 +246,15 @@ export function validateReleaseWorkflow(text) {
     "scripts/release/verify-attestations.mjs",
     "release attestation readback verifier is missing",
   );
-  const verifierCommands = logicalShellCommands(namedReleaseStep(
+  const verifierCommands = logicalShellCommands(namedStep(
     text,
     "verify-attestations",
     "Require both replicas' provenance and CycloneDX attestations",
   ));
   const exactVerifierCommand =
-    "node scripts/release/verify-attestations.mjs --artifacts attestation-candidate " +
-    "--version '${{ inputs.release_version }}' --commit '${{ inputs.release_commit }}' " +
-    "--run-id '${{ github.run_id }}' --run-attempt '${{ github.run_attempt }}'";
+    'node scripts/release/verify-attestations.mjs --artifacts attestation-candidate --evidence evidence ' +
+    '--version "$QRWARDEN_RELEASE_VERSION" --commit "$QRWARDEN_RELEASE_COMMIT" ' +
+    '--run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"';
   if (
     verifierCommands.length !== 2 ||
     verifierCommands[0] !== "set -euo pipefail" ||
@@ -265,35 +278,88 @@ export function validateReleaseWorkflow(text) {
     `releases/download/v\${QRWARDEN_GH_VERSION}/gh_\${QRWARDEN_GH_VERSION}_linux_amd64.tar.gz`,
     "attestation readback must download the pinned linux/amd64 GitHub CLI archive",
   );
-  requireText("sha256sum --check --strict", "GitHub CLI archive verification must fail closed");
+  const installGh = logicalShellCommands(namedStep(
+    text, "verify-attestations", "Install the checksum-pinned GitHub CLI verifier",
+  ));
+  if (installGh.length !== 8 || installGh[0] !== "set -euo pipefail" ||
+      installGh[1] !== 'archive="$RUNNER_TEMP/gh_${QRWARDEN_GH_VERSION}_linux_amd64.tar.gz"' ||
+      !installGh[2].endsWith('--output "$archive"') ||
+      installGh[3] !== 'echo "$QRWARDEN_GH_SHA256  $archive" | sha256sum --check --strict' ||
+      installGh[4] !== 'tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP"' ||
+      installGh[5] !== 'bin="$RUNNER_TEMP/gh_${QRWARDEN_GH_VERSION}_linux_amd64/bin"' ||
+      !installGh[6].startsWith('test "$("$bin/gh" --version ') ||
+      installGh[7] !== 'echo "$bin" >> "$GITHUB_PATH"') {
+    errors.push("GitHub CLI must be verified before extraction and selected for attestation readback");
+  }
   requireText(
     `gh version ${GH_CLI_VERSION} (2026-07-02)`,
     "attestation readback must assert the installed GitHub CLI version",
   );
   requireText("GH_TOKEN: ${{ github.token }}", "attestation readback must use the job-scoped token");
+  for (const variable of ["RELEASE_VERSION", "RELEASE_COMMIT"]) {
+    requireText("QRWARDEN_" + variable + ": ${{ inputs." + variable.toLowerCase() + " }}",
+      "release inputs must be passed through environment variables");
+  }
+  if (occurrences(text, "ref: ${{ github.sha }}") !== 4 ||
+      occurrences(text, "uses: " + ACTIONS.checkout) !== 4 ||
+      occurrences(text, "${{ inputs.") !== 2) {
+    errors.push("all release jobs must check out the workflow revision and avoid interpolating inputs into shell commands");
+  }
+  const verifyContext = "node scripts/release/verify-release-context.mjs";
+  if (!executes(namedStep(text, "preflight", "Verify protected main, signature, version, and absent release identity"), verifyContext) ||
+      !executes(namedStep(text, "finalize", "Recheck the release context and the exact CI attempt"), verifyContext) ||
+      occurrences(text, "EXPECTED_CI_DIGEST: ${{ needs.preflight.outputs.ci_digest }}") !== 2 ||
+      !text.includes("EXPECTED_CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}") ||
+      !text.includes("ci_digest: ${{ steps.context.outputs.digest }}") ||
+      !text.includes("ci_attempt: ${{ steps.context.outputs.attempt }}")) {
+    errors.push("preflight and finalization must verify the same protected CI attempt and digest");
+  }
+  if (!executes(namedStep(text, "build", "Run source and release-readiness gates"),
+        "set -euo pipefail", "umask 022", "npm run validate",
+        "node scripts/validate-release-constants.mjs --release",
+        "node scripts/validate-release-readiness.mjs", "npm run release:wrangler:check") ||
+      !executes(namedStep(text, "build", "Build the closed production tree"),
+        "set -euo pipefail", "umask 022", "npm run build")) {
+    errors.push("the build must execute all release-readiness gates");
+  }
+  const gate = "Match this replica to the browser-tested distribution";
+  const gateCommands = logicalShellCommands(namedStep(text, "build", gate));
+  if (gateCommands.length !== 2 || gateCommands[0] !== "set -euo pipefail" ||
+      gateCommands[1] !== 'echo "$EXPECTED_CI_DIGEST  release-output/qrwarden-$QRWARDEN_RELEASE_VERSION-dist-files.sha256" | sha256sum --check --strict -' ||
+      text.indexOf(gate) < text.indexOf("scripts/release/assemble-release-candidate.mjs") ||
+      text.indexOf(gate) > text.indexOf("uses: " + ACTIONS.attest)) {
+    errors.push("every assembled replica must match the browser-tested digest before attestation");
+  }
+  const approval = logicalShellCommands(namedStep(
+    text, "finalize", "Require byte-identical closed artifact sets and manifests",
+  ));
+  if (approval.length !== 3 || approval[0] !== "set -euo pipefail" || approval[1] !== "umask 022" ||
+      approval[2] !== 'node scripts/release/compare-release-candidates.mjs --first candidates/first ' +
+        '--second candidates/second --output approved-unsigned-release --version "$QRWARDEN_RELEASE_VERSION" ' +
+        '--commit "$QRWARDEN_RELEASE_COMMIT" --tested-digest "$EXPECTED_CI_DIGEST"') {
+    errors.push("final approval must bind both candidates to the tested digest");
+  }
+  for (const snippet of [
+    "BUNDLE: ${{ steps.provenance.outputs.bundle-path }}",
+    "BUNDLE: ${{ steps.cyclone.outputs.bundle-path }}",
+    'install -Dm 0644 -- "$BUNDLE" evidence/provenance.json',
+    'install -Dm 0644 -- "$BUNDLE" evidence/cyclonedx.json',
+    "name: attestation-evidence-${{ matrix.replica }}-${{ github.run_attempt }}",
+    "name: attestation-evidence-first-${{ github.run_attempt }}\n          path: evidence/first",
+    "name: attestation-evidence-second-${{ github.run_attempt }}\n          path: evidence/second",
+  ]) {
+    if (occurrences(text, snippet) !== 1) {
+      errors.push("release verification must bind each predicate to both named replica bundles");
+      break;
+    }
+  }
   requireText(
-    "--version '${{ inputs.release_version }}'",
-    "attestation readback must verify the requested release version",
-  );
-  requireText(
-    "--commit '${{ inputs.release_commit }}'",
-    "attestation readback must verify the exact requested release commit",
-  );
-  requireText(
-    "--run-id '${{ github.run_id }}'",
-    "attestation readback must verify the current workflow run",
-  );
-  requireText(
-    "--run-attempt '${{ github.run_attempt }}'",
-    "attestation readback must verify the current workflow attempt",
-  );
-  requireText(
-    "needs: [build, verify-attestations]",
+    "needs: [preflight, build, verify-attestations]",
     "candidate finalization must depend on successful attestation readback",
   );
   requireText("name: unsigned-release-${{ matrix.replica }}", "replica artifacts must have distinct names");
-  if (occurrences(text, `uses: ${ACTIONS.download}`) !== 3) {
-    errors.push("attestation readback and finalization must perform exactly three artifact downloads");
+  if (occurrences(text, `uses: ${ACTIONS.download}`) !== 5) {
+    errors.push("attestation readback and finalization must perform exactly five artifact downloads");
   }
   if (occurrences(text, "name: unsigned-release-first") !== 2) {
     errors.push("attestation readback and finalization must each download the first replica");
@@ -303,7 +369,7 @@ export function validateReleaseWorkflow(text) {
   }
   requireText("path: candidates/first", "first replica must download to an isolated directory");
   requireText("path: candidates/second", "second replica must download to an isolated directory");
-  if (occurrences(text, "digest-mismatch: error") !== 3) {
+  if (occurrences(text, "digest-mismatch: error") !== 5) {
     errors.push("every workflow artifact download must reject digest mismatch");
   }
   requireText("scripts/release/compare-release-candidates.mjs", "bytewise candidate comparison is missing");
@@ -317,27 +383,21 @@ export function validateReleaseWorkflow(text) {
 // checks a release is gated on could disappear without anything noticing.
 export function validateCiWorkflow(text) {
   const errors = [];
-  // Comments must not satisfy a requirement: a commented-out step would
-  // otherwise keep every check below green while doing nothing.
-  const effective = text
-    .split("\n")
-    .filter((line) => !/^\s*#/u.test(line))
-    .join("\n");
+  const effective = withoutInactiveComments(text);
   const requireText = (fragment, message) => {
     if (!effective.includes(fragment)) errors.push(message);
   };
-  // A blocking gate annotated continue-on-error still reports, but no longer
-  // gates, and the substring checks below cannot see the difference.
-  const AUDIT = "npm audit --omit=dev --audit-level=high";
-  const steps = effective.split(/^ {6}- (?=name:|uses:|run:)/mu);
-  const auditStep = steps.find((step) => step.includes(AUDIT));
-  if (auditStep !== undefined && /continue-on-error:\s*true/u.test(auditStep)) {
+  const upload = "      - name: Upload retained failure traces and screenshots\n" +
+    "        if: ${{ !cancelled() }}\n        uses: " + ACTIONS.upload + "\n";
+  if (!effective.includes(upload)) {
+    errors.push("CI must retain failed first-attempt browser evidence even when a retry passes");
+  }
+  if (CONDITION.test(effective.replace(upload, ""))) errors.push("CI gates must run unconditionally");
+  if (ALLOW_FAILURE.test(namedStep(effective, "validate", "Audit the shipped dependency tree").join("\n"))) {
     errors.push("the shipped-tree advisory gate must not be marked continue-on-error");
   }
-  for (const step of steps) {
-    if (/continue-on-error:\s*true/u.test(step) && !step.includes("npm audit")) {
-      errors.push("continue-on-error is only permitted on the advisory-reporting step");
-    }
+  if (ALLOW_FAILURE.test(effective)) {
+    errors.push("CI gates must not be marked continue-on-error");
   }
   requireText("permissions:\n  contents: read", "CI must run with read-only repository permissions");
   const revision = "QRWARDEN_COMMIT: ${{ github.sha }}";
@@ -345,16 +405,32 @@ export function validateCiWorkflow(text) {
       occurrences(effective, "QRWARDEN_COMMIT:") !== 1) {
     errors.push("both CI jobs must build the workflow revision");
   }
-  requireText("npm run validate", "CI must run the source and unit contract suite");
-  requireText("npm run build", "CI must build the closed production artifact");
-  requireText("npm run verify:reproducible", "CI must verify local byte reproducibility");
-  requireText("npm run test:browser", "CI must run the production-serving browser suite");
-  const comparison = steps.filter((step) =>
-    step.startsWith("name: Verify Pages manifest ${{ needs.validate.outputs.dist_sha256 }}\n"),
-  );
-  if (comparison.length !== 1 ||
-      !comparison[0].includes("EXPECTED_DIGEST: ${{ needs.validate.outputs.dist_sha256 }}") ||
-      !comparison[0].includes('echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -')) {
+  for (const [job, step, command, message] of [
+    ["validate", "Audit the shipped dependency tree", "npm audit --omit=dev --audit-level=high",
+      "CI must fail on known high-severity advisories in the shipped dependency tree"],
+    ["validate", "Audit the build and test dependency tree", "npm audit --audit-level=high",
+      "CI must audit the build and test toolchain"],
+    ["validate", "Validate source and unit/integration contracts", "npm run validate",
+      "CI must run the source and unit contract suite"],
+    ["validate", "Build and verify the closed production artifact", "npm run build",
+      "CI must build the closed production artifact"],
+    ["validate", "Verify local byte reproducibility", "npm run verify:reproducible",
+      "CI must verify local byte reproducibility"],
+    ["browser", "Validate the pinned Playwright browser runtime",
+      'npm run validate:playwright-runtime -- --installed-root "$PLAYWRIGHT_BROWSERS_PATH"',
+      "CI must validate the installed Playwright runtime before the browser suite"],
+    ["browser", "Run production-serving browser checks", "npm run test:browser",
+      "CI must run the production-serving browser suite"],
+  ]) {
+    if (!executes(namedStep(effective, job, step), command)) errors.push(message);
+  }
+  const manifest = "node scripts/release/generate-dist-files-manifest.mjs --output dist.sha256";
+  const record = namedStep(effective, "validate", "Record the verified distribution");
+  const comparison = namedStep(effective, "browser", "Verify Pages manifest ${{ needs.validate.outputs.dist_sha256 }}");
+  if (!executes(record, manifest, "sha256sum dist.sha256",
+        `echo "digest=$(sha256sum dist.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"`) ||
+      !comparison.includes("          EXPECTED_DIGEST: ${{ needs.validate.outputs.dist_sha256 }}") ||
+      !executes(comparison, manifest, 'echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -')) {
     errors.push("the browser job must compare and expose the validated Pages manifest digest");
   }
   if (occurrences(effective, `image: ${PLAYWRIGHT_IMAGE}`) !== 1) {
@@ -376,37 +452,67 @@ export function validateCiWorkflow(text) {
     "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: \"1\"",
     "the browser job must forbid dependency installation from downloading browsers",
   );
-  requireText(
-    "npm run validate:playwright-runtime -- --installed-root \"$PLAYWRIGHT_BROWSERS_PATH\"",
-    "CI must validate the installed Playwright runtime before the browser suite",
-  );
-  requireText(
-    "if: ${{ !cancelled() }}",
-    "CI must retain failed first-attempt browser evidence even when a retry passes",
-  );
   if (/\bplaywright\s+install(?:-deps)?\b/u.test(effective)) {
     errors.push("CI must not download Playwright browsers or OS dependencies at runtime");
   }
   if (/PLAYWRIGHT_(?:DOWNLOAD|CHROMIUM_DOWNLOAD|FIREFOX_DOWNLOAD|WEBKIT_DOWNLOAD)_HOST/u.test(effective)) {
     errors.push("CI must not override Playwright browser download hosts");
   }
-  requireText(
-    "npm audit --omit=dev --audit-level=high",
-    "CI must fail on known high-severity advisories in the shipped dependency tree",
-  );
-  requireText(
-    "test \"$(npm --version)\" = '11.16.0'",
-    "every CI job must assert the pinned npm runtime before installing",
-  );
-  if (occurrences(text, "test \"$(npm --version)\" = '11.16.0'") !== 2) {
-    errors.push("both the validate and browser jobs must assert the pinned npm runtime");
+  for (const job of ["validate", "browser"]) {
+    if (!executes(namedStep(effective, job, "Assert the pinned npm runtime"), "test \"$(npm --version)\" = '11.16.0'") ||
+        !executes(namedStep(effective, job, "Prove the native install-script policy fails closed"), INSTALL_PROOF) ||
+        !executes(namedStep(effective, job, "Install from the lockfile"), LOCKED_INSTALL)) {
+      errors.push(`${job} must verify the pinned npm runtime and install policy and install from the lockfile`);
+    }
   }
-  // A push to main is the commit a release is cut from; cancelling its run
-  // would leave that exact commit with no completed CI result.
+  requireText(
+    "group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+    "each main push needs an independent concurrency group",
+  );
   requireText(
     "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
     "CI must not cancel in-progress runs for pushes to main",
   );
+  return errors;
+}
+
+export function validatePagesWorkflow(text) {
+  const effective = withoutInactiveComments(text);
+  const errors = [];
+  if (!effective.includes("  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main]") ||
+      /^  (?:push|pull_request|pull_request_target|workflow_dispatch):/mu.test(effective)) {
+    errors.push("Pages readback must follow CI completion without blocking publication");
+  }
+  const condition = `  readback:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.workflow_id == 314134110 &&
+      github.event.workflow_run.head_repository.id == 1302208593 &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on:`;
+  if (!effective.includes(condition) || CONDITION.test(effective.replace(condition, ""))) {
+    errors.push("Pages readback must run for every trusted push with no conditional steps");
+  }
+  for (const guard of [
+    "permissions:\n  contents: read",
+    "ref: ${{ github.sha }}",
+    "persist-credentials: false",
+    "QRWARDEN_COMMIT: ${{ github.sha }}",
+    "package-manager-cache: false",
+  ]) {
+    if (occurrences(effective, guard) !== 1) errors.push(`missing Pages readback guard: ${guard}`);
+  }
+  if (!executes(namedStep(effective, "readback", "Rebuild with the Pages install policy"),
+        "npm install --global --ignore-scripts npm@11.16.0", "test \"$(npm --version)\" = '11.16.0'",
+        "npm ci --ignore-scripts --no-audit --no-fund", "npm run build") ||
+      !executes(namedStep(effective, "readback", "Verify the live distribution and missing paths"),
+        "npm run verify:pages")) {
+    errors.push("Pages readback must rebuild and verify the live deployment");
+  }
+  if (ALLOW_FAILURE.test(effective) || /(?:: write\b|secrets\.|download-artifact@|\|\|)/u.test(effective)) {
+    errors.push("Pages readback must be read-only and fail closed on untrusted inputs");
+  }
   return errors;
 }
 
@@ -421,9 +527,11 @@ async function main() {
     errors.push(...validateInstallScriptPolicy(text, name));
     if (name === "release.yml") errors.push(...validateReleaseWorkflow(text).filter((error) => !errors.includes(error)));
     if (name === "ci.yml") errors.push(...validateCiWorkflow(text).filter((error) => !errors.includes(error)));
+    if (name === "pages-readback.yml") errors.push(...validatePagesWorkflow(text));
   }
   if (!names.includes("release.yml")) errors.push("release.yml is missing");
   if (!names.includes("ci.yml")) errors.push("ci.yml is missing");
+  if (!names.includes("pages-readback.yml")) errors.push("pages-readback.yml is missing");
   if (errors.length > 0) {
     errors.forEach((error) => process.stderr.write(`workflow validation: ${error}\n`));
     process.exitCode = 1;

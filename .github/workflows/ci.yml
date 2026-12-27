@@ -14,11 +14,9 @@ env:
   QRWARDEN_COMMIT: ${{ github.sha }}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  # Superseded pull-request pushes are safe to cancel, but a push to main must
-  # always run to completion: a release is cut from a main commit, and a
-  # cancelled run would leave that exact commit with no completed CI result to
-  # gate the release on.
+  # A shared group also replaces a pending run even when cancellation is
+  # disabled. Only a pull request may supersede its own earlier revisions.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -51,18 +49,12 @@ jobs:
       - name: Install from the lockfile
         run: npm ci --ignore-scripts=false --strict-allow-scripts
 
-      # Nothing in this repository otherwise reports that an exactly pinned
-      # dependency has since been found vulnerable. The shipped artifact is
-      # the blocking gate: it must stay free of known high-severity
-      # advisories. Build and test tooling is reported but does not fail the
-      # run, because remediating it means re-pinning an exact dependency and
-      # regenerating the lockfile, which is a reviewed change rather than
-      # something CI should force.
+      # Keep the shipped-tree result visible separately. The toolchain
+      # generates the published bytes, so high-severity advisories block too.
       - name: Audit the shipped dependency tree
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Report advisories in build and test tooling
-        continue-on-error: true
+      - name: Audit the build and test dependency tree
         run: npm audit --audit-level=high
 
       - name: Validate source and unit/integration contracts

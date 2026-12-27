@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,8 +33,19 @@ afterEach(async () => {
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
+function bundle(identifier: string) {
+  return {
+    dsseEnvelope: {
+      payloadType: "application/vnd.in-toto+json",
+      payload: Buffer.from("statement").toString("base64"),
+      signatures: [{ sig: Buffer.from(identifier).toString("base64") }],
+    },
+  };
+}
+
 async function candidate(): Promise<{
   directory: string;
+  evidenceDirectory: string;
   subjects: Subject[];
 }> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "qrwarden-attestations-"));
@@ -49,7 +60,19 @@ async function candidate(): Promise<{
     await writeFile(path.join(directory, name), bytes);
     subjects.push({ name, digest: { sha256: sha256(bytes) } });
   }
-  return { directory, subjects };
+  const evidenceDirectory = await mkdtemp(path.join(os.tmpdir(), "qrwarden-evidence-"));
+  directories.push(evidenceDirectory);
+  for (const replica of ["first", "second"]) {
+    const folder = path.join(evidenceDirectory, replica);
+    await mkdir(folder);
+    for (const [file, type] of [
+      ["provenance", PROVENANCE_PREDICATE_TYPE],
+      ["cyclonedx", CYCLONEDX_PREDICATE_TYPE],
+    ]) {
+      await writeFile(path.join(folder, `${file}.json`), JSON.stringify(bundle(`${type}:${replica}`)));
+    }
+  }
+  return { directory, evidenceDirectory, subjects };
 }
 
 function verifiedResult(
@@ -63,7 +86,7 @@ function verifiedResult(
   } = {},
 ): Record<string, unknown> {
   return {
-    attestation: { bundle: identifier },
+    attestation: { bundle: bundle(identifier) },
     verificationResult: {
       signature: {
         certificate: overrides.certificate ?? { runInvocationURI },
@@ -104,11 +127,12 @@ function valueAfter(args: string[], flag: string): string | undefined {
 
 describe("release attestations", () => {
   it("verifies two distinct provenance and CycloneDX attestations over the exact candidate", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
     const calls: string[][] = [];
 
     const result = await verifyReleaseAttestations({
       directory,
+      evidenceDirectory,
       version,
       commit,
       repository,
@@ -151,13 +175,51 @@ describe("release attestations", () => {
     }
   });
 
+  it.each(["provenance", "cyclonedx"])("rejects two verified %s bundles from just one replica", async (file) => {
+    const { directory, evidenceDirectory, subjects } = await candidate();
+    await writeFile(path.join(evidenceDirectory, "second", file + ".json"),
+      JSON.stringify(bundle("second replica actually signed something else")));
+    await expect(verifyReleaseAttestations({
+      directory, evidenceDirectory, version, commit, repository, runId, runAttempt,
+      executeGh: successfulExecutor(subjects),
+    })).rejects.toThrow("missing verified evidence from the second replica");
+  });
+
+  it.each(["missing", "extra", "link", "repeated", "malformed"])("rejects %s replica evidence", async (kind) => {
+    const { directory, evidenceDirectory, subjects } = await candidate();
+    const first = path.join(evidenceDirectory, "first", "provenance.json");
+    const second = path.join(evidenceDirectory, "second", "provenance.json");
+    if (kind === "extra") await writeFile(path.join(evidenceDirectory, "unknown"), "");
+    if (kind === "repeated") await copyFile(first, second);
+    if (kind === "missing" || kind === "link") await rm(second);
+    if (kind === "link") await symlink(first, second);
+    if (kind === "malformed") await writeFile(second, '{"dsseEnvelope":{}}');
+    const calls: string[][] = [];
+    await expect(verifyReleaseAttestations({
+      directory, evidenceDirectory, version, commit, repository, runId, runAttempt,
+      executeGh: successfulExecutor(subjects, calls),
+    })).rejects.toThrow(/evidence|bundle|DSSE/u);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not count unsigned wrapper differences as separate attestations", async () => {
+    const { directory, evidenceDirectory, subjects } = await candidate();
+    const first = verifiedResult(PROVENANCE_PREDICATE_TYPE, "same", subjects);
+    const other = { ...first, attestation: { bundle: bundle("same"), initiator: "another" } };
+    await expect(verifyReleaseAttestations({
+      directory, evidenceDirectory, version, commit, repository, runId, runAttempt,
+      executeGh: async () => JSON.stringify([first, other]),
+    })).rejects.toThrow("distinct verified attestations; found 1");
+  });
+
   it("fails closed when gh is missing", async () => {
-    const { directory } = await candidate();
+    const { directory, evidenceDirectory } = await candidate();
     const missingGh = Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT" });
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -171,10 +233,11 @@ describe("release attestations", () => {
   });
 
   it("fails closed on malformed gh output", async () => {
-    const { directory } = await candidate();
+    const { directory, evidenceDirectory } = await candidate();
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -186,12 +249,13 @@ describe("release attestations", () => {
   });
 
   it("requires at least two distinct attestations for each predicate", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
     const duplicate = verifiedResult(PROVENANCE_PREDICATE_TYPE, "same-bundle", subjects);
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -215,12 +279,13 @@ describe("release attestations", () => {
   ];
 
   it.each(subjectMutations)("rejects %s", async (_label, mutate) => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
     const wrong = mutate(subjects);
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -238,11 +303,12 @@ describe("release attestations", () => {
   });
 
   it("rejects a CycloneDX predicate that differs from the local SBOM", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -251,10 +317,10 @@ describe("release attestations", () => {
         executeGh: async (args: string[]) => {
           const predicate = valueAfter(args, "--predicate-type") ?? "";
           return JSON.stringify([
-            verifiedResult(predicate, "first", subjects, {
+            verifiedResult(predicate, `${predicate}:first`, subjects, {
               predicate: predicate === CYCLONEDX_PREDICATE_TYPE ? { ...sbomPredicate, version: 2 } : {},
             }),
-            verifiedResult(predicate, "second", subjects, {
+            verifiedResult(predicate, `${predicate}:second`, subjects, {
               predicate: predicate === CYCLONEDX_PREDICATE_TYPE ? { ...sbomPredicate, version: 2 } : {},
             }),
           ]);
@@ -264,11 +330,12 @@ describe("release attestations", () => {
   });
 
   it("requires nonempty cryptographically verified timestamps", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -288,11 +355,12 @@ describe("release attestations", () => {
     ["a missing run invocation URI", {}],
     ["a malformed run invocation URI", { runInvocationURI: "not-a-github-run" }],
   ])("rejects %s in the verified certificate", async (_label, certificate) => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -307,12 +375,13 @@ describe("release attestations", () => {
   });
 
   it("ignores historical attestations and counts two from the exact current invocation", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
     const historicalRunInvocationURI =
       `https://github.com/${repository}/actions/runs/987654321/attempts/1`;
 
     const result = await verifyReleaseAttestations({
       directory,
+      evidenceDirectory,
       version,
       commit,
       repository,
@@ -324,8 +393,8 @@ describe("release attestations", () => {
           verifiedResult(predicate, "historical", subjects.slice(0, -1), {
             certificate: { runInvocationURI: historicalRunInvocationURI },
           }),
-          verifiedResult(predicate, "current-first", subjects),
-          verifiedResult(predicate, "current-second", subjects),
+          verifiedResult(predicate, `${predicate}:first`, subjects),
+          verifiedResult(predicate, `${predicate}:second`, subjects),
         ]);
       },
     });
@@ -337,13 +406,14 @@ describe("release attestations", () => {
   });
 
   it("rejects historical attestations plus only one from the current invocation", async () => {
-    const { directory, subjects } = await candidate();
+    const { directory, evidenceDirectory, subjects } = await candidate();
     const historicalRunInvocationURI =
       `https://github.com/${repository}/actions/runs/${runId}/attempts/1`;
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -363,12 +433,13 @@ describe("release attestations", () => {
     ["run id", "", runAttempt],
     ["run attempt", runId, "0"],
   ])("requires an explicit positive GitHub %s", async (_label, candidateRunId, candidateRunAttempt) => {
-    const { directory } = await candidate();
+    const { directory, evidenceDirectory } = await candidate();
     let calls = 0;
 
     await expect(
       verifyReleaseAttestations({
         directory,
+        evidenceDirectory,
         version,
         commit,
         repository,
@@ -395,6 +466,7 @@ describe("release attestations", () => {
     await expect(
       verifyReleaseAttestations({
         directory: missing.directory,
+        evidenceDirectory: missing.evidenceDirectory,
         version,
         commit,
         repository,
@@ -410,6 +482,7 @@ describe("release attestations", () => {
     await expect(
       verifyReleaseAttestations({
         directory: expanded.directory,
+        evidenceDirectory: expanded.evidenceDirectory,
         version,
         commit,
         repository,

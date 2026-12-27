@@ -1,0 +1,118 @@
+import { assertCommit } from "./release-contract.mjs";
+
+// Keep these identities in sync with the independently pinned Pages gate.
+// A dispatch, PR head, fork or similarly named workflow is not push evidence.
+export const REPOSITORY = "iAnonymous3000/qrwarden";
+const REPOSITORY_ID = 1302208593;
+const WORKFLOW_ID = 314134110;
+const ACTIONS_APP = 15368;
+
+function exactlyOne(rows, label) {
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error(`expected exactly one ${label}`);
+  return rows[0];
+}
+
+function completeList(response, key) {
+  const rows = response?.[key];
+  if (!Array.isArray(rows) || response.total_count !== rows.length) {
+    throw new Error(`incomplete GitHub ${key}`);
+  }
+  return rows;
+}
+
+function successful(item) {
+  return item?.status === "completed" && item.conclusion === "success";
+}
+
+function successfulStep(job, name) {
+  const step = exactlyOne(job.steps.filter((row) => row.name === name), name);
+  if (!successful(step)) throw new Error(`missing successful ${name}`);
+}
+
+export async function requireMainHead(commit, read) {
+  assertCommit(commit);
+  const ref = await read("/git/ref/heads/main");
+  if (ref?.ref !== "refs/heads/main" || ref.object?.type !== "commit" || ref.object.sha !== commit) {
+    throw new Error("main no longer points to the requested commit");
+  }
+}
+
+export async function readTestedDistribution(commit, read) {
+  assertCommit(commit);
+  const response = await read(
+    `/actions/workflows/${WORKFLOW_ID}/runs?event=push&branch=main&head_sha=${commit}&per_page=100`,
+  );
+  const run = exactlyOne(completeList(response, "workflow_runs"), "main push CI run");
+  if (!successful(run) || run.event !== "push" || run.head_branch !== "main" ||
+      run.head_sha !== commit || run.repository?.id !== REPOSITORY_ID ||
+      run.head_repository?.id !== REPOSITORY_ID || run.workflow_id !== WORKFLOW_ID ||
+      run.path !== ".github/workflows/ci.yml" || !Number.isSafeInteger(run.id) || run.id <= 0 ||
+      !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
+    throw new Error("expected the successful main push CI run for this exact repository and commit");
+  }
+  const jobs = completeList(await read(
+    `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+  ), "jobs");
+  if (!jobs.every((job) => successful(job) && job.run_id === run.id &&
+      job.run_attempt === run.run_attempt && job.head_sha === commit && job.head_branch === "main" &&
+      Array.isArray(job.steps))) {
+    throw new Error("unexpected, skipped or unsuccessful CI job");
+  }
+  const validate = exactlyOne(jobs.filter((job) => job.name === "validate"), "validate job");
+  const browser = exactlyOne(jobs.filter((job) => job.name === "browser"), "browser job");
+  for (const name of [
+    "Audit the shipped dependency tree",
+    "Audit the build and test dependency tree",
+    "Validate source and unit/integration contracts",
+    "Build and verify the closed production artifact",
+    "Verify local byte reproducibility",
+    "Check the locked license inventory and CycloneDX JSON",
+    "Record the verified distribution",
+  ]) successfulStep(validate, name);
+  successfulStep(browser, "Run production-serving browser checks");
+  const proof = exactlyOne(
+    browser.steps.filter((step) => step.name.startsWith("Verify Pages manifest ")),
+    "browser manifest comparison",
+  );
+  const digest = /^Verify Pages manifest ([a-f0-9]{64})$/u.exec(proof.name)?.[1];
+  if (!digest || !successful(proof)) throw new Error("invalid browser-tested distribution digest");
+  await requireMainHead(commit, read);
+  return { attempt: `${run.id}/${run.run_attempt}`, digest };
+}
+
+export function requireSameEvidence(evidence, { attempt, digest }) {
+  if (evidence.attempt !== attempt || evidence.digest !== digest) {
+    throw new Error("CI run, attempt or browser-tested distribution changed during the build");
+  }
+}
+
+// github.ref_protected can be true for unrelated rules. Check the effective
+// main rules and the environment separately, including the allowed ref type.
+export async function requireReleaseControls(read) {
+  const rules = await read("/rules/branches/main");
+  if (!Array.isArray(rules) || !["deletion", "non_fast_forward"].every((type) =>
+    rules.some((rule) => rule.type === type))) {
+    throw new Error("main must be protected against deletion and force pushes");
+  }
+  const checks = rules.filter((rule) => rule.type === "required_status_checks")
+    .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
+  if (!["validate", "browser"].every((name) =>
+    checks.some((check) => check.context === name && check.integration_id === ACTIONS_APP))) {
+    throw new Error("main must require validate and browser from GitHub Actions");
+  }
+  const endpoint = "/environments/production-release";
+  const env = await read(endpoint);
+  if (env?.name !== "production-release" || env.can_admins_bypass !== false ||
+      env.deployment_branch_policy?.custom_branch_policies !== true ||
+      !env.protection_rules?.some((rule) => rule.type === "required_reviewers" &&
+        rule.prevent_self_review === true && rule.reviewers?.some((row) =>
+          ["User", "Team"].includes(row.type) && Number.isSafeInteger(row.reviewer?.id) &&
+          row.reviewer.id > 0))) {
+    throw new Error("production-release must require independent review without administrator bypass");
+  }
+  const policies = await read(`${endpoint}/deployment-branch-policies?per_page=100`);
+  const policy = exactlyOne(completeList(policies, "branch_policies"), "deployment branch policy");
+  if (policy.name !== "main" || policy.type !== "branch") {
+    throw new Error("production-release must be restricted to the main branch");
+  }
+}

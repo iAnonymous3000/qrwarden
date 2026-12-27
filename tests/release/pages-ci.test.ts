@@ -1,36 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { readTestedDistribution, requireSameEvidence } from "../../scripts/release/ci-evidence.mjs";
 import { github, pagesBuild } from "../../scripts/release/pages-ci.mjs";
+import {
+  sha, digest, passed, run, job, validate, browser, runs, jobs, ref, runPath, jobPath, refPath,
+} from "./ci-fixture";
 
-const sha = "a".repeat(40);
-const digest = "b".repeat(64);
 const env = { CF_PAGES: "1", CF_PAGES_BRANCH: "main", CF_PAGES_COMMIT_SHA: sha };
-const passed = { status: "completed", conclusion: "success" };
-const run = {
-  ...passed, id: 11, run_attempt: 2, head_branch: "main", event: "push", head_sha: sha,
-  workflow_id: 314134110, path: ".github/workflows/ci.yml",
-  repository: { id: 1302208593 }, head_repository: { id: 1302208593 },
-};
-const job = { ...passed, run_id: run.id, run_attempt: run.run_attempt, head_sha: sha, head_branch: "main" };
-const validate = {
-  ...job, name: "validate",
-  steps: [
-    { ...passed, name: "Validate source and unit/integration contracts" },
-    { ...passed, name: "Record the verified distribution" },
-  ],
-};
-const browser = {
-  ...job, name: "browser",
-  steps: [
-    { ...passed, name: "Run production-serving browser checks" },
-    { ...passed, name: "Verify Pages manifest " + digest },
-  ],
-};
-const runs = { total_count: 1, workflow_runs: [run] };
-const jobs = { total_count: 2, jobs: [validate, browser] };
-const ref = { ref: "refs/heads/main", object: { type: "commit", sha } };
-const runPath = "/actions/runs?event=push&branch=main&head_sha=" + sha + "&per_page=100";
-const jobPath = "/actions/runs/11/attempts/2/jobs?per_page=100";
-const refPath = "/git/ref/heads/main";
 
 function fixture() {
   const replies = new Map<string, unknown>([[runPath, runs], [jobPath, jobs], [refPath, ref]]);
@@ -44,10 +19,40 @@ function fixture() {
     env: { ...env }, checkout: () => sha, read, build,
     now: () => elapsed, pause: vi.fn(async (ms: number) => { elapsed += ms; }), log: vi.fn(),
   };
-  return { replies, options, check: () => pagesBuild(options) };
+  const release = () => readTestedDistribution(sha, (endpoint: string) => {
+    const releaseQuery = runPath.replace("/actions/runs", "/actions/workflows/314134110/runs");
+    return read(endpoint === releaseQuery ? runPath : endpoint);
+  });
+  return { replies, options, release, check: () => pagesBuild(options) };
 }
 
 describe("automatic Pages production builds", () => {
+  it.each(validate.steps)("refuses release evidence if $name was skipped", async (gate) => {
+    const { release, replies } = fixture();
+    const steps = validate.steps.map((step) =>
+      step.name === gate.name ? { ...step, conclusion: "skipped" } : step,
+    );
+    replies.set(jobPath, { ...jobs, jobs: [{ ...validate, steps }, browser] });
+    await expect(release()).rejects.toThrow(gate.name);
+  });
+
+  it("binds release approval to the same push, attempt and manifest as Pages", async () => {
+    const { release, replies } = fixture();
+    const evidence = await release();
+    expect(evidence).toEqual({ attempt: "11/2", digest });
+    expect(() => requireSameEvidence(evidence, evidence)).not.toThrow();
+    for (const change of [{ attempt: "11/1" }, { attempt: "12/2" }, { digest: "f".repeat(64) }]) {
+      expect(() => requireSameEvidence(evidence, { ...evidence, ...change })).toThrow("changed");
+    }
+    for (const change of [{ run_attempt: 0 }, { workflow_id: 1 }, { id: -1 }, { status: "queued" }]) {
+      replies.set(runPath, { ...runs, workflow_runs: [{ ...run, ...change }] });
+      await expect(release()).rejects.toThrow("main push CI run");
+    }
+    replies.set(runPath, runs);
+    replies.set(refPath, { ...ref, object: { type: "commit", sha: "c".repeat(40) } });
+    await expect(release()).rejects.toThrow("main no longer points");
+  });
+
   it("waits for the exact push and verifies the jobs, output and current branch", async () => {
     const { check, options } = fixture();
     options.read.mockResolvedValueOnce({ total_count: 0, workflow_runs: [] })
@@ -77,9 +82,10 @@ describe("automatic Pages production builds", () => {
     { path: ".github/workflows/other.yml" }, { conclusion: "cancelled" },
     { conclusion: "failure" }, { conclusion: "skipped" }, { conclusion: "timed_out" },
   ])("refuses an unrelated or unsuccessful run %o", async (change) => {
-    const { check, options, replies } = fixture();
+    const { check, options, replies, release } = fixture();
     replies.set(runPath, { ...runs, workflow_runs: [{ ...run, ...change }] });
     await expect(check()).rejects.toThrow("Pages deployment blocked");
+    await expect(release()).rejects.toThrow();
     expect(options.build).not.toHaveBeenCalled();
   });
 
@@ -96,9 +102,10 @@ describe("automatic Pages production builds", () => {
     { ...jobs, jobs: [{ ...validate, conclusion: "failure" }, browser] },
     { total_count: 3, jobs: [validate, browser, { ...job, name: "extra", conclusion: "failure" }] },
   ])("requires every job in the same attempt to pass %#", async (response) => {
-    const { check, options, replies } = fixture();
+    const { check, options, replies, release } = fixture();
     replies.set(jobPath, response);
     await expect(check()).rejects.toThrow("Pages deployment blocked");
+    await expect(release()).rejects.toThrow();
     expect(options.build).not.toHaveBeenCalled();
   });
 
@@ -107,9 +114,10 @@ describe("automatic Pages production builds", () => {
     { total_count: 2, workflow_runs: [run, { ...run, id: 12 }] },
     { total_count: 2, workflow_runs: [run, { ...run, workflow_id: 1, id: 12, conclusion: "failure" }] },
   ])("rejects incomplete, duplicate or failed push results %#", async (response) => {
-    const { check, options, replies } = fixture();
+    const { check, options, replies, release } = fixture();
     replies.set(runPath, response);
     await expect(check()).rejects.toThrow("Pages deployment blocked");
+    await expect(release()).rejects.toThrow();
     expect(options.build).not.toHaveBeenCalled();
   });
 
@@ -130,9 +138,10 @@ describe("automatic Pages production builds", () => {
     [{ ...browser.steps[0], conclusion: "skipped" }, browser.steps[1]],
     [browser.steps[0], { ...passed, name: "Verify Pages manifest short" }],
   ])("requires a single successful browser comparison %#", async (...steps) => {
-    const { check, options, replies } = fixture();
+    const { check, options, replies, release } = fixture();
     replies.set(jobPath, { ...jobs, jobs: [validate, { ...browser, steps }] });
     await expect(check()).rejects.toThrow("Pages deployment blocked");
+    await expect(release()).rejects.toThrow();
     expect(options.build).not.toHaveBeenCalled();
   });
 
