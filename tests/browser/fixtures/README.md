@@ -64,6 +64,11 @@ centers in pixels. The following individual symbols have eight pixels
 per module and a four-module margin.
 
 * `ambiguous-text.png` contains `Alice.Smith: meeting notes`.
+* `ambiguous-uri.png` contains `Alice.Smith://private-note`.
+* `reference.png` contains `Invoice-7614:JK321`.
+* `known-app.png` contains `tg://resolve?domain=JordanSecret`.
+* `mail-fragment.png` contains `mailto:alice%23demo@example.org?subject=PRIVATE%23NOTE&X-Custom=secret#x&bcc=bogus@example.org`.
+* `wifi-extra.png` contains `WIFI:S:PRIVATE;T:WPA;X-Custom:secret;;`.
 * `parameter-url.png` contains `https://outer.pages.dev/?https://inner.example.org/path?value=secret`.
 
 The 960 × 480 pairs use nine pixels per module, centered at (240, 240)
@@ -72,6 +77,12 @@ module at (840, 384) and (3250, 384).
 
 * `same-host.png` contains `https://tickets.example.org/park?zone=A#north`
   and `https://tickets.example.org/exit?zone=B#south` in the smaller layout.
+  `same-host-alpha.png` uses the same positions, with white modules on the
+  left and black on the right over transparency. The two background reads
+  produce detections in the opposite order to the spatially sorted choices.
+* `damaged-neighbor.png` uses the smaller layout and the mixed-pair URLs
+  below. In the right symbol of height H, rows from floor(0.3 H) up to
+  but excluding floor(0.7 H) are erased, counting from zero.
 * The mixed pairs contain `https://large.example.org/parking` on the left
   and `https://small.example.org/parking` on the right. `mixed-size.png`
   is black on white in the larger layout. `mixed-alpha.png` is white and
