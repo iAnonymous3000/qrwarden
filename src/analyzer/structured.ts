@@ -30,7 +30,7 @@ const WIFI_ESCAPED_CHARACTERS: ReadonlySet<string> = new Set([
 
 function splitEscaped(
   value: string,
-  delimiter: string,
+  delimiter: ";" | null,
   mode: EscapeMode = "backslash-newline",
 ): string[] | null {
   const fields: string[] = [];
@@ -117,7 +117,12 @@ function inertReport(kind: PayloadKind, fields: ReportFields): AnalysisReport {
 
 export function maskedUnparsedSensitiveReport(text: string): AnalysisReport {
   const fields = new ReportFields();
-  fields.add("text", "Text", text, {
+  // Local numbers and short codes often omit the required dialing context.
+  // Give a tentative label without interpreting a recipient or message body.
+  const label = /^tel:[0-9]{1,20}$/iu.test(text) ? "Possible phone number"
+    : /^(?:sms|mms|smsto|mmsto):[0-9]{1,20}(?:[?:]|$)/iu.test(text) ? "Possible message"
+    : "Text";
+  fields.add("text", label, text, {
     sensitive: true,
     masked: true,
     collapsed: true,
@@ -263,6 +268,17 @@ function parseWifi(text: string): AnalysisReport | null {
   if (password !== undefined) {
     add("password", "Password", password, { sensitive: true, masked: true });
   }
+  // Each row represents one input field, except the synthetic security
+  // default when T is absent. Include skipped empty fields in the count.
+  const shown = fields.value.length - Number(securityValue === undefined);
+  if (parsed.length > shown) {
+    add("summary", "Network", "Selected Wi-Fi fields", {
+      kind: "count",
+      count: parsed.length,
+      omittedCount: parsed.length - shown,
+      reportPolicy: "safe",
+    });
+  }
   if (!complete) return null;
   return inertReport("wifi", fields);
 }
@@ -277,17 +293,14 @@ function parseOtp(text: string): AnalysisReport | null {
   const label = boundedPercentDecode(encodedLabel);
   if (label === null || label === "" || !structuredValueFits(label)) return null;
 
-  const secret = queryParameter(query, "secret");
-  const counter = queryParameter(query, "counter");
-  const algorithm = queryParameter(query, "algorithm");
-  const digits = queryParameter(query, "digits");
-  const period = queryParameter(query, "period");
+  const params = queryFields(query, ["secret", "counter", "algorithm", "digits", "period"]);
+  if (params === null) return null;
+  const secret = params.values.get("secret");
+  const counter = params.values.get("counter");
+  const algorithm = params.values.get("algorithm");
+  const digits = params.values.get("digits");
+  const period = params.values.get("period");
   if (
-    secret === null ||
-    counter === null ||
-    algorithm === null ||
-    digits === null ||
-    period === null ||
     secret === undefined ||
     !isValidUnpaddedBase32(secret) ||
     (algorithm !== undefined && !/^(?:SHA1|SHA256|SHA512)$/iu.test(algorithm)) ||
@@ -389,18 +402,18 @@ function unfoldLines(text: string): string[] | null {
 }
 
 function decodeBackslashValue(value: string): string | null {
-  const pieces = splitEscaped(value, "\u0000");
-  return pieces === null ? null : pieces.join("");
+  // No delimiter. A quoted-printable =00 is data, never a separator.
+  return splitEscaped(value, null)?.[0] ?? null;
 }
 
 /**
  * Bounded quoted-printable decoding: "=XX" hex pairs (either case) become
  * bytes while invalid escapes stay literal. A trailing "=" is a soft line
  * break whose continuation line unfolding already split off, so the value is
- * unrecoverable here and the decode declines. The decoded bytes read as
- * UTF-8 with replacement characters.
+ * unrecoverable here and the decode declines. Do not substitute characters
+ * for invalid bytes or silently discard an initial U+FEFF.
  */
-function decodeQuotedPrintable(value: string): string | null {
+function decodeQuotedPrintable(value: string, asciiOnly: boolean): string | null {
   if (utf8Length(value) > ANALYZER_LIMITS.expandedBytes) return null;
   const encoder = new TextEncoder();
   const bytes: number[] = [];
@@ -422,7 +435,12 @@ function decodeQuotedPrintable(value: string): string | null {
       index += 1;
     }
   }
-  return new TextDecoder("utf-8", { fatal: false }).decode(Uint8Array.from(bytes));
+  if (asciiOnly && bytes.some((byte) => byte > 0x7f)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes));
+  } catch {
+    return null;
+  }
 }
 
 const CONTACT_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -535,16 +553,18 @@ function parseCardLines(text: string): AnalysisReport | null {
     if (key === "N") structuredNameCount += 1;
     const label = CONTACT_LABELS[key];
     if (label === undefined || /(?:^|;)ENCODING=(?:B|BASE64)(?:;|$)/i.test(property)) continue;
-    const quotedPrintable = /(?:^|;)ENCODING=QUOTED-PRINTABLE(?:;|$)/i.test(property);
+    const quotedPrintable = /(?:^|;)ENCODING=(?:QUOTED-PRINTABLE|"QUOTED-PRINTABLE")(?:;|$)/i.test(property);
+    let asciiOnly = false;
     if (quotedPrintable) {
       // A declared legacy charset changes how the quoted-printable bytes
       // read; this decoder speaks only UTF-8, so decline rather than show
       // text a conforming importer would read differently.
       const charset = /(?:^|;)CHARSET="?([^;"]*)"?(?:;|$)/i.exec(property)?.[1];
       if (charset !== undefined && !/^(?:utf-8|us-ascii)$/i.test(charset)) return null;
+      asciiOnly = charset?.toLowerCase() === "us-ascii";
     }
     const raw = quotedPrintable
-      ? decodeQuotedPrintable(line.slice(colon + 1))
+      ? decodeQuotedPrintable(line.slice(colon + 1), asciiOnly)
       : line.slice(colon + 1);
     if (raw === null) return null;
     const value = decodeBackslashValue(raw);
@@ -727,34 +747,39 @@ function boundedPercentDecode(value: string): string | null {
 }
 
 /**
- * Decodes the value of `name`. Returns undefined when the parameter is absent
- * and null when a present value or a field name fails bounded decoding, or
- * when the name repeats: platforms disagree on which duplicate a handler app
- * would use, so a faithful summary must decline rather than show only one of
- * them.
+ * Count the source fields and decode supported URI parameters together so
+ * omission counts use the same boundaries as the parsed highlights. Preserve
+ * literal plus signs. Decline duplicate supported names because platforms
+ * can disagree on which value to use.
  */
-function queryParameter(query: string, name: string): string | undefined | null {
+function queryFields(
+  query: string,
+  supported: readonly string[],
+): { readonly count: number; readonly values: ReadonlyMap<string, string> } | null {
   const pairs = query.split("&");
   if (pairs.length > ANALYZER_LIMITS.logicalFields) return null;
-  let found: string | undefined;
+  const values = new Map<string, string>();
+  let count = 0;
   for (const pair of pairs) {
+    if (pair === "") continue;
+    count += 1;
     const equals = pair.indexOf("=");
     const encodedKey = equals === -1 ? pair : pair.slice(0, equals);
-    if (encodedKey === "") continue;
     // RFC 6068 percent-encodes header field names as well as values, so the
     // key must decode before the comparison catches encoded bcc or body.
     const key = boundedPercentDecode(encodedKey);
     if (key === null) return null;
-    if (key.toLowerCase() !== name) continue;
-    if (found !== undefined) return null;
+    const name = key.toLowerCase();
+    if (!supported.includes(name)) continue;
+    if (values.has(name)) return null;
     // URI query syntax permits a key without "=". For a recognized name it
     // is a present empty value, not an absent parameter; this also catches a
     // key-only occurrence followed by a valued duplicate.
     const decoded = boundedPercentDecode(equals === -1 ? "" : pair.slice(equals + 1));
     if (decoded === null || !structuredValueFits(decoded)) return null;
-    found = decoded;
+    values.set(name, decoded);
   }
-  return found;
+  return { count, values };
 }
 
 function isGlobalNumber(value: string): boolean {
@@ -872,25 +897,35 @@ function hasEncodedPartitionDelimiter(value: string): boolean {
   return /%(?:2c|3b|3d|3f)/iu.test(value);
 }
 
+const PAYMENT_SCHEMES = new Set([
+  "bitcoin", "ethereum", "lightning", "monero", "payto", "solana", "upi", "zcash",
+]);
+const KNOWN_APP_SCHEMES = new Set(["ftp", "javascript", "tg", "sgnl"]);
+
 function parseApplicationUri(text: string): AnalysisReport | null {
   const schemeMatch = /^([a-z][a-z0-9+.-]*):(.*)$/is.exec(text);
   if (schemeMatch === null) return null;
   const scheme = (schemeMatch[1] ?? "").toLowerCase();
   const rest = schemeMatch[2] ?? "";
-  const query = rest.includes("?") ? rest.slice(rest.indexOf("?") + 1) : "";
   const fields = new ReportFields();
 
   if (scheme === "mailto") {
-    const address = boundedPercentDecode(rest.split("?", 1)[0] ?? "");
+    // RFC 6068 excludes the fragment. Split before decoding so that a
+    // literal # cannot add headers and %23 still carries data.
+    const fragment = rest.indexOf("#");
+    const mail = fragment < 0 ? rest : rest.slice(0, fragment);
+    const question = mail.indexOf("?");
+    const address = boundedPercentDecode(question < 0 ? mail : mail.slice(0, question));
     if (address === null || !structuredValueFits(address)) return null;
-    const to = queryParameter(query, "to");
-    const cc = queryParameter(query, "cc");
-    const bcc = queryParameter(query, "bcc");
-    const subject = queryParameter(query, "subject");
-    const body = queryParameter(query, "body");
-    if (to === null || cc === null || bcc === null || subject === null || body === null) {
-      return null;
-    }
+    const headers = queryFields(question < 0 ? "" : mail.slice(question + 1), [
+      "to", "cc", "bcc", "subject", "body",
+    ]);
+    if (headers === null) return null;
+    const to = headers.values.get("to");
+    const cc = headers.values.get("cc");
+    const bcc = headers.values.get("bcc");
+    const subject = headers.values.get("subject");
+    const body = headers.values.get("body");
     // RFC 6068 combines the addr-spec part with the "to" header field; mail
     // clients address both, so the summary must show both and never render
     // an empty recipient row as if the message had no recipient.
@@ -912,9 +947,17 @@ function parseApplicationUri(text: string): AnalysisReport | null {
         collapsed: true,
       });
     }
-    fields.add("summary", "Action", "Email details (inspect only)", {
+    if (fragment >= 0) {
+      fields.add("fragment", "Fragment", "Excluded from email fields", { reportPolicy: "safe" });
+    }
+    // A nonempty destination and a nonempty "to" each contribute a field,
+    // even when combined into one row. A blank "to" adds no recipient.
+    if (!fields.add("summary", "Action", "Email details (inspect only)", {
+      kind: "count",
+      count: headers.count + Number(address !== ""),
+      omittedCount: headers.count - headers.values.size + Number(to === ""),
       reportPolicy: "safe",
-    });
+    })) return null;
     return inertReport("email", fields);
   }
   if (["sms", "smsto", "mms", "mmsto"].includes(scheme)) {
@@ -922,8 +965,9 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     // SMSTO/MMSTO are legacy colon-form conventions rather than RFC 5724
     // query URIs. Preserve every character after the recipient delimiter as
     // the message body, including literal question marks.
-    const target = colonForm ? rest : (rest.split("?", 1)[0] ?? "");
-    const messageQuery = colonForm ? "" : query;
+    const question = colonForm ? -1 : rest.indexOf("?");
+    const target = question < 0 ? rest : rest.slice(0, question);
+    const messageQuery = question < 0 ? "" : rest.slice(question + 1);
     const colon = colonForm ? target.indexOf(":") : -1;
     if (!colonForm && target.includes(":")) return null;
     const rawRecipient = colon === -1 ? target : target.slice(0, colon);
@@ -946,13 +990,9 @@ function parseApplicationUri(text: string): AnalysisReport | null {
       colon === -1 ? undefined : boundedPercentDecode(target.slice(colon + 1));
     if (colonBody === null) return null;
     if (colonBody !== undefined && !structuredValueFits(colonBody)) return null;
-    const queryBody = queryParameter(messageQuery, "body");
-    if (queryBody === null) return null;
-    // The colon-form and query-form bodies compete; handler apps disagree on
-    // which text they prefill, so a faithful summary must decline rather
-    // than show only one of them.
-    if (colonBody !== undefined && queryBody !== undefined) return null;
-    const body = queryBody ?? colonBody;
+    const params = queryFields(messageQuery, ["body"]);
+    if (params === null) return null;
+    const body = colonBody ?? params.values.get("body");
     if (recipient !== "") {
       fields.add("recipient", "Message recipient", recipient);
     }
@@ -962,6 +1002,9 @@ function parseApplicationUri(text: string): AnalysisReport | null {
       });
     }
     fields.add("summary", "Action", "Message details (inspect only)", {
+      kind: "count",
+      count: 1 + params.count + Number(colonBody !== undefined),
+      omittedCount: params.count - params.values.size,
       reportPolicy: "safe",
     });
     return inertReport("sms", fields);
@@ -993,24 +1036,26 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     return inertReport("geo", fields);
   }
 
-  const paymentSchemes = new Set([
-    "bitcoin",
-    "ethereum",
-    "lightning",
-    "monero",
-    "payto",
-    "solana",
-    "upi",
-    "zcash",
-  ]);
-  const paymentRelated = paymentSchemes.has(scheme);
+  // Scheme syntax alone also matches names, domains and ordinary prose.
+  // A spaced note is text. Keep it masked because it can still contain
+  // personal information. Bookmark wrappers can legitimately have spaces.
+  const paymentRelated = PAYMENT_SCHEMES.has(scheme);
+  const known = KNOWN_APP_SCHEMES.has(scheme);
+  if (!known && !paymentRelated && scheme !== "mebkm" && scheme !== "url" && /\s/u.test(rest)) {
+    return maskedUnparsedSensitiveReport(text);
+  }
   const summary =
     rest === ""
       ? "URI scheme only (no payload)"
       : paymentRelated
         ? "Payment-related URI (payload not validated)"
-        : "URI scheme recognized; payload not validated";
-  fields.add("scheme", "URI scheme", scheme, { reportPolicy: "safe" });
+        : known
+          ? "URI scheme recognized; payload not validated"
+          : "Possible URI (payload not validated)";
+  // Only a fixed vocabulary may appear outside the masked source.
+  if (known || paymentRelated) {
+    fields.add("scheme", "URI scheme", scheme, { reportPolicy: "safe" });
+  }
   fields.add(
     "summary",
     paymentRelated ? "Payment" : "Action",

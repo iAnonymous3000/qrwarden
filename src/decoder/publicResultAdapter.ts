@@ -1,3 +1,4 @@
+import type { ReadOutputBarcodeFormat } from "zxing-wasm/reader";
 import { MAX_SYMBOL_BYTES, type Quadrilateral } from "./types";
 
 /**
@@ -42,6 +43,11 @@ export interface CapturedReaderResult {
   readonly originalIndex: number;
 }
 
+// Reader options accept "rMQRCode", but results use the canonical "RMQRCode".
+const QR_FORMATS: ReadonlySet<string> = new Set<ReadOutputBarcodeFormat>([
+  "QRCode", "MicroQRCode", "RMQRCode",
+]);
+
 /**
  * With no ECI, QR Kanji segments and ordinary byte segments can produce
  * identical bytesECI. ZXing renders the former as Shift JIS, while our
@@ -51,7 +57,7 @@ export interface CapturedReaderResult {
 function qrKanjiMatch(result: PublicReaderResult, bytes: Uint8Array): boolean | undefined {
   if (
     !result.isValid || result.hasECI || result.contentType !== "Text" ||
-    !["QRCode", "MicroQRCode", "rMQRCode"].includes(result.format) ||
+    !QR_FORMATS.has(result.format) ||
     bytes.length === 0 || bytes.length % 2 !== 0 || bytes.length > MAX_SYMBOL_BYTES
   ) return undefined;
 

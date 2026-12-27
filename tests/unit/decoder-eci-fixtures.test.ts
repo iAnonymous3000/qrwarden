@@ -8,7 +8,9 @@ import { prepareZXingModule as prepareWriterModule, writeBarcode } from "zxing-w
 import { decodeCapturedPayload } from "../../decoder-worker/eci";
 import { makeReaderOptions } from "../../decoder-worker/readerOptions";
 import { checkSupportedSymbol } from "../../decoder-worker/symbolProfiles";
+import { analyzeDecodeResult } from "../../src/analyzer";
 import { capturePublicResult } from "../../src/decoder/publicResultAdapter";
+import { redactedSummary } from "../../src/render/review";
 
 const FIXTURE_TEXT = "héllo 世界";
 
@@ -28,14 +30,59 @@ beforeAll(async () => {
 });
 
 describe("real ECI symbols across supported symbologies", () => {
+  async function readFixture(name: string) {
+    const image = await readFile(resolve(process.cwd(), "tests/corpus/" + name + ".png"));
+    const results = await readBarcodes(new Blob([image], { type: "image/png" }), makeReaderOptions("file"));
+    expect(results).toHaveLength(1);
+    const captured = capturePublicResult(results[0]!);
+    expect(captured.isValid).toBe(true);
+    expect(checkSupportedSymbol(captured)).toMatchObject({ kind: "supported" });
+    return captured;
+  }
+
+  it("corroborates real rectangular Micro QR Kanji using the returned format name", async () => {
+    const captured = await readFixture("rmqr-kanji");
+    expect(captured.format).toBe("RMQRCode");
+    expect(captured.hasECI).toBe(false);
+    expect(captured.bytes).toEqual(Uint8Array.of(0x93, 0x8c, 0x8b, 0x9e));
+    expect(decodeCapturedPayload(captured)).toMatchObject({
+      kind: "text", encoding: "shift_jis", text: "東京", eci: null,
+    });
+  });
+
+  it.each([
+    ["only", ""], ["text", "hello"], ["wifi", "WIFI:T:WPA;S:Demo;P:secret;;"],
+  ])("preserves UTF-8 BOM in %s with and without explicit ECI", async (suffix, payload) => {
+    for (const explicit of [false, true]) {
+      const source = "\uFEFF" + payload;
+      const captured = await readFixture(`bom-${suffix}${explicit ? "-eci" : ""}`);
+      expect(captured.hasECI).toBe(explicit);
+      expect(captured.bytes).toEqual(new TextEncoder().encode(source));
+      const decoding = decodeCapturedPayload(captured);
+      expect(decoding).toMatchObject({
+        kind: "text", encoding: "utf-8", text: source,
+        eci: explicit ? { assignment: 26 } : null,
+      });
+      const report = analyzeDecodeResult({
+        contentType: captured.contentType, decoding,
+        rawBytes: { byteLength: captured.bytes.length, hex: Buffer.from(captured.bytes).toString("hex") },
+      });
+      expect(report.actionPolicy).toBe("inspect-only");
+      expect(report.displayFields[0]?.value).toContain("[U+FEFF]");
+      if (suffix === "wifi") {
+        expect(report.displayFields[0]).toMatchObject({
+          actionValue: source, masked: true, sensitive: true, reportPolicy: "hidden",
+        });
+        expect(redactedSummary(report)).not.toContain("secret");
+      }
+    }
+  });
+
   // Segno 1.6.6 with micro=False, boost_error=False, error="M",
   // encoding="shift_jis", eci=False. Only the mode changes.
   it("distinguishes identical bytes in QR Kanji and unmarked byte modes", async () => {
     const inputs = await Promise.all(["kanji", "byte"].map(async (mode) => {
-      const image = await readFile(resolve(process.cwd(), "tests/corpus/tokyo-" + mode + ".png"));
-      const results = await readBarcodes(new Blob([image], { type: "image/png" }), makeReaderOptions("file"));
-      expect(results).toHaveLength(1);
-      const captured = capturePublicResult(results[0]!);
+      const captured = await readFixture("tokyo-" + mode);
       expect(captured.hasECI).toBe(false);
       expect(captured.bytes).toEqual(Uint8Array.of(0x93, 0x8c, 0x8b, 0x9e));
       return decodeCapturedPayload(captured);

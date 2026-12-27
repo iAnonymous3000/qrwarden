@@ -19,17 +19,32 @@ function addressContainer(value: string): string {
 
 function* webSources(url: URL): Iterable<string> {
   // Inspect only what follows the outer authority. URLSearchParams already
-  // decodes each value once. Fragments need not be form-encoded.
+  // decodes both halves once. A key-only redirect puts the URL in the name.
   yield addressContainer(url.pathname);
-  yield* url.searchParams.values();
-  const fragment = url.hash.slice(1);
-  // Literal ampersands can belong to the address itself. Only separate
-  // wrapper fields when an inner scheme is encoded.
-  if (/\bhttps?:\/\//iu.test(fragment)) {
-    yield fragment;
-  } else {
-    for (const item of fragment.split("&")) yield addressContainer(item);
+  for (const [name, value] of url.searchParams) {
+    yield name;
+    yield value;
   }
+
+  // A fragment can mix literal and encoded addresses. Only break a literal
+  // candidate at an ampersand when the following field supplies another
+  // explicit address. Otherwise the ampersand may be part of login text.
+  let literal: string | null = null;
+  for (const item of url.hash.slice(1).split("&")) {
+    const candidate = addressContainer(item);
+    if (!/\bhttps?:\/\//iu.test(candidate)) {
+      if (literal !== null) literal += "&" + item;
+      continue;
+    }
+    if (literal !== null) yield literal;
+    if (candidate === item) {
+      literal = item;
+    } else {
+      literal = null;
+      yield candidate;
+    }
+  }
+  if (literal !== null) yield literal;
 }
 
 // One pass over explicit web addresses. Do not infer schemes, recursively
@@ -46,6 +61,12 @@ function candidateHosts(report: AnalysisReport, text: string): string[] {
     // Multiple addresses separated by spaces can fail to parse as one URL.
     // Keep the inspection-only decision and show possible hosts separately.
     sources = [text];
+  } else if (report.kind === "sms" || report.kind === "email") {
+    // Inspect only the successfully parsed body, never recipients, omitted
+    // headers, or the masked source. The parser already decoded it once.
+    const body = report.displayFields.find((field) => field.id === "body" && !field.sensitive);
+    if (body === undefined) return [];
+    sources = [body.actionValue];
   } else if (
     (report.kind === "contact" && /^MECARD:/iu.test(text)) ||
     (report.kind === "custom-uri" && /^MEBKM:/iu.test(text))

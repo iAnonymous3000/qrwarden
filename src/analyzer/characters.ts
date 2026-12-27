@@ -47,8 +47,12 @@ export function escapeCodePoint(character: string): string {
 }
 
 export function escapeForbiddenForDisplay(value: string): string {
+  // Quote the opening bracket of a literal marker (including [U+005B]
+  // itself) before emitting any markers. A real control and the matching
+  // printed text must remain distinguishable in a displayed-field copy.
+  const quoted = value.replace(/\[(?=U\+[0-9a-f]{4,6}\])/giu, "[U+005B]");
   let escaped = "";
-  for (const character of value) {
+  for (const character of quoted) {
     escaped += isForbiddenCharacter(character)
       ? `[${escapeCodePoint(character)}]`
       : character;

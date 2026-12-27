@@ -157,7 +157,9 @@ function decodeIso88591(bytes: Uint8Array): string {
 }
 
 function decodeFatal(bytes: Uint8Array, encoding: "utf-8" | "shift_jis"): string {
-  return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  // Treat an initial UTF-8 BOM as payload. Silently consuming it can turn
+  // nonempty bytes into an empty report or expose an actionable URL.
+  return new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 
 /**

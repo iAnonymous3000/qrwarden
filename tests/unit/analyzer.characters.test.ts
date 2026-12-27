@@ -72,4 +72,13 @@ describe("hidden and control character policy", () => {
       "before[U+D800]after",
     );
   });
+
+  it("distinguishes literal bracketed codes from generated ones in either order", () => {
+    const literal = "[U+005B]U+200B]";
+    expect(escapeForbiddenForDisplay("a[U+200B]\u200Bb")).toBe("a" + literal + "[U+200B]b");
+    expect(escapeForbiddenForDisplay("a\u200B[U+200B]b")).toBe("a[U+200B]" + literal + "b");
+    expect(escapeForbiddenForDisplay("[U+005B]U+200B]")).toBe("[U+005B]U+005B]U+200B]");
+    expect(escapeForbiddenForDisplay("[U+E0100]\u{E0100}")).toBe("[U+005B]U+E0100][U+E0100]");
+    expect(escapeForbiddenForDisplay("https://[::1]/[notes]")).toBe("https://[::1]/[notes]");
+  });
 });

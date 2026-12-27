@@ -36,6 +36,67 @@ describe("context without implicit actions", () => {
   });
 
   it.each([
+    "https://href.li/?https://books.example.org",
+    "https://outer.net/?" + encodeURIComponent(address) + "=label",
+    "https://outer.net/?name=value&https://books.example.org/path?title=PRIVATE",
+  ])("requires confirmation for a possible address in a parameter name in %s", (outer) => {
+    const report = analyzeText(outer);
+    expect(report.actionPolicy).toBe("confirm-web");
+    expect(report.canonicalHref).toBe(outer);
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter/);
+  });
+
+  it("checks names and values in order without recursively decoding or lifting a refusal", () => {
+    const outer = "https://me@outer.net/?" + encodeURIComponent(address) +
+      "=https://second.example.org/&" + encodeURIComponent(encodeURIComponent(address));
+    const report = analyzeText(outer);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org", "second.example.org"]);
+    expect(summary(report)).not.toMatch(/books|second|PRIVATE|chapter/);
+  });
+
+  it.each([
+    "a=https://books.example.org/path&b=https%3A%2F%2Fsecond.example.org%2F",
+    "a=https%3A%2F%2Fbooks.example.org%2F&b=https://second.example.org/path",
+    "a=https://books.example.org&b=https://second.example.org",
+    "a=https://provider.test%2Fcode@books.example.org&b=https%3A%2F%2Fsecond.example.org%2F",
+  ])("finds explicit addresses across separate fragment fields in %s", (fragment) => {
+    const outer = "https://outer.net/#" + fragment;
+    const report = analyzeText(outer);
+    expect(report.actionPolicy).toBe("confirm-web");
+    expect(report.canonicalHref).toBe(outer);
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org", "second.example.org"]);
+    expect(summary(report)).not.toMatch(/books|second|provider/);
+  });
+
+  it.each([
+    "SMSTO:+15551234:See " + address,
+    "MMSTO:+15551234:See " + encodeURIComponent(address),
+    "sms:+15551234?body=See%20" + encodeURIComponent(address),
+    "mms:+15551234?body=See%20" + encodeURIComponent(address),
+    "mailto:alice@example.org?body=See%20" + encodeURIComponent(address),
+  ])("only offers an inert host from the decoded message body in %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.canonicalHref).toBeUndefined();
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter|alice|15551234/);
+  });
+
+  it.each([
+    "sms:+15551234?body=" + encodeURIComponent(encodeURIComponent(address)),
+    "sms:+15551234?body=one&body=" + encodeURIComponent(address),
+    "mailto:alice@example.org?x-private=" + encodeURIComponent(address),
+    "mailto:alice@example.org?body=No#body=" + encodeURIComponent(address),
+    "tg://login?token=" + address,
+  ])("does not inspect protected or unparsed fields, or expand a second layer in %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.signals.some((s) => s.code === "embedded-address")).toBe(false);
+    expect(summary(report)).not.toMatch(/books|PRIVATE|chapter/);
+  });
+
+  it.each([
     "/visit/" + address,
     "/visit/" + encodeURIComponent(address),
     "/#next=" + encodeURIComponent(address),

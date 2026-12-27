@@ -124,6 +124,22 @@ describe("normative URL corpus", () => {
   });
 
   it.each([
+    ["a=x&b=y", "a, b", 2],
+    ["a%2C%20b=x", '"a, b"', 1],
+    ["%22a%2C%20b%22=x", '"""a, b"""', 1],
+    ["=x&None=y&Present+(empty)=z", '"", "None", "Present (empty)"', 3],
+    ["+a=x&b+=y", '" a", "b "', 2],
+    ["a%00b=x&%5BU%2B0000%5D=y", "a[U+0000]b, [U+005B]U+0000]", 2],
+  ] as const)("keeps delimiters and placeholders distinct in the names of %s", (params, value, count) => {
+    const source = "https://example.com/?" + params + "#" + params;
+    const report = analyzeText(source);
+    expect(report.canonicalHref).toBe(source);
+    for (const id of ["query-names", "fragment-names"]) {
+      expect(field(report, id)).toMatchObject({ value, count, reportValue: "Count: " + count });
+    }
+  });
+
+  it.each([
     ["https://openai.com/?", "Present (empty)", "Not present"],
     ["https://openai.com/#", "None", "Present (empty)"],
     ["https://openai.com/?#", "Present (empty)", "Present (empty)"],
@@ -175,6 +191,25 @@ describe("ordered payload classification", () => {
 
     const actualLineFeed = analyzeText("WIFI:S:Cafe\nNorth;T:WPA;P:pw;;");
     expect(field(actualLineFeed, "ssid").value).toBe("Cafe[U+000A]North");
+  });
+
+  it.each([
+    ["WIFI:S:Guest;T:WPA;P:secret;X:private;X:again;;", 5, 2],
+    ["WIFI:S:Guest;X:private;;", 2, 1],
+    ["WIFI:S:Guest;H:;T:WPA2-EAP;E:PEAP;X:private;;", 5, 2],
+    ["mailto:user@example.org?subject=Hi&X-Foo=private&X-Bar", 4, 2],
+    ["mailto:?%74%6f=me@example.org&%63%63=you@example.org&x=private", 3, 1],
+    ["mailto:user@example.org?to=other@example.org&x=private", 3, 1],
+    ["mailto:?to=&unknown=private&&body=hello&", 3, 2],
+    ["sms:+15551234?body=hello&extra=private", 3, 1],
+  ] as const)("discloses omitted fields in %s", (source, count, omittedCount) => {
+    const report = analyzeText(source);
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(field(report, "summary")).toMatchObject({ count, omittedCount, reportPolicy: "safe" });
+    expect(field(report, "original")).toMatchObject({ actionValue: source, masked: true });
+    expect(report.displayFields.filter((item) => item.id !== "original").some(
+      (item) => item.value.includes("private"),
+    )).toBe(false);
   });
 
   it.each([
@@ -737,6 +772,29 @@ describe("ordered payload classification", () => {
     expect(field(literal, "n-0").value).toBe("=ZZok");
   });
 
+  it.each([
+    ["A=00B", "A\u0000B", "A[U+0000]B"],
+    ["=EF=BB=BFName", "\uFEFFName", "[U+FEFF]Name"],
+    ["A=00B\\,C\\nD", "A\u0000B,C\nD", "A[U+0000]B,C[U+000A]D"],
+  ])("retains control characters from quoted-printable names %s", (encoded, actionValue, value) => {
+    const source = "BEGIN:VCARD\nVERSION:4.0\nFN;ENCODING=QUOTED-PRINTABLE:" + encoded + "\nEND:VCARD";
+    const report = analyzeText(source);
+    expect(field(report, "fn-0")).toMatchObject({ value, actionValue, escapedForDisplay: true });
+    expect(field(report, "original")).toMatchObject({ actionValue: source, masked: true });
+  });
+
+  it.each([
+    "FN;ENCODING=QUOTED-PRINTABLE:A=FFB",
+    'FN;ENCODING="QUOTED-PRINTABLE":A=FFB',
+    "FN;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:=C3",
+    "FN;CHARSET=US-ASCII;ENCODING=QUOTED-PRINTABLE:Ren=C3=A9",
+  ])("declines a quoted-printable name with incompatible bytes in %s", (line) => {
+    const source = ["BEGIN:VCARD", "VERSION:4.0", line, "END:VCARD"].join("\r\n");
+    const report = analyzeText(source);
+    expect(report.kind).toBe("text");
+    expect(field(report, "text")).toMatchObject({ actionValue: source, masked: true });
+  });
+
   it("accepts the standard terminal CRLF and declines extra trailing newlines", () => {
     const compliant = analyzeText(
       `${["BEGIN:VCARD", "VERSION:4.0", "FN:Alice", "END:VCARD"].join("\r\n")}\r\n`,
@@ -817,6 +875,32 @@ describe("ordered payload classification", () => {
     // field name declines rather than hide a header from the summary.
     expect(analyzeText("mailto:a@example.test?bcc=x&%62%63%63=y").kind).toBe("text");
     expect(analyzeText("mailto:a@example.test?b%ZZcc=x").kind).toBe("text");
+  });
+
+  it("counts omitted headers against the URI field limit and preserves literal plus signs", () => {
+    const unknown = Array.from({ length: ANALYZER_LIMITS.logicalFields - 1 }, () => "x=private");
+    const source = "mailto:?to=a+b@example.org&" + unknown.join("&");
+    const report = analyzeText(source);
+    expect(field(report, "recipient").value).toBe("a+b@example.org");
+    expect(field(report, "summary")).toMatchObject({
+      count: ANALYZER_LIMITS.logicalFields, omittedCount: unknown.length,
+    });
+    const over = analyzeText(source + "&another=private");
+    expect(over.kind).toBe("text");
+    expect(field(over, "text")).toMatchObject({ masked: true, actionValue: source + "&another=private" });
+  });
+
+  it.each([
+    ["a@example.org?subject=Meeting#notes&bcc=b@example.org", "a@example.org", "Meeting"],
+    ["a@example.org#notes?bcc=b@example.org", "a@example.org", undefined],
+    ["a%23b@example.org?subject=Meeting%23notes#%ZZ", "a#b@example.org", "Meeting#notes"],
+  ] as const)("separates the raw mailto fragment before decoding %s", (rest, recipient, subject) => {
+    const report = analyzeText("mailto:" + rest);
+    expect(report.kind).toBe("email");
+    expect(field(report, "recipient").value).toBe(recipient);
+    expect(report.displayFields.find((item) => item.id === "subject")?.value).toBe(subject);
+    expect(report.displayFields.some((item) => item.id === "bcc")).toBe(false);
+    expect(field(report, "original")).toMatchObject({ actionValue: "mailto:" + rest, masked: true });
   });
 
   it("shows the complete RFC 5724 destination including phone-context", () => {

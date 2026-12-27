@@ -38,6 +38,13 @@ export const ANALYZER_DATA_STATUS = Object.freeze({
     captured: dataStatus.ianaSpecialPurpose.captured,
     completeness: dataStatus.ianaSpecialPurpose.completeness,
   }),
+  ianaSpecialUseDomains: Object.freeze({
+    captured: dataStatus.ianaSpecialUseDomains.captured,
+    completeness: dataStatus.ianaSpecialUseDomains.completeness,
+  }),
+  linkShorteners: Object.freeze({
+    reviewed: dataStatus.linkShorteners.reviewed,
+  }),
   unicodeSecurity: Object.freeze({
     captured: dataStatus.unicodeSecurity.captured,
     unicodeVersion: dataStatus.unicodeSecurity.unicodeVersion,

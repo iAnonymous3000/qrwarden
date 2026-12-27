@@ -162,11 +162,21 @@ interface NameSummary {
   readonly omitted: number;
 }
 
+// Keep ordinary names readable. Quote literal delimiters, significant edge
+// spaces, empty names and the two placeholders used for absent names.
+function displayName(name: string): string {
+  if (name === "" || name === "None" || name === "Present (empty)" ||
+      name !== name.trim() || /[",]/u.test(name)) {
+    return '"' + name.replaceAll('"', '""') + '"';
+  }
+  return name;
+}
+
 function summarizeNames(parameters: URLSearchParams): NameSummary {
   const names: string[] = [];
   let count = 0;
   for (const [name] of parameters) {
-    if (names.length < ANALYZER_LIMITS.urlNames) names.push(name);
+    if (names.length < ANALYZER_LIMITS.urlNames) names.push(displayName(name));
     count += 1;
   }
   return {
@@ -502,7 +512,7 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
         "link-shortener",
         "review",
         "Link-shortener destination",
-        `The host ${shortener} is a link-shortening service. The final destination stays hidden until the link is opened.`,
+        `The domain ${shortener} has been used for short links. QRWarden cannot tell whether this address redirects or where it may lead.`,
       ),
     );
   }

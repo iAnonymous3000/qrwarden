@@ -390,6 +390,35 @@ describe("report text rendering", () => {
   });
 
   it.each([
+    "WIFI:S:Demo;T:WPA;X-Private:foo;;",
+    "mailto:alice@example.org?subject=Demo&X-Private=foo#notes&bcc=b@example.org",
+  ])("reports omitted fields without exposing their names or values in %s", (source) => {
+    const report = analyzeText(source);
+    const text = reportAsText({ report, kindLabel: COPY.kindLabels[report.kind], statusHeading: COPY.inspectOnlyHeading });
+    expect(text).toContain(COPY.omittedFromDisplay(1, 3));
+    expect(text).not.toMatch(/X-Private|Demo|foo|notes|alice|bcc|example\.org/iu);
+  });
+
+  it.each([
+    ["Note: bring ID", "text"],
+    ["Alice.Smith: meeting notes", "text"],
+    ["Alice.Smith:private", "custom-uri"],
+    ["ALICE.smith://private", "custom-uri"],
+    ["Alice.Smith:", "custom-uri"],
+  ])("keeps an arbitrary prefix private in %s", (source, kind) => {
+    const report = analyzeText(source);
+    expect(report.kind).toBe(kind);
+    expect(report.actionPolicy).toBe("inspect-only");
+    const original = report.displayFields.find((item) => item.actionValue === source);
+    expect(original).toMatchObject({ sensitive: true, masked: true, reportPolicy: "hidden" });
+    const text = reportAsText({ report, kindLabel: COPY.kindLabels[report.kind], statusHeading: COPY.inspectOnlyHeading });
+    expect(text).not.toMatch(/alice|smith|\bNote\b|bring ID|private/iu);
+    for (const item of report.displayFields.filter((field) => !field.masked)) {
+      expect(item.value).not.toMatch(/alice|smith|\bNote\b|bring ID|private/iu);
+    }
+  });
+
+  it.each([
     ["otpauth:", "OTP account"],
     ["DPP:", "DPP bootstrap"],
   ])("does not export an affirmative label for invalid %s", (source, label) => {
