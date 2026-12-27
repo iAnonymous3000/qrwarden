@@ -17,6 +17,17 @@ function addressContainer(value: string): string {
   }
 }
 
+// In #url=https://site.test&lang=en the wrapper field would become part
+// of the hostname. Only detach a named field after the last possible login
+// separator in this literal authority. Leave paths and encoded data intact.
+function literalFragment(value: string): string {
+  const authority = /\bhttps?:\/\/[^\\/?#]*/iu.exec(value);
+  if (authority === null) return value;
+  const boundary = authority[0].indexOf("&", authority[0].lastIndexOf("@") + 1);
+  if (boundary < 0 || !/^&[^&=]+=/u.test(authority[0].slice(boundary))) return value;
+  return value.slice(0, authority.index + boundary);
+}
+
 function* webSources(url: URL): Iterable<string> {
   // Inspect only what follows the outer authority. URLSearchParams already
   // decodes both halves once. A key-only redirect puts the URL in the name.
@@ -26,9 +37,8 @@ function* webSources(url: URL): Iterable<string> {
     yield value;
   }
 
-  // A fragment can mix literal and encoded addresses. Only break a literal
-  // candidate at an ampersand when the following field supplies another
-  // explicit address. Otherwise the ampersand may be part of login text.
+  // Group each literal address up to the next explicit address before
+  // deciding whether an ampersand belongs to login text or another field.
   let literal: string | null = null;
   for (const item of url.hash.slice(1).split("&")) {
     const candidate = addressContainer(item);
@@ -36,7 +46,7 @@ function* webSources(url: URL): Iterable<string> {
       if (literal !== null) literal += "&" + item;
       continue;
     }
-    if (literal !== null) yield literal;
+    if (literal !== null) yield literalFragment(literal);
     if (candidate === item) {
       literal = item;
     } else {
@@ -44,7 +54,7 @@ function* webSources(url: URL): Iterable<string> {
       yield candidate;
     }
   }
-  if (literal !== null) yield literal;
+  if (literal !== null) yield literalFragment(literal);
 }
 
 // One pass over explicit web addresses. Do not infer schemes, recursively

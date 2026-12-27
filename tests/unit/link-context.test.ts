@@ -60,6 +60,8 @@ describe("context without implicit actions", () => {
     "a=https://books.example.org/path&b=https%3A%2F%2Fsecond.example.org%2F",
     "a=https%3A%2F%2Fbooks.example.org%2F&b=https://second.example.org/path",
     "a=https://books.example.org&b=https://second.example.org",
+    "a=https://books.example.org&lang=en&b=https%3A%2F%2Fsecond.example.org",
+    "a=https://books.example.org&lang=en&b=https://second.example.org",
     "a=https://provider.test%2Fcode@books.example.org&b=https%3A%2F%2Fsecond.example.org%2F",
   ])("finds explicit addresses across separate fragment fields in %s", (fragment) => {
     const outer = "https://outer.net/#" + fragment;
@@ -68,6 +70,31 @@ describe("context without implicit actions", () => {
     expect(report.canonicalHref).toBe(outer);
     expect(report.signals[0]?.privateHosts).toEqual(["books.example.org", "second.example.org"]);
     expect(summary(report)).not.toMatch(/books|second|provider/);
+  });
+
+  it.each([
+    "a=https://books.example.org&lang=en",
+    "a=https://books.example.org:8443&lang=en&theme=dark",
+    "a=https://provider.test&id@books.example.org&lang=en",
+    "a=https://provider.test&id=user@books.example.org&lang=en",
+    "a=https://provider.test&id=user@books.example.org/start&lang=en",
+    "a=https://provider.test%2Fname&id=user@books.example.org?tag=private&lang=en",
+  ])("keeps the complete recipient before fragment wrapper fields in %s", (fragment) => {
+    const outer = "https://outer.net/#" + fragment;
+    const report = analyzeText(outer);
+    expect(report.actionPolicy).toBe("confirm-web");
+    expect(report.canonicalHref).toBe(outer);
+    expect(report.signals[0]?.privateHosts).toEqual(["books.example.org"]);
+    expect(summary(report)).not.toMatch(/books|provider|lang|private|theme/);
+  });
+
+  it.each([
+    "a=https://provider.test&extra",
+    "a=https://provider.test&extra=user@",
+    "a=https://provider.test%26lang=en",
+  ])("does not invent a host from an ambiguous or incomplete authority in %s", (fragment) => {
+    const report = analyzeText("https://outer.net/#" + fragment);
+    expect(report.signals.some((signal) => signal.code === "embedded-address")).toBe(false);
   });
 
   it.each([
