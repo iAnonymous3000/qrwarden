@@ -165,6 +165,7 @@ describe("bounded image reads", () => {
     for (const other of [
       { ...left, bytes: Uint8Array.of(1, 2, 3) },
       { ...left, matchesQrKanji: true },
+      { ...left, conflictingQrText: true as const },
       { ...left, contentType: "Binary" },
       { ...left, extra: '{"Version":"2"}' },
       { ...left, hasECI: true },
@@ -276,9 +277,12 @@ describe("public adapter and Model 2 filter", () => {
   it.each(["QRCode", "MicroQRCode", "RMQRCode"])("retains only agreement with a strict Kanji reading for %s", (format) => {
     const bytes = Uint8Array.of(0x93, 0x8c, 0x8b, 0x9e);
     const matching = result({ format, bytes, text: "東京" });
-    const different = result({ format, bytes, text: "https://example.com/" });
+    const different = result({ format, bytes, text: "\uFFFD" });
+    const forged = result({ format, bytes, text: "https://example.com/" });
     expect(matching).not.toHaveProperty("text");
     expect(different).not.toHaveProperty("text");
+    expect(forged).not.toHaveProperty("text");
+    expect(decodeCapturedPayload(forged)).toMatchObject({ kind: "binary", reason: "ambiguous-qr-text" });
     expect(matching.matchesQrKanji).toBe(true);
     expect(different.matchesQrKanji).toBe(false);
     expect(decodeCapturedPayload(matching)).toEqual({
@@ -302,6 +306,55 @@ describe("public adapter and Model 2 filter", () => {
     ]) {
       expect(result({ bytes, text: "東京", ...overrides })).not.toHaveProperty("matchesQrKanji");
     }
+  });
+
+  it("verifies every byte across odd-length prefixes, suffixes and multiple Kanji runs", () => {
+    const bytes = Uint8Array.of(0x41, 0x93, 0x8c, 0x31, 0x8b, 0x9e, 0x21);
+    const captured = result({ bytes, text: "A東1京!" });
+    expect(decodeCapturedPayload(captured)).toEqual({
+      kind: "text", encoding: "shift_jis", text: "A東1京!", eci: null,
+    });
+    expect(decodeCapturedPayload({ ...captured, bytesECI: captured.bytesECI.slice(0, -1) }))
+      .toMatchObject({ kind: "binary", reason: "eci-payload-mismatch" });
+    const conflicting = result({ bytes, text: "https://untrusted.example.org/東京" });
+    expect(conflicting).not.toHaveProperty("text");
+    expect(decodeCapturedPayload(conflicting)).toMatchObject({ kind: "binary", reason: "ambiguous-qr-text" });
+  });
+
+  it("does not collapse literal replacements in otherwise valid UTF-8", () => {
+    const text = "https://train.pages.dev/東京\uFFFD\uFFFD";
+    const bytes = encoder.encode(text);
+    expect(decodeCapturedPayload(result({ bytes, text }))).toEqual({
+      kind: "text", encoding: "utf-8", text, eci: null,
+    });
+    expect(decodeCapturedPayload(result({ bytes, text: text.slice(0, -1) })))
+      .toMatchObject({ kind: "binary", reason: "ambiguous-qr-text" });
+  });
+
+  it("distinguishes single-byte yen and overline ambiguity from valid pair trails", () => {
+    for (const byte of [0x5c, 0x7e]) {
+      const bytes = Uint8Array.of(byte, 0x93, 0x8c);
+      expect(decodeCapturedPayload(result({ bytes, text: String.fromCharCode(byte) + "東" })))
+        .toMatchObject({ kind: "binary", reason: "ambiguous-qr-text" });
+    }
+    expect(decodeCapturedPayload(result({ bytes: Uint8Array.of(0x41, 0x8a, 0x5c), text: "A浬" })))
+      .toMatchObject({ kind: "text", text: "A浬", encoding: "shift_jis" });
+  });
+
+  it("keeps a single coincidental pair in byte mode and honors explicit encodings", () => {
+    const bytes = Uint8Array.of(...encoder.encode("STATION "), 0x93, 0x8c);
+    expect(decodeCapturedPayload(result({ bytes, text: "STATION \uFFFD" }))).toEqual({
+      kind: "text", text: "STATION \u0093\u008c", encoding: "iso-8859-1", eci: null,
+    });
+    expect(decodeCapturedPayload(withEci(3, bytes))).toMatchObject({
+      kind: "text", text: "STATION \u0093\u008c", encoding: "iso-8859-1", eci: { assignment: 3 },
+    });
+    expect(decodeCapturedPayload(withEci(20, bytes))).toMatchObject({
+      kind: "text", text: "STATION 東", encoding: "shift_jis", eci: { assignment: 20 },
+    });
+    expect(decodeCapturedPayload(withEci(26, bytes))).toMatchObject({
+      kind: "binary", reason: "invalid-eci-text",
+    });
   });
 
   it("never reads the reader's text for ordinary ASCII", () => {
@@ -423,6 +476,22 @@ describe("bytesECI-owned decoding", () => {
     expect(
       decodeCapturedPayload(withEci(20, Uint8Array.from([...url, 0x5c, 0x31, 0x30, 0x30]))),
     ).toMatchObject({ kind: "binary", reason: "ambiguous-eci-text" });
+  });
+
+  it("limits ECI 20 to unambiguous Shift JIS code units", () => {
+    const prefix = encoder.encode("https://train.pages.dev/");
+    for (const pair of [
+      [0x81, 0x60], [0x81, 0x61], [0x81, 0x7c], [0x81, 0x91], [0x81, 0x92], [0x81, 0xca],
+      [0x1a], [0x1c], [0x7f], [0x80], [0x87, 0x40], [0xed, 0x40], [0xf0, 0x40], [0xfa, 0x40],
+    ]) {
+      const bytes = Uint8Array.of(...prefix, ...pair);
+      expect(decodeCapturedPayload(withEci(20, bytes))).toMatchObject({ kind: "binary" });
+    }
+    // 81 is the trail of 82 81. Do not read an overlapping 81 60 pair.
+    const aligned = Uint8Array.of(0x82, 0x81, 0x60);
+    expect(decodeCapturedPayload(withEci(20, aligned))).toMatchObject({
+      kind: "text", text: "ａ\u0060", eci: { assignment: 20 },
+    });
   });
 
   it("falls back to the spec-default ISO-8859-1 when no-ECI bytes are not UTF-8", () => {

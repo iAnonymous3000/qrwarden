@@ -104,7 +104,11 @@ function incomplete(completeFileInBuffer: boolean): never {
 
 const EXIF_TIFF_PREFIX = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 
-function parseTiffOrientation(segment: Uint8Array, tiff: number): number | null {
+function parseTiffOrientation(
+  segment: Uint8Array,
+  tiff: number,
+  format: EncodedImageFormat,
+): number | null {
   if (tiff + 8 > segment.byteLength) fail("malformed-header");
   const byteOrder = ascii(segment, tiff, 2);
   if (byteOrder !== "II" && byteOrder !== "MM") fail("malformed-header");
@@ -123,6 +127,7 @@ function parseTiffOrientation(segment: Uint8Array, tiff: number): number | null 
 
   if (read16(tiff + 2) !== 42) fail("malformed-header");
   const ifdOffset = read32(tiff + 4);
+  if (ifdOffset < 8) fail("malformed-header");
   const ifd = tiff + ifdOffset;
   const count = read16(ifd);
   if (count > 4_096 || ifd + 2 + count * 12 + 4 > segment.byteLength) {
@@ -137,6 +142,10 @@ function parseTiffOrientation(segment: Uint8Array, tiff: number): number | null 
       fail("malformed-header");
     }
     orientation = read16(entry + 8);
+    // For JPEG, all tested engines render an unspecified (zero) SHORT
+    // exactly like upright. Keep counting it as a declaration so a second
+    // tag or APP1 segment cannot silently override it.
+    if (format === "jpeg" && orientation === 0) orientation = 1;
     if (orientation < 1 || orientation > 8) fail("malformed-header");
   }
   return orientation;
@@ -144,15 +153,13 @@ function parseTiffOrientation(segment: Uint8Array, tiff: number): number | null 
 
 /** APP1 payloads that are not EXIF (for example XMP) parse as null. */
 function parseExifSegmentOrientation(segment: Uint8Array): number | null {
-  if (segment.byteLength < 14 || !equalPrefix(segment, EXIF_TIFF_PREFIX)) {
-    return null;
-  }
-  return parseTiffOrientation(segment, 6);
+  if (!equalPrefix(segment, EXIF_TIFF_PREFIX)) return null;
+  return parseTiffOrientation(segment, 6, "jpeg");
 }
 
 /** WebP EXIF payloads occur both raw and "Exif\0\0"-prefixed in the wild. */
 function parseWebpExifOrientation(payload: Uint8Array): number | null {
-  return parseTiffOrientation(payload, equalPrefix(payload, EXIF_TIFF_PREFIX) ? 6 : 0);
+  return parseTiffOrientation(payload, equalPrefix(payload, EXIF_TIFF_PREFIX) ? 6 : 0, "webp");
 }
 
 const JPEG_SOF_MARKERS = new Set([
@@ -272,7 +279,7 @@ function parsePngHeader(
       const dataStart = offset + 8;
       if (dataStart + length > bytes.byteLength) incomplete(complete);
       if (orientation !== null) fail("malformed-header");
-      orientation = parseTiffOrientation(bytes.subarray(dataStart, dataStart + length), 0) ?? 1;
+      orientation = parseTiffOrientation(bytes.subarray(dataStart, dataStart + length), 0, "png") ?? 1;
     }
     if (type === "IDAT") {
       return {
@@ -326,6 +333,8 @@ function parseVp8x(data: Uint8Array): { width: number; height: number; flags: nu
   assertDimensions(width, height);
   return { width, height, flags };
 }
+
+const WEBP_EXIF_FLAG = 0x08;
 
 function parseWebpHeader(
   bytes: Uint8Array,
@@ -390,10 +399,10 @@ function parseWebpHeader(
       }
       primary = parsed;
       // Without a declared EXIF chunk the header ends at the primary image.
-      if (canvas === null || (canvas.flags & 0x08) === 0) return build();
+      if (canvas === null || (canvas.flags & WEBP_EXIF_FLAG) === 0) return build();
     }
 
-    if (type === "EXIF" && canvas !== null && (canvas.flags & 0x08) !== 0) {
+    if (type === "EXIF" && canvas !== null && (canvas.flags & WEBP_EXIF_FLAG) !== 0) {
       if (dataStart + length > bytes.byteLength) return exifOutOfReach();
       if (orientation !== null) fail("malformed-header");
       orientation = parseWebpExifOrientation(bytes.subarray(dataStart, dataStart + length)) ?? 1;
@@ -530,6 +539,9 @@ async function validatePngStructure(
       fail("malformed-structure");
     }
     if (chunkIndex > 0 && type === "IHDR") fail("malformed-structure");
+    // The bounded header enforces a single eXIf up to the first IDAT.
+    // PNG requires it to precede all image data.
+    if (type === "eXIf" && sawIdat) fail("malformed-structure");
     if (/^[A-Z]/.test(type) && !["IHDR", "PLTE", "IDAT", "IEND"].includes(type)) {
       fail("malformed-structure");
     }
@@ -597,6 +609,8 @@ async function validateWebpStructure(
   let offset = 12;
   let index = 0;
   let declaresAlpha = false;
+  let declaresExif = false;
+  let sawExif = false;
   let primaryType: "VP8 " | "VP8L" | null = null;
   let sawAlpha = false;
   let deferredOrientation: number | null = null;
@@ -621,6 +635,7 @@ async function validateWebpStructure(
         fail("malformed-structure");
       }
       declaresAlpha = (extended.flags & 0x10) !== 0;
+      declaresExif = (extended.flags & WEBP_EXIF_FLAG) !== 0;
     } else if (type === "ALPH") {
       if (sawAlpha || primaryType !== null) fail("malformed-structure");
       sawAlpha = true;
@@ -636,12 +651,16 @@ async function validateWebpStructure(
         fail("malformed-structure");
       }
       primaryType = type;
-    } else if (type === "EXIF" && header.orientationUnresolved === true) {
-      if (deferredOrientation !== null || length > MAX_DEFERRED_EXIF_BYTES) {
-        fail("malformed-structure");
+    } else if (type === "EXIF" && declaresExif) {
+      // Check uniqueness even when the bounded read already resolved
+      // orientation. Only deferred metadata needs another payload read.
+      if (sawExif) fail("malformed-structure");
+      sawExif = true;
+      if (header.orientationUnresolved) {
+        if (length > MAX_DEFERRED_EXIF_BYTES) fail("malformed-structure");
+        deferredOrientation =
+          parseWebpExifOrientation(await readAt(file, offset + 8, length)) ?? 1;
       }
-      deferredOrientation =
-        parseWebpExifOrientation(await readAt(file, offset + 8, length)) ?? 1;
     }
 
     if ((length & 1) !== 0) {
@@ -653,7 +672,7 @@ async function validateWebpStructure(
   }
 
   if (primaryType === null || offset !== file.size) fail("malformed-structure");
-  if (header.orientationUnresolved && deferredOrientation === null) fail("malformed-structure");
+  if ((declaresExif || header.orientationUnresolved) && !sawExif) fail("malformed-structure");
 
   // VP8 needs a separate ALPH chunk for transparency. Keep both backgrounds
   // if the extension flags and chunks disagree. VP8L can carry alpha in its

@@ -1,11 +1,19 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
 import {
   ImageHeaderError,
   inspectImageHeader,
+  orientationCorrectedDimensions,
   parseImageHeaderBytes,
   validateStaticImageStructure,
 } from "../../decoder-worker/imageHeaders";
+import {
+  boundedRasterSize,
+  PASS_1_MAX_EDGE,
+  PASS_2_MAX_EDGE,
+  PASS_2_MAX_PIXELS,
+} from "../../decoder-worker/raster";
 
 const be32 = (value: number) => [
   (value >>> 24) & 0xff,
@@ -92,6 +100,30 @@ describe("bounded image headers", () => {
     await expect(validateStaticImageStructure(file, header)).resolves.toEqual({
       ...header, orientation: 6, opaque: true,
     });
+  });
+
+  it.each([
+    ["phone-12mp-rotated", 4032, 3024, 6, [1536, 2048], [3024, 4032]],
+    ["phone-16mp-upright", 4608, 3456, 0, [2048, 1536], [4096, 3072]],
+  ] as const)("bounds both JPEG passes for %s", async (name, width, height, tag, first, second) => {
+    const bytes = await readFile(new URL("../corpus/" + name + ".jpg", import.meta.url));
+    // Check the fixture actually exercises the intended Orientation SHORT.
+    expect(bytes.readUInt16LE(30)).toBe(tag);
+    const file = new Blob([bytes], { type: "image/jpeg" });
+    const header = await validateStaticImageStructure(file, await inspectImageHeader(file));
+    expect(header).toMatchObject({ format: "jpeg", width, height, orientation: tag || 1, opaque: true });
+    const size = orientationCorrectedDimensions(header);
+    expect(boundedRasterSize(size.width, size.height, PASS_1_MAX_EDGE, PASS_1_MAX_EDGE ** 2))
+      .toEqual({ width: first[0], height: first[1] });
+    expect(boundedRasterSize(size.width, size.height, PASS_2_MAX_EDGE, PASS_2_MAX_PIXELS))
+      .toEqual({ width: second[0], height: second[1] });
+  });
+
+  it("rejects the 24 MP JPEG at header inspection despite its small compressed size", async () => {
+    const bytes = await readFile(new URL("../corpus/phone-24mp-over.jpg", import.meta.url));
+    const file = new Blob([bytes], { type: "image/jpeg" });
+    expect(file.size).toBeLessThan(1_000_000);
+    await expect(inspectImageHeader(file)).rejects.toMatchObject({ code: "invalid-dimensions" });
   });
 
   it("walks complete PNG/WebP structures and enforces the file cap", async () => {

@@ -162,23 +162,27 @@ function decodeFatal(bytes: Uint8Array, encoding: "utf-8" | "shift_jis"): string
   return new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 
-/**
- * JIS X 0201 renders 0x5C as yen and 0x7E as overline while the WHATWG
- * shift_jis decoder (the only one browsers ship) renders backslash and
- * tilde, so the same bytes carry different URL-meaningful text on other
- * scanners. A Shift JIS payload holding either byte in single-byte position
- * cannot be decoded faithfully and fails closed to binary. Both bytes stay
- * legal as the trail byte of a double-byte character, which the scan skips.
- */
-function hasAmbiguousShiftJisSingleByte(bytes: Uint8Array): boolean {
+// JIS X 0201 and the web decoder disagree on single-byte yen and overline.
+// Six JIS X 0208 punctuation mappings also differ (e.g. 81 60 can mean
+// U+301C or U+FF5E). Windows extensions and private-use mappings have no
+// standard Shift JIS reading. Check only at character boundaries:
+// 5C and 7E can be perfectly ordinary trailing bytes of two-byte characters.
+const DISPUTED_81_TRAILS = new Set([0x60, 0x61, 0x7c, 0x91, 0x92, 0xca]);
+
+function hasAmbiguousShiftJis(bytes: Uint8Array): boolean {
   let index = 0;
   while (index < bytes.byteLength) {
     const byte = bytes[index]!;
+    // ICU in our pinned Node runtime permutes these three controls,
+    // while all three browser engines preserve them literally.
+    if (byte === 0x1a || byte === 0x1c || byte === 0x7f) return true;
+    if (byte === ASCII_BACKSLASH || byte === 0x7e || byte === 0x80) return true;
     if ((byte >= 0x81 && byte <= 0x9f) || (byte >= 0xe0 && byte <= 0xfc)) {
+      if (byte === 0x87 || byte >= 0xed) return true;
+      if (byte === 0x81 && DISPUTED_81_TRAILS.has(bytes[index + 1] ?? -1)) return true;
       index += 2;
       continue;
     }
-    if (byte === ASCII_BACKSLASH || byte === 0x7e) return true;
     index += 1;
   }
   return false;
@@ -218,7 +222,9 @@ export function decodeCapturedPayload(result: CapturedReaderResult): TextDecodin
     );
     if (invalid !== null) return binary(invalid);
 
+    if (result.conflictingQrText) return binary("ambiguous-qr-text");
     if (result.matchesQrKanji === true) {
+      if (hasAmbiguousShiftJis(rawBytes)) return binary("ambiguous-qr-text");
       return textResult(decodeFatal(rawBytes, "shift_jis"), "shift_jis", null);
     }
 
@@ -232,8 +238,9 @@ export function decodeCapturedPayload(result: CapturedReaderResult): TextDecodin
       const text = decodeIso88591(rawBytes);
       // Keep unmarked byte mode ambiguous. Offer a second reading only
       // for multiple matching pairs where Latin-1 would show C1 controls.
-      if (result.matchesQrKanji === false && rawBytes.length >= 4 &&
+      if (result.matchesQrKanji === false &&
           rawBytes.some((byte) => byte >= 0x80 && byte <= 0x9f)) {
+        if (hasAmbiguousShiftJis(rawBytes)) return binary("ambiguous-qr-text");
         return {
           kind: "text", text, encoding: "iso-8859-1", eci: null,
           possibleShiftJis: decodeFatal(rawBytes, "shift_jis"),
@@ -262,7 +269,7 @@ export function decodeCapturedPayload(result: CapturedReaderResult): TextDecodin
     source: "bytesECI",
   };
 
-  if (assignment === 20 && hasAmbiguousShiftJisSingleByte(parsed.payload)) {
+  if (assignment === 20 && hasAmbiguousShiftJis(parsed.payload)) {
     return binary("ambiguous-eci-text");
   }
 

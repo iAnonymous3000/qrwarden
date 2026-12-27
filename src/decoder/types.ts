@@ -34,6 +34,7 @@ export type BinaryReason =
   | "invalid-utf8"
   | "invalid-eci-text"
   | "ambiguous-eci-text"
+  | "ambiguous-qr-text"
   | "unsupported-eci"
   | "mixed-eci"
   | "malformed-eci"

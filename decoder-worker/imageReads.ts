@@ -89,6 +89,7 @@ function samePayload(a: CapturedReaderResult, b: CapturedReaderResult): boolean 
   return a.format === b.format && a.symbologyIdentifier === b.symbologyIdentifier &&
     parseCanonicalSymbolVersion(a.format, a.extra) === parseCanonicalSymbolVersion(b.format, b.extra) &&
     a.contentType === b.contentType && a.matchesQrKanji === b.matchesQrKanji &&
+    a.conflictingQrText === b.conflictingQrText &&
     a.hasECI === b.hasECI && equalBytes(a.bytesECI, b.bytesECI) && equalBytes(a.bytes, b.bytes) &&
     a.sequenceSize === b.sequenceSize && a.sequenceIndex === b.sequenceIndex && a.sequenceId === b.sequenceId;
 }

@@ -287,9 +287,45 @@ describe("encoded image header boundary matrix", () => {
     }
   });
 
-  it.each([0, 9])("rejects EXIF orientation %d", (orientation) => {
+  it.each([true, false])("treats JPEG orientation zero as upright (little endian %s)", (little) => {
+    const bytes = jpeg(0, little);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header.orientation).toBe(1);
+    expect(orientationCorrectedDimensions(header)).toEqual({ width: 3, height: 2 });
+  });
+
+  it.each([9, 255])("rejects invalid JPEG EXIF orientation %d", (orientation) => {
     const bytes = jpeg(orientation);
     expectHeaderError(() => parseImageHeaderBytes(bytes, bytes.length), "malformed-header");
+  });
+
+  it("rejects malformed and duplicate JPEG declarations even when the value is zero", () => {
+    const exif = exifOrientation(0, true);
+    const entry = exif.slice(16, 28);
+    const rest = jpeg().subarray(2 + jpegSegment(0xe1, exif).length);
+    const duplicate = [...exif.slice(0, 14), 2, 0, ...entry, ...entry, ...le32(0)];
+    for (const app1 of [
+      jpegSegment(0xe1, exif.slice(0, 10)), // truncated TIFF header
+      jpegSegment(0xe1, [...exif.slice(0, 10), ...le32(6), ...exif.slice(14)]),
+      jpegSegment(0xe1, exif.with(18, 4)), // LONG instead of SHORT
+      jpegSegment(0xe1, exif.with(20, 2)), // two values
+      jpegSegment(0xe1, duplicate),
+      [...jpegSegment(0xe1, exif), ...jpegSegment(0xe1, exifOrientation(6, false))],
+    ]) {
+      const bytes = Uint8Array.from([0xff, 0xd8, ...app1, ...rest]);
+      expectHeaderError(() => parseImageHeaderBytes(bytes, bytes.length), "malformed-header");
+    }
+  });
+
+  it("keeps zero invalid for PNG and WebP, including deferred EXIF", async () => {
+    for (const bytes of [pngWithExif(0), webpWithExif(0, true), webpWithExif(0, false)]) {
+      expectHeaderError(() => parseImageHeaderBytes(bytes, bytes.length), "malformed-header");
+    }
+    const deferred = webpWithDeferredExif(0);
+    const header = parseImageHeaderBytes(deferred.subarray(0, 64), deferred.length);
+    expect(header.orientationUnresolved).toBe(true);
+    await expect(validateStaticImageStructure(blobFrom(deferred), header))
+      .rejects.toMatchObject({ code: "malformed-header" });
   });
 
   it("rejects duplicate JPEG orientation and dimension declarations", () => {
@@ -430,6 +466,31 @@ describe("declared EXIF orientation for PNG and WebP containers", () => {
   });
 
   it.each([
+    [false, 6], [false, 0], [true, 6],
+  ] as const)("rejects PNG eXIf after IDAT (earlier tag %s, late value %d)", async (earlier, value) => {
+    const bytes = pngFromChunks([
+      pngIhdr(3, 2),
+      ...(earlier ? [pngExifChunk(6)] : []),
+      pngChunk("IDAT", [0]),
+      pngExifChunk(value),
+      pngChunk("IEND", []),
+    ]);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header.orientation).toBe(earlier ? 6 : 1);
+    await expect(validateStaticImageStructure(blobFrom(bytes), header))
+      .rejects.toMatchObject({ code: "malformed-structure" });
+  });
+
+  it("permits unrelated PNG metadata after IDAT", async () => {
+    const bytes = pngFromChunks([
+      pngIhdr(3, 2), pngExifChunk(6), pngChunk("IDAT", [0]),
+      pngChunk("tEXt", chars("Title\0Sample")), pngChunk("IEND", []),
+    ]);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    await expect(validateStaticImageStructure(blobFrom(bytes), header)).resolves.toBe(header);
+  });
+
+  it.each([
     ["raw TIFF", false],
     ["Exif\\0\\0-prefixed", true],
   ])("parses the flagged WebP EXIF chunk with a %s payload", async (_label, prefixed) => {
@@ -450,13 +511,32 @@ describe("declared EXIF orientation for PNG and WebP containers", () => {
     expectHeaderError(() => parseImageHeaderBytes(bytes, bytes.length), "malformed-header");
   });
 
-  it("ignores an EXIF chunk that VP8X does not declare", () => {
+  it.each([0, 1, 6])("rejects a second declared WebP EXIF chunk with value %d after resolving the first", async (value) => {
+    const image = webpChunk("VP8L", vp8lData(3, 2));
+    const first = webpChunk("EXIF", tiffOrientation(6, true));
+    for (const order of [[first, image], [image, first]]) {
+      const bytes = webpFromChunks([
+        webpChunk("VP8X", vp8xData(3, 2, 0x08)),
+        ...order,
+        webpChunk("EXIF", exifOrientation(value, false)),
+      ]);
+      const header = parseImageHeaderBytes(bytes, bytes.length);
+      expect(header.orientation).toBe(6);
+      expect(header.orientationUnresolved).toBeUndefined();
+      await expect(validateStaticImageStructure(blobFrom(bytes), header))
+        .rejects.toMatchObject({ code: "malformed-structure" });
+    }
+  });
+
+  it("ignores an EXIF chunk that VP8X does not declare", async () => {
     const bytes = webpFromChunks([
       webpChunk("VP8X", vp8xData(3, 2)),
       webpChunk("VP8L", vp8lData(3, 2)),
       webpChunk("EXIF", tiffOrientation(6, true)),
     ]);
-    expect(parseImageHeaderBytes(bytes, bytes.length).orientation).toBe(1);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header.orientation).toBe(1);
+    await expect(validateStaticImageStructure(blobFrom(bytes), header)).resolves.toBe(header);
   });
 
   it("keeps identity orientation when the declared EXIF chunk sits past the bounded header read", () => {
