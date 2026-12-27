@@ -4,12 +4,16 @@ import {
   type CameraDetection,
   type DetectionFrame,
 } from "./matcher";
+import { nextPresentation } from "./presentation";
 
 const FRAME_INTERVAL_MS = 1000 / 6;
 const ATTEMPT_TIMEOUT_MS = 5_000;
 const USER_MEDIA_TIMEOUT_MS = 30_000;
+const PLAYBACK_TIMEOUT_MS = 10_000;
 const METADATA_TIMEOUT_MS = 10_000;
 const PROBE_TIMEOUT_MS = 5_000;
+const PRESENTATION_TIMEOUT_MS = 5_000;
+const ENUMERATION_TIMEOUT_MS = 5_000;
 const CONSTRAINT_TIMEOUT_MS = 5_000;
 const MAX_INPUT_AXIS = 8_192;
 const MAX_INPUT_PIXELS = 25_000_000;
@@ -89,6 +93,7 @@ export interface CameraControllerOptions<Result> {
   readonly onDevices: (
     devices: readonly MediaDeviceInfo[],
     activeDeviceId: string | null,
+    enumerating?: boolean,
   ) => void;
   readonly onCapabilities: (capabilities: {
     readonly zoom: { readonly min: number; readonly max: number; readonly step: number } | null;
@@ -134,47 +139,9 @@ function stopStream(stream: MediaStream | null): void {
   }
 }
 
-function requestUserMedia(
-  constraints: MediaStreamConstraints,
-  signal: AbortSignal,
-): Promise<MediaStream> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const cleanup = (): void => signal.removeEventListener("abort", onAbort);
-    const rejectOnce = (error: unknown): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
-    };
-    const onAbort = (): void => rejectOnce(abortReason(signal));
-
-    signal.addEventListener("abort", onAbort, { once: true });
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-
-    let request: Promise<MediaStream>;
-    try {
-      request = navigator.mediaDevices.getUserMedia(constraints);
-    } catch (error) {
-      rejectOnce(error);
-      return;
-    }
-    void request.then(
-      (stream) => {
-        if (settled || signal.aborted) {
-          stopStream(stream);
-          return;
-        }
-        settled = true;
-        cleanup();
-        resolve(stream);
-      },
-      rejectOnce,
-    );
-  });
+function trackEnded(track: MediaStreamTrack): boolean {
+  // The state can change across an await before the browser dispatches ended.
+  return track.readyState === "ended";
 }
 
 function mapStartError(error: unknown): CameraProblem {
@@ -197,6 +164,7 @@ function withCancellableTimeout<T>(
   operation: (signal: AbortSignal) => Promise<T>,
   milliseconds: number,
   parentSignal?: AbortSignal,
+  releaseLate?: (value: T) => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const controller = new AbortController();
@@ -211,7 +179,11 @@ function withCancellableTimeout<T>(
       parentSignal?.removeEventListener("abort", onParentAbort);
     };
     const resolveOnce = (value: T): void => {
-      if (settled) return;
+      if (settled) {
+        // Native APIs can still hand us a live track or bitmap after abort.
+        releaseLate?.(value);
+        return;
+      }
       settled = true;
       cleanup();
       resolve(value);
@@ -343,10 +315,16 @@ export class CameraController<Result> {
   #inFlight = false;
   #decodeJob: Promise<CameraDecodeResponse<Result>> | null = null;
   #startupAbort: AbortController | null = null;
+  #streamAbort: AbortController | null = null;
+  #enumerationAbort: AbortController | null = null;
   #frameAbort: AbortController | null = null;
+  #presentedFrames = 0;
   #pendingFrame: DetectionFrame | null = null;
   #suspended = false;
+  #adjusting = false;
   #lastZoom: number | null = null;
+  #zoomTarget: number | null = null;
+  #zoomTask: Promise<number | null> | null = null;
   #torch = false;
   #deviceChangeInstalled = false;
 
@@ -369,6 +347,10 @@ export class CameraController<Result> {
     return this.#stream !== null;
   }
 
+  get pendingZoom(): number | null {
+    return this.#zoomTarget;
+  }
+
   async start(): Promise<void> {
     if (
       !window.isSecureContext ||
@@ -380,6 +362,7 @@ export class CameraController<Result> {
     }
     this.#suspended = false;
     const epoch = this.#advanceEpoch();
+    if (this.#stream !== null) this.#teardownStream();
     try {
       await this.#startStream(exactInitialConstraints(), epoch);
     } catch (error) {
@@ -428,53 +411,78 @@ export class CameraController<Result> {
     return this.#torch;
   }
 
-  async setZoom(value: number): Promise<number | null> {
-    if (Number.isFinite(value)) await this.#adjust({ zoom: value });
-    return this.#lastZoom;
+  setZoom(value: number): Promise<number | null> {
+    const stream = this.#stream;
+    if (stream === null || !Number.isFinite(value)) return Promise.resolve(this.#lastZoom);
+    this.#zoomTarget = value;
+    this.#zoomTask ??= this.#applyZoom(stream);
+    return this.#zoomTask;
+  }
+
+  // Keep just the latest slider position while the device is busy. All input
+  // in a gesture shares one task, scoped to the stream that received it.
+  async #applyZoom(stream: MediaStream): Promise<number | null> {
+    try {
+      while (this.#stream === stream && this.#zoomTarget !== null) {
+        const requested = this.#zoomTarget;
+        await this.#adjust({ zoom: requested });
+        if (requested === this.#zoomTarget) break;
+      }
+      return this.#stream === stream ? this.#lastZoom : null;
+    } finally {
+      if (this.#stream === stream) {
+        this.#zoomTask = null;
+        this.#zoomTarget = null;
+      }
+    }
   }
 
   // Advanced constraints can be skipped, and applying one setting may reset
   // the other. Only the current track can report what actually changed.
   async #adjust(request: { torch: boolean } | { zoom: number }): Promise<void> {
     const track = this.#stream?.getVideoTracks()[0];
-    if (track === undefined) return;
-    const current = (): boolean => this.#stream?.getVideoTracks()[0] === track;
-    const epoch = this.#advanceEpoch();
-    let timer: number | undefined;
-    let expired = false;
+    const lifetime = this.#streamAbort;
+    if (track === undefined || lifetime === null || this.#startupAbort !== null || this.#adjusting) return;
+    const current = (): boolean => !lifetime.signal.aborted && this.#stream?.getVideoTracks()[0] === track;
+    this.#adjusting = true;
+    this.#advanceEpoch();
     let failed = false;
     try {
-      const applied = track.applyConstraints({ advanced: [request as MediaTrackConstraintSet] });
-      await Promise.race([
-        applied.then(() => {
+      await withCancellableTimeout(
+        async (signal) => {
+          await track.applyConstraints({ advanced: [request as MediaTrackConstraintSet] });
           // Expiration can resume scanning but cannot cancel a device change.
           // Re-read the active track, never replay an old requested value.
-          if (expired && current()) this.#publishCapabilities(track);
-        }),
-        new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => {
-            expired = true;
-            reject(new DOMException("Constraint deadline exceeded", "TimeoutError"));
-          }, CONSTRAINT_TIMEOUT_MS);
-        }),
-      ]);
+          if (signal.aborted && current()) {
+            this.#publishCapabilities(track);
+            this.#invalidateObservations();
+          }
+        },
+        CONSTRAINT_TIMEOUT_MS,
+        lifetime.signal,
+      );
     } catch {
       failed = true;
     } finally {
-      if (timer !== undefined) window.clearTimeout(timer);
+      if (this.#streamAbort === lifetime) {
+        this.#adjusting = false;
+        this.#schedule(0);
+      }
     }
     if (!current()) return;
     this.#publishCapabilities(track);
     if ("torch" in request) {
       if (failed || this.#torch !== request.torch) this.#onProblem("torch-unavailable");
-    } else if (failed || this.#lastZoom !== request.zoom) {
+    } else if (request.zoom === this.#zoomTarget && (failed || this.#lastZoom !== request.zoom)) {
       this.#onProblem("zoom-unavailable");
     }
-    // A resize during the request may already have resumed the decode loop.
-    if (epoch === this.#epoch) this.#schedule(0);
   }
 
   orientationChanged(): void {
+    this.#invalidateObservations();
+  }
+
+  #invalidateObservations(): void {
     if (this.#stream === null) {
       return;
     }
@@ -516,32 +524,58 @@ export class CameraController<Result> {
   ): Promise<void> {
     const startupAbort = new AbortController();
     this.#startupAbort = startupAbort;
-    let stream: MediaStream | null = null;
     try {
-      stream = await withCancellableTimeout(
-        (signal) => requestUserMedia(constraints, signal),
+      const stream = await withCancellableTimeout(
+        () => navigator.mediaDevices.getUserMedia(constraints),
         USER_MEDIA_TIMEOUT_MS,
         startupAbort.signal,
+        stopStream,
       );
       if (this.#isStale(epoch) || document.visibilityState !== "visible") {
+        stopStream(stream);
         throw new DOMException("Stale camera start", "AbortError");
       }
 
+      // From this point the session owns the stream. Its normal teardown
+      // handles startup errors, cancellation and switching exactly once.
       this.#stream = stream;
+      this.#streamAbort = startupAbort;
       const track = stream.getVideoTracks()[0];
       if (track === undefined) {
         throw new DOMException("No video track", "NotFoundError");
       }
+      const assertLive = (): void => {
+        if (
+          startupAbort.signal.aborted || this.#isStale(epoch, stream) ||
+          trackEnded(track) || document.visibilityState !== "visible"
+        ) throw new DOMException("Camera start interrupted", "AbortError");
+      };
+      track.addEventListener("ended", () => {
+        if (this.#stream !== stream) return;
+        if (this.#startupAbort === startupAbort) {
+          // Let the existing switch recovery path try the previous device.
+          startupAbort.abort(new DOMException("Camera ended during startup", "NotReadableError"));
+        } else {
+          this.#cameraStopped();
+        }
+      }, { once: true, signal: startupAbort.signal });
+      // Invalidate a pending observation, including a decode in progress.
+      // The presentation wait tolerates a brief mute but bounds a lasting one.
+      track.addEventListener("mute", () => this.#invalidateObservations(), { signal: startupAbort.signal });
+      assertLive();
       this.#activeDeviceId = settingsFor(track).deviceId ?? null;
       this.#video.muted = true;
       this.#video.playsInline = true;
       this.#video.srcObject = stream;
 
-      await this.#video.play();
+      await withCancellableTimeout(
+        () => this.#video.play(),
+        PLAYBACK_TIMEOUT_MS,
+        startupAbort.signal,
+      );
+      assertLive();
       await waitForMetadata(this.#video, startupAbort.signal);
-      if (startupAbort.signal.aborted || this.#isStale(epoch, stream)) {
-        throw new DOMException("Stale camera playback", "AbortError");
-      }
+      assertLive();
       // createImageBitmap has no abort support, so bound the wait; a stalled
       // probe otherwise leaves the camera live forever with startup frozen.
       // The probe closes its own bitmap if one arrives after the deadline.
@@ -550,44 +584,16 @@ export class CameraController<Result> {
         PROBE_TIMEOUT_MS,
         startupAbort.signal,
       );
-      if (startupAbort.signal.aborted || this.#isStale(epoch, stream)) {
-        throw new DOMException("Stale camera probe", "AbortError");
-      }
-
-      if (this.#isStale(epoch, stream)) {
-        throw new DOMException("Stale camera publication", "AbortError");
-      }
-      track.addEventListener(
-        "ended",
-        () => {
-          if (this.#stream === stream) {
-            this.#advanceEpoch();
-            this.#teardownStream();
-            this.#onProblem("camera-stopped");
-          }
-        },
-        { once: true },
-      );
+      assertLive();
       this.#publishCapabilities(track);
-      if (this.#isStale(epoch, stream)) {
-        throw new DOMException("Stale camera listener", "AbortError");
-      }
+      assertLive();
       // Hide choices from the previous stream until fresh enumeration completes,
       // while synchronously publishing which camera is actually active.
-      this.#onDevices(EMPTY_DEVICES, this.#activeDeviceId);
-      if (this.#isStale(epoch, stream)) {
-        throw new DOMException("Stale camera device publication", "AbortError");
-      }
+      this.#onDevices(EMPTY_DEVICES, this.#activeDeviceId, true);
+      assertLive();
       this.#installDeviceChange();
       this.#schedule(0);
       void this.#enumerateDevices();
-    } catch (error) {
-      stopStream(stream);
-      if (stream !== null && this.#stream === stream) {
-        this.#stream = null;
-        this.#video.srcObject = null;
-      }
-      throw error;
     } finally {
       if (this.#startupAbort === startupAbort) {
         this.#startupAbort = null;
@@ -603,11 +609,14 @@ export class CameraController<Result> {
     if (context === null) {
       throw new DOMException("Canvas unavailable", "NotSupportedError");
     }
-    context.drawImage(this.#video, 0, 0, 1, 1);
-    const bitmap = await createImageBitmap(canvas);
-    bitmap.close();
-    canvas.width = 0;
-    canvas.height = 0;
+    try {
+      context.drawImage(this.#video, 0, 0, 1, 1);
+      const bitmap = await createImageBitmap(canvas);
+      bitmap.close();
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 
   #isStale(epoch: number, stream?: MediaStream): boolean {
@@ -645,19 +654,25 @@ export class CameraController<Result> {
   }
 
   async #enumerateDevices(): Promise<void> {
+    // Enumeration belongs to a stream and the latest devicechange request,
+    // independent of the frame epochs used for zoom, torch and rotation.
+    this.#enumerationAbort?.abort();
     if (
       document.visibilityState !== "visible" ||
       typeof navigator.mediaDevices.enumerateDevices !== "function"
     ) {
+      this.#onDevices(EMPTY_DEVICES, this.#activeDeviceId);
       return;
     }
-    const epoch = this.#epoch;
-    const stream = this.#stream;
+    const request = new AbortController();
+    this.#enumerationAbort = request;
     try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      if (stream === null || this.#isStale(epoch, stream)) {
-        return;
-      }
+      const devices = await withCancellableTimeout(
+        () => navigator.mediaDevices.enumerateDevices(),
+        ENUMERATION_TIMEOUT_MS,
+        request.signal,
+      );
+      if (request.signal.aborted) return;
       const seen = new Set<string>();
       const cameras = devices.filter((device) => {
         if (
@@ -672,9 +687,11 @@ export class CameraController<Result> {
       });
       this.#onDevices(Object.freeze(cameras), this.#activeDeviceId);
     } catch {
-      if (stream !== null && !this.#isStale(epoch, stream)) {
+      if (!request.signal.aborted) {
         this.#onDevices(EMPTY_DEVICES, this.#activeDeviceId);
       }
+    } finally {
+      if (this.#enumerationAbort === request) this.#enumerationAbort = null;
     }
   }
 
@@ -690,7 +707,9 @@ export class CameraController<Result> {
   }
 
   #schedule(delay: number): void {
-    if (this.#stream === null || this.#suspended || this.#inFlight) {
+    // A cancelled presentation or resize can settle while a constraint
+    // is still changing the track. Resume only after its settings settle.
+    if (this.#stream === null || this.#suspended || this.#inFlight || this.#adjusting) {
       return;
     }
     if (this.#timer !== null) {
@@ -703,25 +722,14 @@ export class CameraController<Result> {
   }
 
   async #capture(): Promise<void> {
-    if (this.#inFlight || this.#stream === null || this.#suspended) {
+    if (this.#inFlight || this.#stream === null || this.#suspended || this.#startupAbort !== null) {
       return;
     }
     const started = performance.now();
     const epoch = this.#epoch;
-    const inputWidth = this.#video.videoWidth;
-    const inputHeight = this.#video.videoHeight;
-    if (inputWidth === 0 || inputHeight === 0) {
-      this.#schedule(FRAME_INTERVAL_MS);
-      return;
-    }
-    if (
-      inputWidth > MAX_INPUT_AXIS ||
-      inputHeight > MAX_INPUT_AXIS ||
-      inputWidth * inputHeight > MAX_INPUT_PIXELS
-    ) {
-      this.#advanceEpoch();
-      this.#teardownStream();
-      this.#onProblem("camera-could-not-start");
+    const track = this.#stream.getVideoTracks()[0];
+    if (track === undefined || trackEnded(track)) {
+      this.#cameraStopped();
       return;
     }
     if (this.#decodeJob !== null) {
@@ -733,19 +741,7 @@ export class CameraController<Result> {
       return;
     }
 
-    const scale = Math.min(1, MAX_CAPTURE_AXIS / Math.max(inputWidth, inputHeight));
-    const width = Math.max(1, Math.floor(inputWidth * scale));
-    const height = Math.max(1, Math.floor(inputHeight * scale));
-    this.#captureCanvas.width = width;
-    this.#captureCanvas.height = height;
-    const context = this.#captureCanvas.getContext("2d", { alpha: false });
-    if (context === null) {
-      this.#onProblem("reader-stopped");
-      return;
-    }
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-
+    let context: CanvasRenderingContext2D | null = null;
     let bitmap: ImageBitmap | null = null;
     let submitted: Promise<CameraDecodeResponse<Result>> | null = null;
     let dispatch: CameraDispatch<Result> | null = null;
@@ -758,24 +754,53 @@ export class CameraController<Result> {
       // arming the per-frame deadline so a slow start is not misread as a
       // stopped reader; readiness failure still lands in the catch below.
       await this.#decoder.ready();
-      if (epoch !== this.#epoch || this.#stream === null || this.#suspended) {
+      if (this.#isStale(epoch)) return;
+      // Wait after reader startup so the presentation we observe is the
+      // one drawn below. A frozen preview is a camera failure, not a reason
+      // to keep reading the same bitmap or restart a healthy worker.
+      let presented: number;
+      try {
+        presented = await withCancellableTimeout(
+          (signal) => nextPresentation(this.#video, track, this.#presentedFrames, FRAME_INTERVAL_MS, signal),
+          PRESENTATION_TIMEOUT_MS,
+          frameAbort.signal,
+        );
+      } catch {
+        if (!this.#isStale(epoch)) this.#cameraStopped();
         return;
       }
+      if (this.#isStale(epoch)) return;
+      this.#presentedFrames = presented;
+      const inputWidth = this.#video.videoWidth;
+      const inputHeight = this.#video.videoHeight;
+      if (
+        inputWidth > MAX_INPUT_AXIS ||
+        inputHeight > MAX_INPUT_AXIS ||
+        inputWidth * inputHeight > MAX_INPUT_PIXELS
+      ) {
+        this.#advanceEpoch();
+        this.#teardownStream();
+        this.#onProblem("camera-could-not-start");
+        return;
+      }
+      const scale = Math.min(1, MAX_CAPTURE_AXIS / Math.max(inputWidth, inputHeight));
+      const width = Math.max(1, Math.floor(inputWidth * scale));
+      const height = Math.max(1, Math.floor(inputHeight * scale));
+      this.#captureCanvas.width = width;
+      this.#captureCanvas.height = height;
+      context = this.#captureCanvas.getContext("2d", { alpha: false });
+      if (context === null) throw new DOMException("Canvas unavailable", "NotSupportedError");
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
       context.drawImage(this.#video, 0, 0, width, height);
       // createImageBitmap has no abort support; bound the wait so a stalled
       // capture fails like a stuck decode instead of freezing the scan loop
       // with the camera live, and close a bitmap delivered after the deadline.
       bitmap = await withCancellableTimeout(
-        async (signal) => {
-          const captured = await createImageBitmap(this.#captureCanvas);
-          if (signal.aborted) {
-            captured.close();
-            throw abortReason(signal);
-          }
-          return captured;
-        },
+        () => createImageBitmap(this.#captureCanvas),
         ATTEMPT_TIMEOUT_MS,
         frameAbort.signal,
+        (captured) => captured.close(),
       );
       context.clearRect(0, 0, width, height);
       const ownedBitmap = bitmap;
@@ -796,10 +821,17 @@ export class CameraController<Result> {
       if (epoch !== this.#epoch || response.epoch !== epoch) {
         return;
       }
+      if (trackEnded(track)) {
+        this.#cameraStopped();
+        return;
+      }
+      if (track.muted) {
+        this.#pendingFrame = null;
+        return;
+      }
       dispatch = this.#handleResponse(response);
     } catch {
       bitmap?.close();
-      context.clearRect(0, 0, width, height);
       this.#pendingFrame = null;
       if (submitted !== null) {
         // The worker may still hold this job even though the frame settled;
@@ -821,7 +853,7 @@ export class CameraController<Result> {
         this.#frameAbort = null;
       }
       this.#inFlight = false;
-      context.clearRect(0, 0, width, height);
+      context?.clearRect(0, 0, this.#captureCanvas.width, this.#captureCanvas.height);
       if (this.#stream === null || this.#suspended) {
         this.#clearCanvas();
       } else {
@@ -912,7 +944,20 @@ export class CameraController<Result> {
     return this.#epoch;
   }
 
+  #cameraStopped(): void {
+    this.#advanceEpoch();
+    this.#teardownStream();
+    this.#onProblem("camera-stopped");
+  }
+
   #teardownStream(): void {
+    this.#streamAbort?.abort();
+    this.#streamAbort = null;
+    this.#enumerationAbort?.abort();
+    this.#enumerationAbort = null;
+    this.#adjusting = false;
+    this.#zoomTarget = null;
+    this.#zoomTask = null;
     if (this.#deviceChangeInstalled) {
       if (typeof navigator.mediaDevices.removeEventListener === "function") {
         navigator.mediaDevices.removeEventListener("devicechange", this.#onDeviceChange);
@@ -921,6 +966,9 @@ export class CameraController<Result> {
     }
     stopStream(this.#stream);
     this.#stream = null;
+    // A mute, resize or constraint change invalidates the match, but the
+    // same frame can still be on screen. Only a new stream restarts its count.
+    this.#presentedFrames = 0;
     this.#activeDeviceId = null;
     this.#video.pause();
     this.#video.srcObject = null;
@@ -939,8 +987,7 @@ export class CameraController<Result> {
     if (document.visibilityState !== "visible" || this.#stream === null || this.#suspended) {
       return;
     }
-    this.#advanceEpoch();
-    this.#schedule(0);
+    this.#invalidateObservations();
     void this.#enumerateDevices();
   };
 

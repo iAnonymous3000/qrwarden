@@ -31,10 +31,19 @@ class CanvasDouble {
 class VideoDouble extends EventTarget {
   videoWidth = 640;
   videoHeight = 480;
+  readyState = 4;
+  paused = false;
+  get currentTime(): number {
+    return performance.now() / 1000;
+  }
+  readonly getVideoPlaybackQuality = vi.fn(() => ({
+    totalVideoFrames: Math.floor(this.currentTime * 30) + 1,
+    droppedVideoFrames: 0,
+  }));
   muted = false;
   playsInline = false;
   srcObject: MediaProvider | null = null;
-  readonly play = vi.fn(async () => undefined);
+  readonly play = vi.fn<() => Promise<void>>(async () => undefined);
   readonly pause = vi.fn();
   readonly #listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
 
@@ -68,6 +77,8 @@ class VideoDouble extends EventTarget {
 }
 
 class TrackDouble extends EventTarget {
+  readyState: MediaStreamTrackState = "live";
+  muted = false;
   readonly stop = vi.fn();
   readonly settings: {
     deviceId: string;
@@ -127,6 +138,58 @@ function bitmapDouble(): BitmapDouble {
     height: 1,
     close: vi.fn<() => void>(),
   };
+}
+
+function installFrameCallbacks(video: VideoDouble) {
+  let next = 0;
+  const callbacks = new Map<number, VideoFrameRequestCallback>();
+  Object.assign(video, {
+    requestVideoFrameCallback: (callback: VideoFrameRequestCallback) => {
+      callbacks.set(++next, callback);
+      return next;
+    },
+    cancelVideoFrameCallback: (id: number) => callbacks.delete(id),
+  });
+  return {
+    pending: () => callbacks.size,
+    present: (presentedFrames: number) => {
+      expect(callbacks.size).toBe(1);
+      const [id, callback] = [...callbacks][0]!;
+      callbacks.delete(id);
+      callback(performance.now(), { presentedFrames } as VideoFrameCallbackMetadata);
+    },
+  };
+}
+
+function returnStableSymbol(harness: Harness): void {
+  harness.decoder.decodeCameraFrame.mockImplementation(async (
+    bitmap: ImageBitmap,
+    request: { readonly epoch: number; readonly width: number; readonly height: number },
+  ): Promise<CameraDecodeResponse<string>> => {
+    bitmap.close();
+    return {
+      ...request,
+      kind: "detections",
+      detections: [{
+        originalIndex: 0,
+        result: "a",
+        interpretation: {
+          contentType: "Text",
+          decoding: { kind: "text", text: "a", encoding: "utf-8", eci: null },
+        },
+        fingerprint: {
+          format: "QRCode", symbologyIdentifier: "]Q1", symbolVersion: 1, hasECI: false,
+          bytesECI: { byteLength: 4, hex: "5d513161" },
+          rawBytes: { byteLength: 1, hex: "61" },
+          sequenceSize: -1, sequenceIndex: -1, sequenceId: "",
+        },
+        position: {
+          topLeft: { x: 50, y: 50 }, topRight: { x: 130, y: 50 },
+          bottomLeft: { x: 50, y: 130 }, bottomRight: { x: 130, y: 130 },
+        },
+      }],
+    };
+  });
 }
 
 function deferred<T>(): {
@@ -352,7 +415,7 @@ describe("CameraController lifecycle", () => {
       torch: true,
       torchEnabled: false,
     });
-    expect(harness.onDevices).toHaveBeenNthCalledWith(1, [], "front");
+    expect(harness.onDevices).toHaveBeenNthCalledWith(1, [], "front", true);
     expect(harness.onDevices).toHaveBeenNthCalledWith(
       2,
       [
@@ -496,6 +559,20 @@ describe("CameraController lifecycle", () => {
     expect(lateTrack.stop).toHaveBeenCalledOnce();
   });
 
+  it("releases a granted stream when cancelled between permission and attachment", async () => {
+    const harness = createHarness();
+    const permission = deferred<MediaStream>();
+    harness.mediaDevices.getUserMedia.mockReturnValueOnce(permission.promise);
+    const starting = harness.controller.start();
+    permission.resolve(harness.stream);
+    await Promise.resolve();
+    harness.controller.cancel();
+    await starting;
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(harness.video.play).not.toHaveBeenCalled();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+  });
+
   it("keeps camera startup alive when the viewport changes before metadata is ready", async () => {
     const harness = createHarness();
     const { starting } = await beginMetadataWait(harness);
@@ -513,6 +590,80 @@ describe("CameraController lifecycle", () => {
     expect(harness.video.srcObject).toBe(harness.stream);
     expect(harness.onProblem).not.toHaveBeenCalled();
     harness.controller.cancel();
+  });
+
+  it.each(["timeout", "cancel", "hidden", "ended"] as const)(
+    "settles stalled playback on %s and ignores late playback",
+    async (reason) => {
+      const harness = createHarness();
+      const playback = deferred<void>();
+      harness.video.play.mockReturnValueOnce(playback.promise);
+      const starting = harness.controller.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.video.play).toHaveBeenCalledOnce();
+      if (reason === "timeout") {
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(harness.track.stop).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+      } else if (reason === "cancel") {
+        harness.controller.cancel();
+      } else if (reason === "hidden") {
+        harness.controller.suspend();
+      } else {
+        harness.track.dispatchEvent(new Event("ended"));
+      }
+      await starting;
+      expect(harness.track.stop).toHaveBeenCalledOnce();
+      expect(harness.video.srcObject).toBeNull();
+      expect(harness.controller.active).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      playback.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.createBitmap).not.toHaveBeenCalled();
+      expect(harness.onDevices).not.toHaveBeenCalled();
+      if (reason === "cancel") expect(harness.onProblem).not.toHaveBeenCalled();
+      else expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith(
+        reason === "hidden" ? "camera-paused" : "camera-could-not-start",
+      );
+    },
+  );
+
+  it("rejects an already ended track before attempting playback", async () => {
+    const harness = createHarness();
+    harness.track.readyState = "ended";
+    await harness.controller.start();
+    expect(harness.video.play).not.toHaveBeenCalled();
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-could-not-start");
+  });
+
+  it("ends the metadata wait immediately if the track is lost", async () => {
+    const harness = createHarness();
+    const { starting } = await beginMetadataWait(harness);
+    harness.track.dispatchEvent(new Event("ended"));
+    await starting;
+    expectNoMetadataListeners(harness.video);
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(harness.onDevices).not.toHaveBeenCalled();
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-could-not-start");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("checks the track again after the probe before publishing any settings", async () => {
+    const harness = createHarness();
+    const probe = deferred<BitmapDouble>();
+    harness.createBitmap.mockReturnValueOnce(probe.promise);
+    const starting = harness.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    harness.track.readyState = "ended";
+    const bitmap = bitmapDouble();
+    probe.resolve(bitmap);
+    await starting;
+    expect(bitmap.close).toHaveBeenCalledOnce();
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(harness.onDevices).not.toHaveBeenCalled();
+    expect(harness.onCapabilities).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ zoom: null }));
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-could-not-start");
   });
 
   it("does not publish stale startup state when cancelled during the capture probe", async () => {
@@ -556,8 +707,8 @@ describe("CameraController lifecycle", () => {
       "devicechange",
       expect.any(Function),
     );
-    expect(vi.getTimerCount()).toBe(1);
-    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "front");
+    expect(vi.getTimerCount()).toBe(2); // frame loop and enumeration deadline
+    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "front", true);
 
     harness.controller.cancel();
     expect(harness.removeDeviceListener).toHaveBeenCalledWith(
@@ -568,7 +719,7 @@ describe("CameraController lifecycle", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "front");
+    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "front", true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -586,7 +737,7 @@ describe("CameraController lifecycle", () => {
     await harness.controller.switchDevice("rear");
 
     expect(harness.video.srcObject).toBe(rearStream);
-    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "rear");
+    expect(harness.onDevices).toHaveBeenCalledExactlyOnceWith([], "rear", true);
 
     enumeration.resolve([mediaDevice("front"), mediaDevice("rear")]);
     await Promise.resolve();
@@ -599,6 +750,59 @@ describe("CameraController lifecycle", () => {
       ],
       "rear",
     );
+    harness.controller.cancel();
+  });
+
+  it("keeps slow device enumeration across rotation, torch and zoom changes", async () => {
+    const harness = createHarness();
+    const enumeration = deferred<MediaDeviceInfo[]>();
+    harness.mediaDevices.enumerateDevices.mockReturnValueOnce(enumeration.promise);
+    await harness.controller.start();
+    harness.controller.orientationChanged();
+    await harness.controller.setTorch(true);
+    await harness.controller.setZoom(2);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalled();
+    const devices = [mediaDevice("front"), mediaDevice("rear")];
+    enumeration.resolve(devices);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onDevices).toHaveBeenLastCalledWith(devices, "front");
+    harness.controller.cancel();
+  });
+
+  it("ignores obsolete lists from a prior devicechange or stream", async () => {
+    const harness = createHarness();
+    const prior = deferred<MediaDeviceInfo[]>();
+    const next = deferred<MediaDeviceInfo[]>();
+    harness.mediaDevices.enumerateDevices.mockReturnValueOnce(prior.promise)
+      .mockReturnValueOnce(next.promise);
+    await harness.controller.start();
+    harness.mediaDevices.dispatchEvent(new Event("devicechange"));
+    prior.reject(new Error("old enumeration"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onDevices).toHaveBeenCalledOnce();
+    harness.mediaDevices.getUserMedia.mockResolvedValueOnce(streamFor(new TrackDouble("rear")));
+    await harness.controller.switchDevice("rear");
+    harness.onDevices.mockClear();
+    next.resolve([mediaDevice("obsolete")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onDevices).not.toHaveBeenCalled();
+    harness.controller.cancel();
+  });
+
+  it("releases a waiting picker after enumeration stalls without interrupting scanning", async () => {
+    const harness = createHarness();
+    const enumeration = deferred<MediaDeviceInfo[]>();
+    harness.mediaDevices.enumerateDevices.mockReturnValueOnce(enumeration.promise);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(harness.onDevices).toHaveBeenLastCalledWith([], "front");
+    expect(harness.controller.active).toBe(true);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalled();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    enumeration.resolve([mediaDevice("late")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onDevices).toHaveBeenCalledTimes(2);
     harness.controller.cancel();
   });
 
@@ -660,6 +864,195 @@ describe("CameraController lifecycle", () => {
     await Promise.resolve();
     expect(harness.mediaDevices.enumerateDevices).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("CameraController presentation stability", () => {
+  it("waits for two distinct presentations, even well below the scanner's polling rate", async () => {
+    const harness = createHarness();
+    returnStableSymbol(harness);
+    const frames = installFrameCallbacks(harness.video);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    frames.present(7);
+    await vi.advanceTimersByTimeAsync(500);
+    frames.present(7);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(harness.video.getVideoPlaybackQuality).not.toHaveBeenCalled();
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    expect(harness.onAccepted).not.toHaveBeenCalled();
+    frames.present(8);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledTimes(2);
+    expect(harness.onAccepted).toHaveBeenCalledOnce();
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(frames.pending()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores elapsed playback time and dropped frames when callbacks are unavailable", async () => {
+    const harness = createHarness();
+    returnStableSymbol(harness);
+    const quality = harness.video.getVideoPlaybackQuality;
+    quality.mockReturnValue({ totalVideoFrames: 14, droppedVideoFrames: 1 });
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(500);
+    quality.mockReturnValue({ totalVideoFrames: 17, droppedVideoFrames: 4 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(harness.video.currentTime).toBeGreaterThan(1);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    expect(harness.onAccepted).not.toHaveBeenCalled();
+    quality.mockReturnValue({ totalVideoFrames: 18, droppedVideoFrames: 4 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(harness.onAccepted).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops safely when the player supplies no evidence of new frames", async () => {
+    const harness = createHarness();
+    harness.video.getVideoPlaybackQuality.mockImplementation(() => {
+      throw new DOMException("Unavailable", "NotSupportedError");
+    });
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).not.toHaveBeenCalled();
+    expect(harness.track.stop).toHaveBeenCalledOnce();
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-stopped");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps cancelled callbacks and resize events from restarting midway through a zoom", async () => {
+    const harness = createHarness();
+    const frames = installFrameCallbacks(harness.video);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.pending()).toBe(1);
+    const constraint = deferred<void>();
+    harness.track.applyConstraints.mockReturnValueOnce(constraint.promise);
+    const zoom = harness.controller.setZoom(2);
+    harness.controller.orientationChanged();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(frames.pending()).toBe(0);
+    harness.track.settings.zoom = 2;
+    constraint.resolve();
+    await expect(zoom).resolves.toBe(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.pending()).toBe(1);
+    frames.present(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    harness.controller.cancel();
+  });
+
+  it.each(["mute", "zoom", "torch", "resize", "devicechange"] as const)(
+    "does not reuse the last displayed frame after %s on the same stream",
+    async (change) => {
+      const harness = createHarness();
+      returnStableSymbol(harness);
+      const quality = harness.video.getVideoPlaybackQuality;
+      quality.mockReturnValue({ totalVideoFrames: 7, droppedVideoFrames: 0 });
+      await harness.controller.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+
+      if (change === "mute") {
+        harness.track.muted = true;
+        harness.track.dispatchEvent(new Event("mute"));
+        await vi.advanceTimersByTimeAsync(1_000);
+        harness.track.muted = false;
+        harness.track.dispatchEvent(new Event("unmute"));
+      } else if (change === "zoom") await harness.controller.setZoom(2);
+      else if (change === "torch") await harness.controller.setTorch(true);
+      else if (change === "resize") harness.controller.orientationChanged();
+      else harness.mediaDevices.dispatchEvent(new Event("devicechange"));
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+      quality.mockReturnValue({ totalVideoFrames: 8, droppedVideoFrames: 0 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledTimes(2);
+      expect(harness.onAccepted).not.toHaveBeenCalled();
+      quality.mockReturnValue({ totalVideoFrames: 9, droppedVideoFrames: 0 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(harness.onAccepted).toHaveBeenCalledOnce();
+      expect(harness.onProblem).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("starts a fresh presentation count when the camera stream changes", async () => {
+    const harness = createHarness();
+    returnStableSymbol(harness);
+    const frames = installFrameCallbacks(harness.video);
+    await harness.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    frames.present(7);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+    harness.mediaDevices.getUserMedia.mockResolvedValueOnce(streamFor(new TrackDouble("rear")));
+    await harness.controller.switchDevice("rear");
+    await vi.advanceTimersByTimeAsync(0);
+    frames.present(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledTimes(2);
+    expect(harness.onAccepted).not.toHaveBeenCalled();
+    frames.present(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.onAccepted).toHaveBeenCalledOnce();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    expect(frames.pending()).toBe(0);
+  });
+
+  it.each(["frozen", "paused", "muted", "empty", "unready"] as const)(
+    "stops a %s preview without restarting the reader",
+    async (state) => {
+      const harness = createHarness();
+      returnStableSymbol(harness);
+      await harness.controller.start();
+      await vi.advanceTimersByTimeAsync(0);
+      if (state === "frozen") {
+        harness.video.getVideoPlaybackQuality.mockReturnValue({ totalVideoFrames: 1, droppedVideoFrames: 0 });
+      } else if (state === "paused") harness.video.paused = true;
+      else if (state === "muted") {
+        harness.track.muted = true;
+        harness.track.dispatchEvent(new Event("mute"));
+      } else if (state === "empty") harness.video.videoWidth = 0;
+      else harness.video.readyState = 1;
+      await vi.advanceTimersByTimeAsync(5_200);
+      expect(harness.decoder.decodeCameraFrame).toHaveBeenCalledOnce();
+      expect(harness.decoder.restart).not.toHaveBeenCalled();
+      expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-stopped");
+      expect(harness.onAccepted).not.toHaveBeenCalled();
+      expect(harness.track.stop).toHaveBeenCalledOnce();
+      expect(harness.video.srcObject).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it.each(["timeout", "hidden", "cancel", "ended"] as const)(
+    "cancels an outstanding presentation callback on %s",
+    async (reason) => {
+      const harness = createHarness();
+      const frames = installFrameCallbacks(harness.video);
+      await harness.controller.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frames.pending()).toBe(1);
+      if (reason === "timeout") await vi.advanceTimersByTimeAsync(5_000);
+      else if (reason === "hidden") harness.controller.suspend();
+      else if (reason === "cancel") harness.controller.cancel();
+      else harness.track.dispatchEvent(new Event("ended"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frames.pending()).toBe(0);
+      expect(harness.decoder.decodeCameraFrame).not.toHaveBeenCalled();
+      expect(harness.decoder.restart).not.toHaveBeenCalled();
+      expect(harness.track.stop).toHaveBeenCalledOnce();
+      if (reason === "cancel") expect(harness.onProblem).not.toHaveBeenCalled();
+      else expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith(
+        reason === "hidden" ? "camera-paused" : "camera-stopped",
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 });
 
 describe("CameraController timeout and constraints", () => {
@@ -972,6 +1365,72 @@ describe("CameraController timeout and constraints", () => {
     harness.controller.cancel();
   });
 
+  it("coalesces rapid input into one task and applies the final zoom after a slow setting", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const constraint = deferred<void>();
+    harness.track.applyConstraints.mockImplementationOnce(async () => {
+      await constraint.promise;
+      harness.track.settings.zoom = 1.5;
+    });
+    const task = harness.controller.setZoom(1.5);
+    for (const target of [2, 2.5, 4, 3]) {
+      await vi.advanceTimersByTimeAsync(50);
+      expect(harness.controller.setZoom(target)).toBe(task);
+      expect(harness.controller.pendingZoom).toBe(target);
+    }
+    expect(harness.track.applyConstraints).toHaveBeenCalledOnce();
+    constraint.resolve();
+    await expect(task).resolves.toBe(3);
+    expect(harness.track.applyConstraints.mock.calls).toEqual([
+      [{ advanced: [{ zoom: 1.5 }] }], [{ advanced: [{ zoom: 3 }] }],
+    ]);
+    expect(harness.controller.pendingZoom).toBeNull();
+    expect(harness.onCapabilities).toHaveBeenLastCalledWith(expect.objectContaining({ zoomValue: 3 }));
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.decoder.decodeCameraFrame).toHaveBeenCalled();
+    harness.controller.cancel();
+  });
+
+  it("reports only the final zoom failure and returns the device's actual setting", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const constraint = deferred<void>();
+    harness.track.applyConstraints.mockReturnValueOnce(constraint.promise).mockResolvedValueOnce(undefined);
+    const task = harness.controller.setZoom(2);
+    harness.controller.setZoom(3);
+    constraint.reject(new Error("unsupported"));
+    await expect(task).resolves.toBe(1);
+    expect(harness.controller.pendingZoom).toBeNull();
+    expect(harness.track.applyConstraints).toHaveBeenCalledTimes(2);
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("zoom-unavailable");
+    harness.controller.cancel();
+  });
+
+  it("abandons a queued zoom when switching devices, including late track changes", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const constraint = deferred<void>();
+    harness.track.applyConstraints.mockReturnValueOnce(constraint.promise);
+    const task = harness.controller.setZoom(2);
+    harness.controller.setZoom(3);
+    const rear = new TrackDouble("rear");
+    harness.mediaDevices.getUserMedia.mockResolvedValueOnce(streamFor(rear));
+    await harness.controller.switchDevice("rear");
+    await expect(task).resolves.toBeNull();
+    expect(harness.controller.pendingZoom).toBeNull();
+    harness.onCapabilities.mockClear();
+    constraint.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.track.applyConstraints).toHaveBeenCalledOnce();
+    expect(rear.applyConstraints).not.toHaveBeenCalled();
+    expect(harness.onCapabilities).not.toHaveBeenCalled();
+    expect(harness.onProblem).not.toHaveBeenCalled();
+    harness.controller.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("reads back both controls if the device silently skips an advanced constraint", async () => {
     const harness = createHarness();
     await harness.controller.start();
@@ -1085,6 +1544,26 @@ describe("CameraController timeout and constraints", () => {
     expect(recoveryTrack.stop).toHaveBeenCalledOnce();
   });
 
+  it("recovers the previous device if the replacement ends before playback starts", async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const rear = new TrackDouble("rear");
+    const recovery = streamFor(new TrackDouble("front"));
+    harness.mediaDevices.getUserMedia.mockResolvedValueOnce(streamFor(rear)).mockResolvedValueOnce(recovery);
+    const playback = deferred<void>();
+    harness.video.play.mockReturnValueOnce(playback.promise);
+    const switching = harness.controller.switchDevice("rear");
+    await vi.advanceTimersByTimeAsync(0);
+    rear.dispatchEvent(new Event("ended"));
+    await switching;
+    playback.reject(new Error("stale"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rear.stop).toHaveBeenCalledOnce();
+    expect(harness.video.srcObject).toBe(recovery);
+    expect(harness.onProblem).toHaveBeenCalledExactlyOnceWith("camera-switch-unavailable");
+    harness.controller.cancel();
+  });
+
   it("keeps scanning when torch toggles during a slow decode", async () => {
     const harness = createHarness();
     const { resolveDecode, epoch } = await beginSlowDecode(harness);
@@ -1161,6 +1640,7 @@ describe("CameraController timeout and constraints", () => {
     const detections = [100, 400].map((x, index) => ({
       originalIndex: index,
       result: String(index),
+      interpretation: { contentType: "Text", reason: "unsupported-format" },
       fingerprint: {
         format: "QRCode", symbologyIdentifier: "]Q1", symbolVersion: 1, hasECI: false,
         bytesECI: { byteLength: 4, hex: `5d51313${index}` },

@@ -103,7 +103,8 @@ function offersImage(view: View): boolean {
 }
 
 interface CameraUi {
-  readonly devices: readonly MediaDeviceInfo[];
+  readonly devices: readonly Pick<MediaDeviceInfo, "deviceId" | "label">[];
+  readonly awaitingDevices: boolean;
   readonly activeDeviceId: string | null;
   readonly zoom: { readonly min: number; readonly max: number; readonly step: number } | null;
   readonly zoomValue: number;
@@ -117,6 +118,7 @@ interface CameraUi {
 
 const EMPTY_CAMERA_UI: CameraUi = Object.freeze({
   devices: Object.freeze([]),
+  awaitingDevices: false,
   activeDeviceId: null,
   zoom: null,
   zoomValue: 1,
@@ -214,6 +216,7 @@ export function App(props: AppProps) {
   const installRef = useRef<HTMLButtonElement>(null);
   const [cameraUi, setCameraUi] = useState<CameraUi>(EMPTY_CAMERA_UI);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraPickerRef = useRef<HTMLSelectElement>(null);
   const cameraRef = useRef<CameraController<DetectionResult> | null>(null);
   const cameraTaskCount = useRef(0);
   const cameraTaskGeneration = useRef(0);
@@ -292,7 +295,8 @@ export function App(props: AppProps) {
   // A camera task must never disable the control that started it: removing a
   // focused element from the tab order blurs it, stranding keyboard and screen
   // reader users mid-adjustment with no way back. The controls stay enabled
-  // and focusable, and overlapping camera work is rejected here instead. The
+  // and focusable. The slider can update its own pending target, while
+  // overlapping operations on other controls are rejected. The
   // forced re-render snaps a controlled select or slider back to the value the
   // camera actually committed, so a rejected gesture cannot desync the DOM.
   const rejectWhileCameraTaskInFlight = (): boolean => {
@@ -735,25 +739,27 @@ export function App(props: AppProps) {
           }));
         }
       },
-      onDevices: (devices, activeDeviceId) => {
+      onDevices: (devices, activeDeviceId, enumerating = false) => {
         if (!ownsView()) return;
-        setCameraUi((current) => {
-          // The controller blanks the device list while a new stream starts so
-          // choices from the previous stream cannot be acted on. The picker
-          // only renders above one device, so accepting that blank list
-          // mid-switch would unmount the very control the user just operated
-          // and drop keyboard focus to the document body. Hold the previous
-          // choices until fresh enumeration replaces them; the active id below
-          // still updates immediately, so the picker never shows a stale
-          // selection.
-          const switching = cameraTaskCount.current > 0;
-          const retain = switching && devices.length === 0 && current.devices.length > 0;
-          return {
-            ...current,
-            devices: retain ? current.devices : devices,
-            activeDeviceId,
-          };
-        });
+        // Losing the last alternative removes the picker. Move focus before
+        // it disappears, unless the user has already moved to another control.
+        if (!enumerating && devices.length <= 1 && cameraPickerRef.current !== null &&
+            cameraPickerRef.current === document.activeElement) {
+          viewHeadingRef.current?.focus();
+        }
+        // Assign fallback numbers from the full list. Filtering to the active
+        // camera during a switch must not rename it while the picker has focus.
+        setCameraUi((current) => ({
+          ...current,
+          awaitingDevices: enumerating && (current.awaitingDevices || current.devices.length > 1),
+          devices: enumerating
+            ? current.devices.filter((device) => device.deviceId === activeDeviceId)
+            : devices.map(({ deviceId, label }, index) => ({
+                deviceId,
+                label: label.trim() || `${COPY.cameraSelectLabel} ${index + 1}`,
+              })),
+          activeDeviceId,
+        }));
       },
       onCapabilities: (capabilities) => {
         if (!ownsView()) return;
@@ -865,6 +871,7 @@ export function App(props: AppProps) {
       ? COPY.backToScanner
       : COPY.backToReview;
   const cameraTaskBusy = cameraTaskCount.current > 0;
+  const zoomValue = cameraRef.current?.pendingZoom ?? cameraUi.zoomValue;
   // The visible workflow controls the affordance; the client rechecks the
   // full synchronous idle predicate before sending activation coordination.
   const updateInstall = presentUpdateInstall({
@@ -1141,14 +1148,16 @@ export function App(props: AppProps) {
               </span>
             </p>
             <div class="camera-controls" aria-busy={cameraTaskBusy}>
-              {cameraUi.devices.length > 1 ? (
+              {cameraUi.devices.length > 1 || cameraUi.awaitingDevices ? (
                 <label>
                   {COPY.cameraSelectLabel}
                   <select
+                    ref={cameraPickerRef}
                     value={cameraUi.activeDeviceId ?? ""}
                     disabled={locked}
+                    aria-busy={cameraUi.awaitingDevices}
                     onChange={(event) => {
-                      if (rejectWhileCameraTaskInFlight()) return;
+                      if (!canInteract() || cameraUi.awaitingDevices || rejectWhileCameraTaskInFlight()) return;
                       const task = cameraRef.current?.switchDevice(event.currentTarget.value);
                       if (task !== undefined) trackCameraTask(task);
                     }}
@@ -1160,9 +1169,9 @@ export function App(props: AppProps) {
                         {COPY.cameraSelectedAutomatically}
                       </option>
                     ) : null}
-                    {cameraUi.devices.map((device, index) => (
+                    {cameraUi.devices.map((device) => (
                       <option value={device.deviceId} key={device.deviceId}>
-                        {device.label || `${COPY.cameraSelectLabel} ${index + 1}`}
+                        {device.label}
                       </option>
                     ))}
                   </select>
@@ -1173,7 +1182,7 @@ export function App(props: AppProps) {
                   <span class="camera-control-label">
                     {COPY.zoomLabel}{" "}
                     <output aria-hidden="true">
-                      {Math.round(cameraUi.zoomValue * 10) / 10}×
+                      {Math.round(zoomValue * 10) / 10}×
                     </output>
                   </span>
                   <input
@@ -1183,12 +1192,15 @@ export function App(props: AppProps) {
                     min={cameraUi.zoom.min}
                     max={cameraUi.zoom.max}
                     step={cameraUi.zoom.step}
-                    value={cameraUi.zoomValue}
+                    value={zoomValue}
                     onInput={(event) => {
-                      if (rejectWhileCameraTaskInFlight()) return;
-                      const value = event.currentTarget.valueAsNumber;
-                      const task = cameraRef.current?.setZoom(value);
-                      if (task !== undefined) trackCameraTask(task);
+                      const camera = cameraRef.current;
+                      if (!canInteract() || camera === null) return;
+                      const updating = camera.pendingZoom !== null;
+                      if (!updating && rejectWhileCameraTaskInFlight()) return;
+                      const task = camera.setZoom(event.currentTarget.valueAsNumber);
+                      if (updating) setCameraTaskRevision((current) => current + 1);
+                      else trackCameraTask(task);
                     }}
                   />
                 </label>
@@ -1200,7 +1212,7 @@ export function App(props: AppProps) {
                   disabled={locked}
                   aria-pressed={cameraUi.torchEnabled}
                   onClick={() => {
-                    if (rejectWhileCameraTaskInFlight()) return;
+                    if (!canInteract() || rejectWhileCameraTaskInFlight()) return;
                     const enabled = !cameraUi.torchEnabled;
                     const task = cameraRef.current?.setTorch(enabled);
                     if (task !== undefined) trackCameraTask(task);

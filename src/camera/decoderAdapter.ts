@@ -20,9 +20,9 @@ function supportedDetection(result: DecodeResult): DetectionResult {
     hasECI: result.hasECI,
     bytesECI: result.bytesECI,
     rawBytes: result.rawBytes,
-    sequenceSize: -1,
-    sequenceIndex: -1,
-    sequenceId: "",
+    sequenceSize: result.structuredAppend?.size ?? -1,
+    sequenceIndex: result.structuredAppend?.index ?? -1,
+    sequenceId: result.structuredAppend?.id ?? "",
   });
   return Object.freeze({
     kind: "supported" as const,
@@ -35,12 +35,11 @@ function supportedDetection(result: DecodeResult): DetectionResult {
 function adaptDetection(
   detection: DetectionResult,
 ): CameraDecodedDetection<DetectionResult> {
+  const interpretation = detection.kind === "supported" ? detection.result : detection;
   return Object.freeze({
     fingerprint: detection.fingerprint,
-    position:
-      detection.kind === "supported"
-        ? detection.result.position
-        : detection.position,
+    interpretation,
+    position: interpretation.position,
     originalIndex: detection.originalIndex,
     result: detection,
   });

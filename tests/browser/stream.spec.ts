@@ -118,6 +118,51 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(page.locator(".result-actions button")).toHaveCount(1);
 });
 
+test("repeated presentation counts cannot confirm a camera result", async ({ page }) => {
+  await watchSelectionTransfers(page);
+  await supplyFrames(page, pair);
+  await page.addInitScript(() => {
+    // Keep the real stream and reader. Hold only the presentation counter
+    // constant across several scanner intervals, then allow it to advance.
+    let first = 0;
+    let repeats = 0;
+    const heldCount = (count: number): number => {
+      if (!first) first = count;
+      if (count > first && ++repeats >= 4) document.body.dataset.repeated = "yes";
+      return document.body.dataset.releaseFrame === "yes" ? count : first;
+    };
+    const video = HTMLVideoElement.prototype;
+    const request = video.requestVideoFrameCallback;
+    if (typeof request === "function") {
+      video.requestVideoFrameCallback = function (callback) {
+        return request.call(this, (time, metadata) => callback(time, {
+          ...metadata, presentedFrames: heldCount(metadata.presentedFrames),
+        }));
+      };
+    } else {
+      const quality = video.getVideoPlaybackQuality;
+      video.getVideoPlaybackQuality = function () {
+        const original = quality.call(this);
+        return {
+          creationTime: original.creationTime,
+          corruptedVideoFrames: original.corruptedVideoFrames,
+          totalVideoFrames: heldCount(original.totalVideoFrames - original.droppedVideoFrames),
+          droppedVideoFrames: 0,
+        };
+      };
+    }
+  });
+  await gotoControlled(page);
+  await page.locator(".source-camera").click();
+  const body = page.locator("body");
+  await expect(body).toHaveAttribute("data-repeated", "yes", { timeout: 20_000 });
+  await expect(body).toHaveAttribute("data-selections", "1");
+  await expect(page.locator(".view-camera video")).toBeVisible();
+  await body.evaluate((element) => { element.dataset.releaseFrame = "yes"; });
+  await expect(page.locator("button.selection-option")).toHaveCount(2, { timeout: 20_000 });
+  await expect(body).toHaveAttribute("data-camera", "stopped");
+});
+
 test("unreadable pairs go to recovery and mixed picks preserve the second number", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await watchSelectionTransfers(page);
@@ -180,10 +225,24 @@ test("guides sit on the live picture and optional camera controls stay usable", 
           if (calls > 1) {
             let torch = false;
             let skip = true;
+            let zoom = 1;
+            const requested: number[] = [];
             Object.defineProperties(track, {
-              getSettings: { value: () => ({ deviceId: "0", zoom: 1, torch }) },
-              getCapabilities: { value: () => ({ torch: true, zoom: { min: 1, max: 3 } }) },
-              applyConstraints: { value: async () => {
+              getSettings: { value: () => ({ deviceId: "0", zoom, torch }) },
+              getCapabilities: { value: () => ({ torch: true, zoom: { min: 1, max: 3, step: 0.5 } }) },
+              applyConstraints: { value: async (constraints: MediaTrackConstraints) => {
+                const next = (constraints.advanced?.[0] as { zoom?: number } | undefined)?.zoom;
+                if (next !== undefined) {
+                  requested.push(next);
+                  document.body.dataset.zooms = requested.join(",");
+                  if (requested.length === 1) {
+                    await new Promise<void>((resolve) => {
+                      window.addEventListener("apply-zoom", () => resolve(), { once: true });
+                    });
+                  }
+                  zoom = next;
+                  return;
+                }
                 if (!skip) torch = !torch;
                 skip = false;
               } },
@@ -241,6 +300,21 @@ test("guides sit on the live picture and optional camera controls stay usable", 
       await flashlight.click();
       await expect(flashlight).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".camera-notice")).toHaveCount(0);
+      if (width === 320) {
+        const slider = page.getByRole("slider", { name: "Zoom" });
+        await slider.focus();
+        for (let i = 0; i < 3; i++) await slider.press("ArrowRight");
+        await expect(slider).toHaveValue("2.5");
+        await expect(slider).toBeFocused();
+        await expect(page.locator(".camera-controls")).toHaveAttribute("aria-busy", "true");
+        await expect(page.locator("body")).toHaveAttribute("data-zooms", "1.5");
+        await page.evaluate(() => window.dispatchEvent(new Event("apply-zoom")));
+        await expect(page.locator("body")).toHaveAttribute("data-zooms", "1.5,2.5");
+        await expect(page.locator(".camera-controls")).toHaveAttribute("aria-busy", "false");
+        await expect(slider).toBeFocused();
+        await expect(slider).toHaveValue("2.5");
+        await expect(page.locator(".camera-control-label output")).toHaveText("2.5×");
+      }
     }
     await cancel.click();
   }

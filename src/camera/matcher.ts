@@ -1,8 +1,14 @@
 import { centroid } from "../decoder/geometry";
-import type { DetectionFingerprint, FrozenBytes, Quadrilateral } from "../decoder/types";
+import type { DecodeResult, DetectionFingerprint, FrozenBytes, Quadrilateral } from "../decoder/types";
+import type { UnsupportedDetection } from "../decoder/workerProtocol";
+
+type Interpretation =
+  | Pick<DecodeResult, "contentType" | "decoding">
+  | Pick<UnsupportedDetection, "contentType" | "reason">;
 
 export interface CameraDetection {
   readonly fingerprint: DetectionFingerprint;
+  readonly interpretation: Interpretation;
   readonly position: Quadrilateral;
   readonly originalIndex: number;
 }
@@ -36,6 +42,27 @@ export function sameFingerprint(
     left.sequenceIndex === right.sequenceIndex &&
     left.sequenceId === right.sequenceId &&
     sameBytes(left.rawBytes, right.rawBytes)
+  );
+}
+
+// QR Kanji and ordinary byte segments can have identical raw and ECI bytes
+// while the reader's evidence changes the text the user would see.
+function sameInterpretation(left: Interpretation, right: Interpretation): boolean {
+  if (left.contentType !== right.contentType) return false;
+  if ("reason" in left || "reason" in right) {
+    return "reason" in left && "reason" in right && left.reason === right.reason;
+  }
+  const a = left.decoding;
+  const b = right.decoding;
+  if (a.kind === "binary" || b.kind === "binary") {
+    return a.kind === "binary" && b.kind === "binary" && a.reason === b.reason;
+  }
+  return (
+    a.text === b.text &&
+    a.encoding === b.encoding &&
+    a.possibleShiftJis === b.possibleShiftJis &&
+    a.eci?.assignment === b.eci?.assignment &&
+    a.eci?.encoding === b.eci?.encoding
   );
 }
 
@@ -127,6 +154,7 @@ export function matchConsecutiveFrames(
     Object.freeze(
       current.detections.flatMap((candidate, currentIndex) =>
         sameFingerprint(prior.fingerprint, candidate.fingerprint) &&
+        sameInterpretation(prior.interpretation, candidate.interpretation) &&
         normalizedDistance(prior, candidate, previous.width, previous.height) <= 0.12
           ? [currentIndex]
           : [],
