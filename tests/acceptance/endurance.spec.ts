@@ -131,6 +131,21 @@ async function checkReportAndDismiss(page: Page, blocked: boolean): Promise<void
   await expect.poll(() => page.workers().length, { intervals: [25, 100, 250] }).toBe(0);
 }
 
+async function deliverImage(page: Page, bytes: Buffer): Promise<void> {
+  // Playwright 1.66.1's setInputFiles can keep a handle to every detached
+  // picker until page close, biasing the DOM and heap samples. Deliver the
+  // same FileList and events without passing any DOM handle to the driver.
+  await page.evaluate((png) => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    if (!input || input.disabled) throw new Error("Image picker is unavailable");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(png)], "sample.png", { type: "image/png" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, [...bytes]);
+}
+
 test(profile, async ({ page, context, browser, baseURL }, testInfo) => {
   const marker = await readFile(new URL("../corpus/tenant.png", import.meta.url));
   const blocked = await readFile(new URL("../corpus/before-at.png", import.meta.url));
@@ -162,12 +177,14 @@ test(profile, async ({ page, context, browser, baseURL }, testInfo) => {
   const cdp = await context.newCDPSession(page);
   const samples: object[] = [];
   const counters = () => page.evaluate(() => window.qrwardenEndurance);
-  const record = async (phase: string): Promise<Counters> => {
+  const record = async (phase: string, collectGarbage = false): Promise<Counters> => {
+    // Only collect at idle, never during a sustained workload.
+    if (collectGarbage) await cdp.send("HeapProfiler.collectGarbage");
     const state = await counters();
     const heap = await cdp.send("Runtime.getHeapUsage");
     const dom = await cdp.send("Memory.getDOMCounters");
     samples.push({
-      phase, ...state, workersStarted, workersClosed, errors, nonlocalRequests,
+      phase, collectGarbage, ...state, workersStarted, workersClosed, errors, nonlocalRequests,
       pageJsHeapUsedBytes: heap.usedSize,
       pageBackingStorageBytes: heap.backingStorageSize,
       documents: dom.documents, nodes: dom.nodes, listeners: dom.jsEventListeners,
@@ -209,14 +226,13 @@ test(profile, async ({ page, context, browser, baseURL }, testInfo) => {
   await page.evaluate(() => window.dispatchEvent(new Event("show-test-code")));
   await checkReportAndDismiss(page, false);
   await expect.poll(async () => (await counters()).stoppedTracks).toBe(1);
-  const camera = await record("camera-stopped");
+  const camera = await record("camera-stopped", true);
   expect(camera.cameraDetections).toBeGreaterThanOrEqual(2);
 
-  const input = page.locator("input[type=file]");
   for (let index = 1; index <= imageCount; index++) {
     // Alternate actionable and blocked reports so a stale result cannot pass.
     const isBlocked = index % 2 === 1;
-    await input.setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: isBlocked ? blocked : marker });
+    await deliverImage(page, isBlocked ? blocked : marker);
     await checkReportAndDismiss(page, isBlocked);
     if (index % 10 === 0 || index === imageCount) {
       const state = await record("images");
@@ -226,6 +242,6 @@ test(profile, async ({ page, context, browser, baseURL }, testInfo) => {
   }
   expect(workersStarted).toBeGreaterThanOrEqual(imageCount + 1);
   expect(workersClosed).toBe(workersStarted);
-  await record("finished");
+  await record("finished", true);
   await cdp.detach();
 });
