@@ -213,8 +213,6 @@ export const COPY = Object.freeze({
   summaryPreviewLabel: "Text to copy",
   summaryNote: "Includes the type of code and review details. Private fields stay hidden even after you reveal them.",
   imageTypes: "JPEG, PNG or WebP · Up to 25 MB",
-  openNotice: "Opens the full address in a browser or app.",
-  openWithDetails: "Opens the entire link, including hidden details, in a browser or app.",
   versionFailed:
     "Scanning is paused. Reload online to check the app files. If that fails, try another browser.",
   awaitingCamera: "Allow camera access when prompted.",
@@ -337,7 +335,7 @@ export const COPY = Object.freeze({
   aboutLead:
     "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
   aboutFormats:
-    "You can also inspect Micro QR, rMQR, Data Matrix and Aztec codes.",
+    "You can also inspect Micro QR, rMQR, Data Matrix and Aztec codes. QRWarden can miss small or damaged codes. If you see more than one, crop around the code you want and leave a clear border.",
   aboutPayments:
     "Some payment codes, including EMV and SEPA transfer details, can appear as text. QRWarden can’t verify amounts or recipients. Check both in your payment app before paying.",
   glossaryLink: "What each review signal means",

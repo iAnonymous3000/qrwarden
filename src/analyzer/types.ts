@@ -1,6 +1,6 @@
 export type SignalLevel = "context" | "review";
 
-export type ActionPolicy = "open-web" | "confirm-web" | "inspect-only";
+export type ActionPolicy = "confirm-web" | "inspect-only";
 
 export type PayloadKind =
   | "web-url"

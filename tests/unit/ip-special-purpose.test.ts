@@ -90,10 +90,11 @@ describe("special-use hostname classification", () => {
     }
   });
 
-  it("requires confirmation for .internal names only on complete label boundaries", () => {
+  it("flags .internal names only on complete label boundaries", () => {
     for (const host of ["internal", "router.internal", "PRINTER.Internal."]) {
       const report = analyzeText("https://" + host + "/");
       expect(report.actionPolicy).toBe("confirm-web");
+      expect(report.signals.map((s) => s.code)).toContain("local-or-special-destination");
       expect(report.displayFields.find((field) => field.id === "destination-category")?.value)
         .toBe("Private-use .internal (ICANN)");
     }

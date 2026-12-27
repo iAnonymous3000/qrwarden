@@ -144,8 +144,5 @@ export function addLinkContext(
     ...report,
     fields: report.displayFields,
     signals: [context, ...report.signals],
-    // Extra context can require a review of the original address. It cannot
-    // grant permission to open anything previously marked inspect-only.
-    actionPolicy: report.actionPolicy === "open-web" ? "confirm-web" : report.actionPolicy,
   });
 }

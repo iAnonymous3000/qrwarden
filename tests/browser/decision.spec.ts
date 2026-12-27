@@ -100,6 +100,35 @@ test("a shortened address on an ordinary host requires seeing the complete targe
   await expect(page.locator("main")).not.toContainText("PRIVATE-END");
 });
 
+test("an ordinary HTTPS link shows its full address in a cancelable offline review", async ({ page, context }) => {
+  const requested: string[] = [];
+  context.on("request", (request) => {
+    if (new URL(request.url()).origin === new URL(exact).origin) requested.push(request.url());
+  });
+  await gotoControlled(page);
+  await context.setOffline(true);
+  await scan(page, parking);
+  const review = page.getByRole("button", { name: COPY.continueToLink });
+  const open = page.getByRole("button", { name: COPY.openLink });
+  await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
+  await expect(page.locator(".signal-review")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/LOT-17|ticket=|CANARY-17|#receipt/u);
+  await expect(open).toHaveCount(0);
+  await expect(review).toHaveAccessibleDescription(COPY.reviewNotice);
+  await review.click();
+  const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
+  await expect(dialog.getByRole("region", { name: COPY.confirmFullUrlLabel })).toHaveText(exact);
+  await expect(dialog.getByText(COPY.launchNotice, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: COPY.openLink })).toBeEnabled();
+  await dialog.getByRole("button", { name: COPY.cancel }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(review).toBeFocused();
+  await expect(open).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("CANARY-17");
+  expect(requested).toEqual([]);
+  expect(context.pages()).toHaveLength(1);
+});
+
 test("copying the exact code is distinct from copying a redacted summary", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {
@@ -119,7 +148,9 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(copy).toHaveCount(0);
   await expect(page.locator("main")).not.toContainText("CANARY-17");
   const open = page.getByRole("button", { name: "Open link" });
-  await expect(open).toHaveAccessibleDescription(/including hidden details.*browser or app/u);
+  const review = page.getByRole("button", { name: COPY.continueToLink });
+  await expect(open).toHaveCount(0);
+  await expect(review).toHaveAccessibleDescription(COPY.reviewNotice);
   await expect(summary).toHaveAccessibleDescription(/site name.*personal ID.*hides logins/i);
   // At the first point the full button is visible, the exception to
   // redaction should already be readable on a short screen.
@@ -141,15 +172,20 @@ test("copying the exact code is distinct from copying a redacted summary", async
   expect(value).not.toMatch(/LOT-17|ticket|CANARY-17|receipt/u);
   await page.getByText("Show original address", { exact: true }).click();
   await expect(page.locator("#field-value-original")).toHaveText(exact);
-  await expect(open).toHaveAccessibleDescription("Opens the full address in a browser or app.");
+  await expect(open).toHaveCount(0);
+  await expect(review).toHaveAccessibleDescription(COPY.reviewNotice);
   await copy.click();
   await expect(page.locator("body")).toHaveAttribute("data-write", exact);
   expect(await preview.textContent()).toBe(text);
   await summary.click();
   expect(await page.locator("body").getAttribute("data-write")).toBe(value);
   await expect(page.locator("body")).not.toHaveAttribute("data-intent");
-  // Stop before the browser navigation layer. No destination request.
-  await page.getByRole("button", { name: "Open link" }).click();
+  // Revealing or copying the original never grants permission to navigate.
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
+  await expect(dialog.getByRole("region", { name: COPY.confirmFullUrlLabel })).toHaveText(exact);
+  await expect(page.locator("body")).not.toHaveAttribute("data-intent");
+  await dialog.getByRole("button", { name: COPY.openLink }).click();
   await expect(page.locator("body")).toHaveAttribute("data-intent", exact);
 });
 
@@ -214,7 +250,7 @@ test("short landscape keeps the first site and both decisions together across th
     const site = page.locator(".site-name");
     await expect(site).toHaveText("pay.north-lot.pages.dev");
     for (const item of [site, page.locator("#result-reason"), page.locator("#caution"),
-      page.getByRole("button", { name: "Scan again" }), page.getByRole("button", { name: "Open link" })]) {
+      page.getByRole("button", { name: "Scan again" }), page.getByRole("button", { name: COPY.continueToLink })]) {
       await expect(item).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -517,7 +553,14 @@ test("a selected site has a numbered review before leaving, independent of tap t
   await page.getByRole("button", { name: "Scan again" }).click();
   await scan(page, corpus("tenant"));
   await expect(page.locator("#result-kind")).not.toContainText("Code 3");
-  await expect(open).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expect(review).toBeVisible();
+  await review.press("Enter");
+  await expect(dialog).not.toContainText("Code 3");
+  await expect(dialog.getByRole("region")).toHaveText("https://fictional-team.pages.dev/share?docs=HIDDEN");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  await expect(page.locator("body")).toHaveAttribute("data-requested", "https://qrdemo-2.pages.dev/parking");
 });
 
 test("enlarged choices keep the number first and the site suffix together", async ({ page }) => {

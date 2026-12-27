@@ -264,7 +264,7 @@
       "registrable-domain": "foo.github.io"
     },
     "signals": [],
-    "actionPolicy": "open-web"
+    "actionPolicy": "confirm-web"
   },
   {
     "id": "username-host-clarity",

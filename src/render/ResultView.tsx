@@ -357,8 +357,6 @@ export function ResultView(props: ResultProps) {
   const otherSites = orderedSignals.find((item) => item.privateHosts)?.privateHosts;
   const embedded = !web && otherSites;
   const sitesByReason = status.primary === "embedded-address";
-  const hiddenDetails = address !== null && !revealed.has("original") &&
-    (address.pathname !== "/" || address.search !== "" || address.hash !== "");
   const description = site ? "result-kind recipient result-reason caution"
     : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
   const signals = orderedSignals.length > 0 ? (
@@ -475,21 +473,14 @@ export function ResultView(props: ResultProps) {
             <button type="button" class="secondary-button" data-dismiss="" onClick={props.onDismiss}>
               {COPY.scanAnother}
             </button>
-            {policy === "open-web" && (
-              <button type="button" class="secondary-button" aria-describedby="action-notice" disabled={locked} onClick={props.onOpen}>
-                {COPY.openLink}<ExternalIcon />
-              </button>
-            )}
             {policy === "confirm-web" && (
               <button type="button" class="review-button" aria-describedby="action-notice" ref={trigger} disabled={locked} onClick={props.onReview}>
                 {COPY.continueToLink}
               </button>
             )}
           </div>
-          {policy !== "inspect-only" && (
-            <p class="open-notice" id="action-notice">
-              {policy === "confirm-web" ? COPY.reviewNotice : hiddenDetails ? COPY.openWithDetails : COPY.openNotice}
-            </p>
+          {policy === "confirm-web" && (
+            <p class="open-notice" id="action-notice">{COPY.reviewNotice}</p>
           )}
           {policy === "confirm-web" && props.confirming && address && (
             <ConfirmationDialog

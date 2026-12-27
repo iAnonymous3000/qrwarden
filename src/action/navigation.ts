@@ -16,6 +16,7 @@ export interface OpenConfirmation<
   readonly reportGeneration: number;
   readonly confirmationGeneration: number;
   readonly activeReport: ActiveReport<Report>;
+  readonly canonicalHref: string;
 }
 
 export type NavigationFailure = "link-changed" | "locked";
@@ -24,6 +25,7 @@ export class NavigationBroker<Report extends ReportForActions> {
   readonly #reports: ReportStore<Report>;
   readonly #onFailure: (failure: NavigationFailure) => void;
   readonly #isLocked: () => boolean;
+  readonly #usedGestures = new WeakSet<MouseEvent>();
   #generation = 0;
   #liveConfirmation: OpenConfirmation<Report> | null = null;
 
@@ -50,10 +52,10 @@ export class NavigationBroker<Report extends ReportForActions> {
       return null;
     }
     if (
-      !hasTrustedUserActivation(event) ||
       !this.#reports.isLive(candidate) ||
       candidate.report.actionPolicy !== "confirm-web" ||
-      candidate.report.canonicalHref === undefined
+      candidate.report.canonicalHref === undefined ||
+      !this.#takeGesture(event)
     ) {
       this.#fail();
       return null;
@@ -65,6 +67,7 @@ export class NavigationBroker<Report extends ReportForActions> {
       reportGeneration: this.#reports.generation,
       confirmationGeneration: this.#generation,
       activeReport: candidate,
+      canonicalHref: candidate.report.canonicalHref,
     });
     this.#liveConfirmation = confirmation;
     return confirmation;
@@ -84,44 +87,22 @@ export class NavigationBroker<Report extends ReportForActions> {
       this.#fail("locked");
       return;
     }
-    const live = this.#reports.active;
     if (
-      live === null ||
-      candidate !== live ||
-      candidate.generation !== this.#reports.generation ||
-      candidate.report !== live.report ||
-      (live.report.actionPolicy !== "open-web" &&
-        live.report.actionPolicy !== "confirm-web") ||
-      live.report.canonicalHref === undefined
+      !this.#reports.isLive(candidate) ||
+      candidate.report.actionPolicy !== "confirm-web" ||
+      confirmation === null ||
+      confirmation !== this.#liveConfirmation ||
+      confirmation.activeReport !== candidate ||
+      confirmation.reportGeneration !== this.#reports.generation ||
+      confirmation.confirmationGeneration !== this.#generation ||
+      confirmation.canonicalHref !== candidate.report.canonicalHref ||
+      !this.#takeGesture(event)
     ) {
       this.#fail();
       return;
     }
 
-    if (live.report.actionPolicy === "open-web" && confirmation !== null) {
-      this.#fail();
-      return;
-    }
-
-    if (
-      live.report.actionPolicy === "confirm-web" &&
-      (confirmation === null ||
-        this.#liveConfirmation === null ||
-        confirmation !== this.#liveConfirmation ||
-        confirmation.activeReport !== live ||
-        confirmation.reportGeneration !== this.#reports.generation ||
-        confirmation.confirmationGeneration !== this.#generation)
-    ) {
-      this.#fail();
-      return;
-    }
-
-    if (!hasTrustedUserActivation(event)) {
-      this.#fail();
-      return;
-    }
-
-    const expectedHref = live.report.canonicalHref;
+    const expectedHref = confirmation.canonicalHref;
     let parsed: URL;
     try {
       parsed = new URL(expectedHref);
@@ -153,14 +134,11 @@ export class NavigationBroker<Report extends ReportForActions> {
       anchor.referrerPolicy = "no-referrer";
       anchor.hidden = true;
 
-      if (
-        live.report.actionPolicy === "confirm-web" &&
-        !this.#consumeConfirmation(confirmation)
-      ) {
+      if (confirmation !== this.#liveConfirmation) {
         this.#fail();
         return;
       }
-
+      this.clearConfirmation();
       document.body.append(anchor);
       anchor.click();
     } finally {
@@ -168,17 +146,11 @@ export class NavigationBroker<Report extends ReportForActions> {
     }
   }
 
-  #consumeConfirmation(
-    confirmation: OpenConfirmation<Report> | null,
-  ): boolean {
-    if (
-      confirmation === null ||
-      this.#liveConfirmation === null ||
-      confirmation !== this.#liveConfirmation
-    ) {
-      return false;
-    }
-    this.clearConfirmation();
+  // An event that requested the dialog cannot also authorize navigation.
+  // Weak keys avoid retaining the initiating control after dismissal.
+  #takeGesture(event: MouseEvent): boolean {
+    if (!hasTrustedUserActivation(event) || this.#usedGestures.has(event)) return false;
+    this.#usedGestures.add(event);
     return true;
   }
 

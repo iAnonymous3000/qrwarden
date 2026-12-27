@@ -34,10 +34,8 @@ export interface ReviewReport extends AnalysisReport {
   readonly choice?: ReviewChoice;
 }
 
-// Work only from the ordered list shared by the markers and buttons. A
-// later click in the same spot may now hit a different control. Selection
-// plus one click must never open a site, even outside a double-tap window.
-// Only the chosen report and bounded location labels survive.
+// Keep only the chosen report and its bounded location labels. Reuse the
+// ordering shared by the markers and buttons and preserve any refusal.
 export function selectedReport(
   selection: Selection,
   index: number,
@@ -47,7 +45,6 @@ export function selectedReport(
   return Object.freeze({
     ...report,
     choice: selectionChoices(selection)[index]!,
-    actionPolicy: report.actionPolicy === "open-web" ? "confirm-web" : report.actionPolicy,
   });
 }
 

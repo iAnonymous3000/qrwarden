@@ -25,7 +25,7 @@ a pause. It never schedules an action for later. Cancel and Scan again
 remain available, a file choice or keyboard action starts a fresh
 interaction, and Reveal can immediately toggle back to Mask. The guard
 does not authorize actions. The brokers still check trusted activation,
-the live report and any required confirmation.
+the live report and, for navigation, a single-use confirmation.
 
 A numbered choice must stay separate from permission to navigate, even
 after the short repeat window expires. `selectedReport` resolves a list
@@ -33,11 +33,10 @@ or marker index in the same ordered entries. When two canonical URLs
 have the same hostname but differ, the chooser says so without showing
 paths or values. The review, dialog and summary keep the number, count
 and coarse position, including row and column for repeated areas. The
-selected report carries no coordinates. It can only narrow an action from
-direct opening to confirmation. The renderer and broker use that same
-action policy. A choice alone adds no risk signal to the content. Neither
+selected report carries no coordinates. The renderer and broker require
+full-address review for every eligible web link, regardless of how many
+codes were detected. A choice alone adds no risk signal to the content. Neither
 the map nor any neighboring report is kept on the active report.
-Single-code inputs keep the analyzer's original policy.
 
 ## Follow the data
 
@@ -69,8 +68,8 @@ Single-code inputs keep the analyzer's original policy.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
-   a navigation target from a rendered label. A shortened original
-   requires confirmation with the full target before opening.
+   a navigation target from a rendered label. A shortened original gets
+   a specific warning even though every eligible link requires confirmation.
    `reportText.ts` handles visible text and the separate redacted summary.
    An explicit HTTP(S) address in a path, query name or value, fragment,
    note, message body or card is a clue. Use the parser's decoded values
@@ -80,7 +79,9 @@ Single-code inputs keep the analyzer's original policy.
    three hostnames on request within the input limit. It cannot establish a
    redirect. Only the outer link can ever be the navigation target.
 4. `src/action/` checks the live report and user activation at the
-   action boundary. A confirmation is single use. An allowed web action
+   action boundary. The event that requested the dialog cannot also open
+   the link. A confirmation is tied to the current report and canonical
+   address and can be used only once. An allowed web action
    opens the full canonical target in a separate browsing context with
    no opener or referrer. A successful copy means the browser accepted
    the write. QRWarden cannot revoke or clear the system clipboard.

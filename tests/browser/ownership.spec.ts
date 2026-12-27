@@ -286,8 +286,11 @@ test("a foreground file choice wins over a delayed share and keeps the share pen
   }, [await file("tenant"), await file("before-at")] as const);
   await expect(page.locator(".site-name")).toHaveText("books.example.org");
   await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
   await page.getByRole("button", { name: "Scan again" }).click();
   await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toBeEnabled();
   await page.getByRole("button", { name: "Scan again" }).click();
   await expect(page.locator(".source-image")).toBeVisible();
 });

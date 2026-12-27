@@ -127,8 +127,9 @@ test("keeps the site domain in the first viewport, before any action", async ({ 
   await expect(domain).toHaveText("fictional-team.pages.dev");
   await expect(domain).toBeInViewport({ ratio: 1 });
   const address = await page.locator(".destination-card").boundingBox();
-  const open = await page.getByRole("button", { name: COPY.openLink }).boundingBox();
-  expect(address!.y + address!.height).toBeLessThanOrEqual(open!.y);
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  const review = await page.getByRole("button", { name: COPY.continueToLink }).boundingBox();
+  expect(address!.y + address!.height).toBeLessThanOrEqual(review!.y);
   await expectNoHorizontalOverflow(page, "domain before actions");
 });
 

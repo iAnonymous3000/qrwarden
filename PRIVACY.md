@@ -44,7 +44,7 @@ Copying a field sends its displayed text to the operating-system clipboard. Spec
 
 An app clipboard write requires a deliberate action. QRWarden allows one outstanding write per page. If another copy is still pending, wait for it to finish and choose Copy again. A previously requested write may finish after you leave a report. Other tabs and applications can also change the system clipboard. Check the pasted value before sending it.
 
-Only eligible HTTP(S) links offer an Open action. **Review link…** first shows the complete address and a choice to cancel. Once you open a link, the browser or another app can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Device settings, other apps and network intermediaries can affect how the link opens.
+Only eligible HTTP(S) links offer **Review link…**. This step displays the complete destination on your screen, including any private details, without visiting the site. You can cancel. Only a separate **Open link** action hands the address to the browser or another app, which can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Device settings, other apps and network intermediaries can affect how the link opens.
 
 ## Canonical service
 

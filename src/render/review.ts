@@ -123,10 +123,9 @@ function statusForReport(report: ReviewReport, hasParent: boolean): {
       tone: "unavailable",
     };
   }
-  // A numbered choice also gets confirmation. Keep the normal site advice
-  // unless the link itself has something specific to review.
-  if (report.actionPolicy === "confirm-web" &&
-      (!report.choice || report.signals.some((item) => item.level === "review"))) {
+  // The same confirmation applies to every link. Reserve a warning for
+  // actual review signals so the ordinary site advice remains useful.
+  if (report.signals.some((item) => item.level === "review")) {
     return {
       heading: COPY.reviewHeading,
       ...webReason(report),
@@ -170,8 +169,8 @@ export function reviewFor(report: ReviewReport) {
     const url = new URL(report.canonicalHref);
     if (url.hostname === site.host && url.href === report.canonicalHref) address = url;
   }
-  const canOpen = address !== null && !address.username && !address.password;
-  const policy = canOpen ? report.actionPolicy : "inspect-only";
+  const canReview = address !== null && !address.username && !address.password;
+  const policy = canReview && report.actionPolicy === "confirm-web" ? "confirm-web" : "inspect-only";
   const status = statusForReport(
     policy === report.actionPolicy ? report : { ...report, actionPolicy: policy },
     Boolean(site?.parent),

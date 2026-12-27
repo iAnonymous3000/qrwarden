@@ -117,12 +117,13 @@ async function checkReportAndDismiss(page: Page, blocked: boolean): Promise<void
   await expect(page.locator("#result-title")).toBeFocused({ timeout: 15_000 });
   await expect(page.locator(".site-name")).toHaveText(new URL(origin).hostname);
   await expect(page.locator(".destination-origin")).toHaveText(origin);
-  await expect(page.getByRole("button", { name: COPY.openLink, exact: true })).toHaveCount(blocked ? 0 : 1);
+  await expect(page.getByRole("button", { name: COPY.openLink, exact: true })).toHaveCount(0);
   if (blocked) {
     await expect(page.getByText(COPY.userInfoBody)).toBeVisible();
     await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
   } else {
     await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
+    await expect(page.getByRole("button", { name: COPY.continueToLink })).toBeEnabled();
   }
   await page.getByRole("button", { name: COPY.scanAnother }).press("Enter");
   await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeFocused();

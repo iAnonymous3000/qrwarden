@@ -584,6 +584,8 @@ test("keeps information views in-memory and exposes privacy limits", async ({
     page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeFocused();
   await expect(page).toHaveTitle(`About · ${COPY.brand}`);
+  await expect(page.getByText(COPY.aboutFormats, { exact: true })).toBeVisible();
+  await expect(page.getByText(COPY.aboutPayments, { exact: true })).toBeVisible();
   await page.getByText("Technical and release details", { exact: true }).click();
   await expect(page.getByText("AGPL-3.0-or-later").first()).toBeVisible();
   await expect(page.getByText("MPL-2.0 · CC0-1.0 · Unicode-3.0", { exact: true })).toBeVisible();
@@ -1200,10 +1202,18 @@ test("shows the domain above actions and identifies text before @", async ({ pag
   await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
   await expect(page.locator(".destination-origin")).toHaveText("https://fictional-team.pages.dev");
   await expect(page.locator(".destination-card")).toContainText(COPY.redirectCaution);
-  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveClass(/secondary-button/u);
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  const review = page.getByRole("button", { name: COPY.continueToLink });
+  await expect(review).toHaveAccessibleDescription(COPY.reviewNotice);
   const address = await page.locator(".destination-card").boundingBox();
-  const open = await page.getByRole("button", { name: COPY.openLink }).boundingBox();
-  expect(address!.y + address!.height).toBeLessThanOrEqual(open!.y);
+  const action = await review.boundingBox();
+  expect(address!.y + address!.height).toBeLessThanOrEqual(action!.y);
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
+  await expect(dialog.getByRole("region")).toHaveText("https://fictional-team.pages.dev/share?docs=HIDDEN");
+  await expect(dialog.getByRole("button", { name: COPY.openLink })).toHaveClass(/secondary-button/u);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
   await page.getByRole("button", { name: COPY.scanAnother }).click();
   await picker.setInputFiles(new URL("../corpus/before-at.png", import.meta.url).pathname);
   await expect(page.getByText(COPY.userInfoBody)).toBeVisible();
@@ -1261,6 +1271,7 @@ test("distinguishes QR Kanji from unmarked bytes and keeps an alternative masked
   await reveal.click();
   await expect(alternative).toHaveText("東京");
   await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
   await page.getByRole("button", { name: /^Mask possible Japanese text/iu }).click();
   await expect(page.locator("main")).not.toContainText("東京");
 });

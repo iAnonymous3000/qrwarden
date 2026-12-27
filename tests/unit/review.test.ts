@@ -23,6 +23,22 @@ function chooser(reports: readonly (ReturnType<typeof analyzeText> | null)[]): S
 
 describe("the decision shown before acting", () => {
   it.each([
+    "https://ordinary-site.org/",
+    "https://ordinary-site.org/a",
+    "https://ordinary-site.org/?ticket=private",
+    "https://ordinary-site.org/#section",
+    "https://north-lot.pages.dev/pay?ticket=one#receipt",
+  ])("offers full review without adding a warning to %s", (source) => {
+    const report = analyzeText(source);
+    const decision = reviewFor(report);
+    expect(report.actionPolicy).toBe("confirm-web");
+    expect(report.signals.some((item) => item.level === "review")).toBe(false);
+    expect(decision.policy).toBe("confirm-web");
+    expect(decision.address?.href).toBe(source);
+    expect(decision.status).toMatchObject({ tone: "neutral", heading: COPY.noReviewHeading });
+  });
+
+  it.each([
     ["tel:5551234567", "Possible phone number"],
     ["sms:12345?body=private", "Possible message"],
     ["SMSTO:12345:private", "Possible message"],
@@ -35,11 +51,11 @@ describe("the decision shown before acting", () => {
     expect(redactedSummary(report)).not.toMatch(/12345|private/iu);
   });
 
-  it("retains the selected number and coarse location and narrows only direct actions", () => {
-    const direct = analyzeText("https://north-lot.pages.dev/pay?ticket=one");
+  it("retains the selected number, coarse location and original action policy", () => {
+    const ordinary = analyzeText("https://north-lot.pages.dev/pay?ticket=one");
     const other = analyzeText("https://other.example.com@books.example.org/");
     const flagged = analyzeText("http://127.0.0.1:8080/review");
-    const selection = chooser([null, direct, other, flagged]);
+    const selection = chooser([null, ordinary, other, flagged]);
     expect(selectedReport(selection, -1)).toBeNull();
     expect(selectedReport(selection, 0)).toBeNull();
     expect(selectedReport(selection, 4)).toBeNull();
@@ -47,13 +63,13 @@ describe("the decision shown before acting", () => {
     expect(Object.isFrozen(choice)).toBe(true);
     expect(Object.isFrozen(choice.choice)).toBe(true);
     expect(choice).toEqual({
-      ...direct,
+      ...ordinary,
       choice: { number: 2, total: 4, region: "left", row: 1, column: 2, needsCell: true },
       actionPolicy: "confirm-web",
     });
-    expect(direct.actionPolicy).toBe("open-web");
+    expect(ordinary.actionPolicy).toBe("confirm-web");
     expect(reviewFor(choice).policy).toBe("confirm-web");
-    expect(reviewFor(choice).status).toEqual(reviewFor(direct).status);
+    expect(reviewFor(choice).status).toEqual(reviewFor(ordinary).status);
     expect(redactedSummary(choice)).toMatch(/Code 2 of 4 · left · Row\s1, column\s2/u);
     expect(redactedSummary(choice)).not.toContain("ticket=one");
     expect(reviewFor(choice).address?.href).toBe("https://north-lot.pages.dev/pay?ticket=one");
@@ -128,7 +144,7 @@ describe("the decision shown before acting", () => {
   it("points out the shared ending without confusing it with a similarly named subdomain", () => {
     const tenant = reviewFor(analyzeText("https://parking.pages.dev./ticket"));
     expect(tenant.status.body).toContain("pages.dev");
-    expect(tenant.policy).toBe("open-web");
+    expect(tenant.policy).toBe("confirm-web");
     const example = reviewFor(analyzeText("https://book.example.org"));
     expect(example.status.body).toBe(COPY.exampleNote);
     expect(example.policy).toBe("confirm-web");
@@ -162,7 +178,7 @@ describe("the decision shown before acting", () => {
 
   it("never grants an action from a host, a URL summary or a policy in isolation", () => {
     const report = analyzeText("https://north-lot.pages.dev/a?b=c");
-    expect(reviewFor(report).policy).toBe("open-web");
+    expect(reviewFor(report).policy).toBe("confirm-web");
     const mismatch = report.displayFields.map((field) => field.id === "ascii-hostname"
       ? { ...field, value: "other-lot.pages.dev" } : field);
     const partial = report.displayFields.filter((field) => field.id !== "path");
@@ -171,7 +187,7 @@ describe("the decision shown before acting", () => {
       { ...report, displayFields: partial },
       { ...report, canonicalHref: "bad url" },
       { ...report, actionPolicy: "inspect-only" as const },
-      { ...analyzeText("https://rider@north-lot.pages.dev"), actionPolicy: "open-web" as const },
+      { ...analyzeText("https://rider@north-lot.pages.dev"), actionPolicy: "confirm-web" as const },
     ]) {
       const result = reviewFor(changed);
       expect(result.policy).toBe("inspect-only");

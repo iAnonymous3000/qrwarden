@@ -1511,11 +1511,12 @@ describe("decoder trust boundary and report bounds", () => {
 });
 
 describe("private and incomplete evidence", () => {
-  it("requires full review as soon as the original address no longer fits", () => {
+  it("flags the preview limit without changing the full-address review requirement", () => {
     const fit = "https://pay.north-lot.pages.dev/?t=".padEnd(ANALYZER_LIMITS.fieldScalars, "a");
     const short = analyzeText(fit);
     expect(field(short, "original").truncated).toBe(false);
-    expect(short.actionPolicy).toBe("open-web");
+    expect(short.actionPolicy).toBe("confirm-web");
+    expect(short.signals.map((s) => s.code)).not.toContain("partial-address");
     const source = fit + "x";
     const long = analyzeText(source);
     expect(field(long, "original").value).toBe(fit);

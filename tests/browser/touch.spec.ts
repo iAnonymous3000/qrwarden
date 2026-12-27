@@ -332,15 +332,24 @@ test.describe("repeat presses", () => {
     expect(await page.locator("body").getAttribute("data-count-open")).toBeNull();
   });
 
-  test("a held Enter cannot repeat Open, but another press works", async ({ page }) => {
+  test("a held Enter cannot repeat Open, and another launch needs a fresh review", async ({ page }) => {
     await page.locator('input[type=file]').setInputFiles(corpus("tenant"));
-    await page.getByRole("button", { name: "Open link" }).focus();
+    const review = page.getByRole("button", { name: "Review link…" });
+    const dialog = page.getByRole("dialog");
+    const open = dialog.getByRole("button", { name: "Open link" });
+    await review.press("Enter");
+    await open.focus();
     await page.keyboard.down("Enter");
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
     const body = page.locator("body");
     expect(await body.getAttribute("data-count-open")).toBe("1");
+    await expect(dialog).toHaveCount(0);
+    await expect(review).toBeFocused();
     await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("region")).toHaveText("https://fictional-team.pages.dev/share?docs=HIDDEN");
+    expect(await body.getAttribute("data-count-open")).toBe("1");
+    await open.press("Enter");
     expect(await body.getAttribute("data-count-open")).toBe("2");
   });
 
@@ -387,12 +396,15 @@ test.describe("repeat presses", () => {
 
   test("one quick pair on Open link makes only one request", async ({ page }) => {
     await page.locator('input[type=file]').setInputFiles(corpus("tenant"));
-    const open = page.getByRole("button", { name: "Open link" });
+    await page.getByRole("button", { name: "Review link…" }).press("Enter");
+    const dialog = page.getByRole("dialog");
+    const open = dialog.getByRole("button", { name: "Open link" });
     await open.scrollIntoViewIfNeeded();
     const box = (await open.boundingBox())!;
     for (const shift of [0, 3]) {
       await page.touchscreen.tap(box.x + box.width / 2 + shift, box.y + box.height / 2);
     }
     expect(await page.locator("body").getAttribute("data-count-open")).toBe("1");
+    await expect(dialog).toHaveCount(0);
   });
 });

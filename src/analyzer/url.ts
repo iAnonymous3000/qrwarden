@@ -633,9 +633,8 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     // as closed as it was when this path returned a malformed report.
     !hostFormVerified ||
     (lexical === null && forbiddenCharacters(original).length > 0);
-  // A bounded original is insufficient for one-step navigation. Keep the
-  // analyzer and the action broker in agreement. Only the confirmation
-  // offers the complete canonical text, without relaxing a refusal.
+  // Flag an incomplete preview even though every eligible destination
+  // will be shown in full before opening.
   if (!inspectOnly && fields.value.some((item) => item.id === "original" && item.truncated)) {
     signals.push(signal(
       "partial-address",
@@ -644,18 +643,12 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
       "The original address exceeds the display limit. Copying the partial text is unavailable.",
     ));
   }
-  const actionPolicy = inspectOnly
-    ? "inspect-only"
-    : signals.some((item) => item.level === "review")
-      ? "confirm-web"
-      : "open-web";
-
   return createReport({
     kind: "web-url",
     canonicalHref: parsed.href,
     ...(hostContext === undefined ? {} : { hostContext }),
     fields: fields.value,
     signals,
-    actionPolicy,
+    actionPolicy: inspectOnly ? "inspect-only" : "confirm-web",
   });
 }

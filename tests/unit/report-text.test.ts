@@ -468,6 +468,22 @@ describe("report text rendering", () => {
     expect(text).toContain(`- Text: ${COPY.reportHiddenValue}`);
   });
 
+  // Synthetic fragments exercise the fallback only. Recognizing a payment
+  // standard or validating an account would require a separate parser.
+  it.each([
+    ["EMV-like", "00020101021226190006SAMPLE0105DEMO1520400005303978540512.345802DE5909PRIVATE-Q6004DEMO63040000"],
+    ["SEPA-like", "BCD\n002\n1\nSCT\n\nPRIVATE-Q\nDE00000000000000000000\nEUR12.34\n\n\nDEMO1"],
+  ])("keeps %s payment text collapsed and out of the summary", (_format, input) => {
+    const report = analyzeText(input);
+    expect(report.kind).toBe("text");
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.canonicalHref).toBeUndefined();
+    expect(report.displayFields).toMatchObject([{ id: "text", collapsed: true, reportPolicy: "hidden" }]);
+    const text = reportAsText({ report, kindLabel: "Text", statusHeading: COPY.inspectOnlyHeading });
+    expect(text).toContain(`- Text: ${COPY.reportHiddenValue}`);
+    expect(text).not.toMatch(/PRIVATE-Q|DEMO1|12\.34|000000/u);
+  });
+
   it("hides GS1, ISO 15434, and binary payload values from the copied report", () => {
     for (const contentType of ["GS1", "ISO15434"]) {
       const text = reportAsText({

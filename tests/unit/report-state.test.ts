@@ -6,16 +6,16 @@ import { ReportStore } from "../../src/app/reportState";
 describe("active report identity", () => {
   it("invalidates prior objects when a report is replaced or dropped", () => {
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const first = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/",
     });
     expect(reports.isLive(first)).toBe(true);
     reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.org/",
     });
     expect(reports.isLive(first)).toBe(false);
@@ -24,42 +24,78 @@ describe("active report identity", () => {
   });
 
   it("rejects synthetic navigation events", () => {
+    vi.stubGlobal("navigator", { userActivation: { isActive: true } });
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const active = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/",
     });
     const failed = vi.fn();
     const broker = new NavigationBroker(reports, failed, () => false);
-    broker.openReviewedLink({ isTrusted: false } as MouseEvent, active, null);
-    expect(failed).toHaveBeenCalledWith("link-changed");
+    expect(broker.beginConfirmation({ isTrusted: false } as MouseEvent, active)).toBeNull();
+    const confirmation = broker.beginConfirmation({ isTrusted: true } as MouseEvent, active);
+    expect(confirmation).not.toBeNull();
+    broker.openReviewedLink({ isTrusted: false } as MouseEvent, active, confirmation);
+    expect(failed).toHaveBeenCalledTimes(2);
+    expect(broker.confirmation).toBeNull();
   });
 
   it("rejects trusted navigation after live user activation expires", () => {
-    vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+    const activation = { isActive: true };
+    vi.stubGlobal("navigator", { userActivation: activation });
     const createElement = vi.fn();
     vi.stubGlobal("document", { createElement });
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const active = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/",
     });
     const failed = vi.fn();
     const broker = new NavigationBroker(reports, failed, () => false);
 
-    broker.openReviewedLink({ isTrusted: true } as MouseEvent, active, null);
+    const confirmation = broker.beginConfirmation({ isTrusted: true } as MouseEvent, active);
+    expect(confirmation).not.toBeNull();
+    activation.isActive = false;
+    broker.openReviewedLink({ isTrusted: true } as MouseEvent, active, confirmation);
 
     expect(createElement).not.toHaveBeenCalled();
     expect(failed).toHaveBeenCalledExactlyOnceWith("link-changed");
   });
 
-  it("preserves trusted unlocked navigation to the reviewed canonical URL", () => {
+  it.each(["missing", "same gesture", "changed address", "dismissed", "forged"])(
+    "never creates an anchor for a %s confirmation",
+    (condition) => {
+      vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+      const createElement = vi.fn();
+      vi.stubGlobal("document", { createElement });
+      const report = { actionPolicy: "confirm-web" as const, canonicalHref: "https://ordinary-site.org/a" };
+      const reports = new ReportStore<typeof report>();
+      const active = reports.activate(report);
+      const failed = vi.fn();
+      const broker = new NavigationBroker(reports, failed, () => false);
+      const event = { isTrusted: true } as MouseEvent;
+      const confirmation = broker.beginConfirmation(event, active)!;
+      expect(confirmation.canonicalHref).toBe(report.canonicalHref);
+      if (condition === "changed address") report.canonicalHref = "https://ordinary-site.org/b";
+      if (condition === "dismissed") broker.clearConfirmation();
+      broker.openReviewedLink(
+        condition === "same gesture" ? event : { isTrusted: true } as MouseEvent,
+        active,
+        condition === "missing" ? null : condition === "forged" ? { ...confirmation } : confirmation,
+      );
+      expect(createElement).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledExactlyOnceWith("link-changed");
+      expect(broker.confirmation).toBeNull();
+    },
+  );
+
+  it("allows exactly one trusted navigation to the reviewed canonical URL", () => {
     vi.stubGlobal("navigator", { userActivation: { isActive: true } });
     const anchor = {
       href: "",
@@ -76,17 +112,20 @@ describe("active report identity", () => {
       body: { append },
     });
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const active = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/reviewed",
     });
     const failed = vi.fn();
     const broker = new NavigationBroker(reports, failed, () => false);
 
-    broker.openReviewedLink({ isTrusted: true } as MouseEvent, active, null);
+    const confirmation = broker.beginConfirmation({ isTrusted: true } as MouseEvent, active);
+    expect(confirmation).not.toBeNull();
+    expect(append).not.toHaveBeenCalled();
+    broker.openReviewedLink({ isTrusted: true } as MouseEvent, active, confirmation);
 
     expect(append).toHaveBeenCalledExactlyOnceWith(anchor);
     expect(anchor).toMatchObject({
@@ -99,6 +138,10 @@ describe("active report identity", () => {
     expect(anchor.click).toHaveBeenCalledOnce();
     expect(anchor.remove).toHaveBeenCalledOnce();
     expect(failed).not.toHaveBeenCalled();
+    expect(broker.confirmation).toBeNull();
+    broker.openReviewedLink({ isTrusted: true } as MouseEvent, active, confirmation);
+    expect(failed).toHaveBeenCalledExactlyOnceWith("link-changed");
+    expect(anchor.click).toHaveBeenCalledOnce();
   });
 
   it("fails closed for inspect-only reports even when they carry a canonical URL", () => {
@@ -125,11 +168,11 @@ describe("active report identity", () => {
 
   it("cannot revive an old activation by reusing the same report object", () => {
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const report = {
-      actionPolicy: "open-web" as const,
+      actionPolicy: "confirm-web" as const,
       canonicalHref: "https://example.com/",
     };
 
@@ -144,11 +187,11 @@ describe("active report identity", () => {
 
   it("rejects a structurally identical forged activation", () => {
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const active = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/",
     });
     const forged = { ...active } as typeof active;
@@ -250,16 +293,16 @@ describe("active report identity", () => {
     expect(broker.confirmation).toBeNull();
   });
 
-  it("does not create a navigation sink for a locked open-web action", () => {
+  it("does not create a navigation sink for a locked navigation request", () => {
     vi.stubGlobal("navigator", { userActivation: { isActive: true } });
     const createElement = vi.fn();
     vi.stubGlobal("document", { createElement });
     const reports = new ReportStore<{
-      actionPolicy: "open-web";
+      actionPolicy: "confirm-web";
       canonicalHref: string;
     }>();
     const active = reports.activate({
-      actionPolicy: "open-web",
+      actionPolicy: "confirm-web",
       canonicalHref: "https://example.com/",
     });
     const failed = vi.fn();

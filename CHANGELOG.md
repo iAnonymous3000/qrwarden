@@ -17,7 +17,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Disposable same-origin decoder worker with pinned ZXing WASM, bounded image parsing/rasterization, ECI handling, QR-only limits, and multi-code selection data.
 - Pure offline analyzer with inert display fields, explicit action policies, URL/host/IDN/control-character signals, and machine-readable data-provenance status.
 - Camera lifecycle, exact two-frame matching, local image intake, stale-work invalidation, and report-lifetime controls.
-- Preact interface with accessible review states, sensitive-value reveal controls, trusted clipboard writes, and object-bound two-step navigation.
+- The review interface preserves sensitive-value controls and trusted clipboard writes. Every eligible link now shows the full destination and offers Cancel before a separate Open action, including single-code results with no warnings.
 - Integrity-checked precache generation, install-time cache validation, coordinated update state, strict deployment headers, and a closed production artifact set.
 - Unit and browser suites covering analyzer behavior, decoder core/header checks, state lifetimes, camera matching, production response contracts, offline startup, and real QR review flows.
 - TypeScript 6.0.3 with peer dependency checks enabled.
