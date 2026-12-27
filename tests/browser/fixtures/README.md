@@ -6,6 +6,8 @@ The encoder and compositor are not app or test dependencies.
 
 * `telephone.png` contains `tel:+1-202-555-0103;ext=42`, a fictional number.
 * `parking.png` contains `https://pay.north-lot.pages.dev/LOT-17?ticket=CANARY-17#receipt`.
+* `long-query.png` contains `https://pay.north-lot.pages.dev/pay?code=`, 2,090
+  lowercase `a` characters and `#PRIVATE-END`, with no spaces or line breaks.
 * `fragment.png` contains `https://pay.north-lot.pages.dev/#next=https%3A%2F%2Freader.example.org%2Fpass%3Fvisit%3DPRIVATE`.
 * `same-domain.png` has a 900 × 500 white background. At (50, 100) and
   (470, 100), respectively, the two complete images encode

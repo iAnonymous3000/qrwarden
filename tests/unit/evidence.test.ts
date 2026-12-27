@@ -10,6 +10,7 @@ const TEXT_FIXTURES: readonly string[] = [
   "https://accounts.google.test._.evil.example/login",
   // Delimiters present but parsing to zero names, in both branches.
   "https://openai.com/?&",
+  `https://pay.north-lot.pages.dev/?t=${"x".repeat(2048)}`,
   "https://openai.com/#&",
   "http://user@127.0.0.1:8443/path?token=1#state=2",
   "https://bücher.example/path#frag",

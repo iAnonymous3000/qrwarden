@@ -7,11 +7,11 @@ import * as copyModule from "../../src/copy";
 import { COPY } from "../../src/copy";
 
 const SOURCE_SHA256: Readonly<Record<string, string>> = {
-  "index.ts": "7255f43bdfa4586a20f972171bad6ba017d1afd7eba9858861e166d54d1752da",
+  "index.ts": "944f62c380425501cb581f8971b372eb83697029e0cbc8338af1fa73e7ce12ad",
 };
 const RUNTIME_CONTRACT_SHA256 =
-  "bb718c541c78a5f1a2f6330b3a34faf17240354e39daeb95c30a96ba10304aec";
-const COPY_KEY_COUNT = 264;
+  "8418923636b8d88762b2c8e028128d79524501ad47cf02e6a425a1f08e59d623";
+const COPY_KEY_COUNT = 265;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");

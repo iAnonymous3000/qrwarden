@@ -226,7 +226,9 @@ function EvidenceRow({ field, locked, revealed, onToggle, feedback, onCopy, addr
     const clipped = bottom - height - (viewport?.offsetTop ?? 0);
     if (clipped > 0) window.scrollBy(0, Math.ceil(clipped) + 8);
   }, [showing]);
-  const sentence = address ? COPY.originalAddress : fieldLabelForSentence(field.label);
+  const sentence = address
+    ? field.truncated ? COPY.addressPreview : COPY.originalAddress
+    : fieldLabelForSentence(field.label);
   const { masked, value } = presentFieldValue(field, showing, locked);
   const expanded = !masked && !locked;
   const valueId = `field-value-${field.id}`;

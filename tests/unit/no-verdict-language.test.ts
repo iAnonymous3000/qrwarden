@@ -32,6 +32,7 @@ function emittedSignals() {
     analyzeText("https://example.com./"),
     analyzeText("http://127.0.0.1:8080/"),
     analyzeText("https://bit.ly/example"),
+    analyzeText(`https://pay.north-lot.pages.dev/?t=${"x".repeat(2048)}`),
     analyzeText("Book club https://example.org"),
     analyzeText("tg://login"),
     analyzeText("sgnl://linkdevice"),

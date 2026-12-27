@@ -1427,6 +1427,21 @@ describe("decoder trust boundary and report bounds", () => {
 });
 
 describe("private and incomplete evidence", () => {
+  it("requires full review as soon as the original address no longer fits", () => {
+    const fit = "https://pay.north-lot.pages.dev/?t=".padEnd(ANALYZER_LIMITS.fieldScalars, "a");
+    const short = analyzeText(fit);
+    expect(field(short, "original").truncated).toBe(false);
+    expect(short.actionPolicy).toBe("open-web");
+    const source = fit + "x";
+    const long = analyzeText(source);
+    expect(field(long, "original").value).toBe(fit);
+    expect(long.canonicalHref).toBe(source);
+    expect(long.actionPolicy).toBe("confirm-web");
+    expect(long.signals.map((s) => s.code)).toContain("partial-address");
+    const blocked = analyzeText(source.replace("pay.", "store.example.org@pay."));
+    expect(blocked.actionPolicy).toBe("inspect-only");
+  });
+
   it.each([
     "  WIFI:T:WPA;S:Demo;P:example-key;;",
     "\tMAILTO:demo@example.org",

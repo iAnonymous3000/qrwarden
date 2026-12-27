@@ -27,6 +27,7 @@ export const COPY = Object.freeze({
   reviewReasons: Object.freeze({
     "forbidden-authority-character": "The site name or login contains a hidden or forbidden character.",
     "malformed-web-url": "This looks like a web link, but QRWarden couldn’t read a complete address.",
+    "partial-address": "This link is too long for the preview.",
     "incomplete-report": "Some details didn’t fit in this report. You can’t review the entire link.",
     "unverifiable-host-form": "QRWarden couldn’t check this name for letters that look alike.",
     "confusable-label": "Some characters in this site name look like other letters or numbers. Check the spelling.",
@@ -270,6 +271,7 @@ export const COPY = Object.freeze({
   hostToCheck: "First site",
   hostAfterLogin: "First site · after @",
   originalAddress: "original address",
+  addressPreview: "address preview",
   loginWarning: "May show a username or password.",
   addressSummaryLabel: "Address summary",
   redirectCaution: "We haven’t visited this site or checked who runs it. It may send you elsewhere.",
@@ -471,6 +473,10 @@ export const COPY = Object.freeze({
       title: "Host form could not be checked",
       explanation:
         "The browser accepts this host, but at least one label breaks the naming rules QRWarden pins, so its international form and the look-alike checks that depend on it are unavailable. The host and registrable domain shown come straight from the browser's own parse; opening stays disabled.",
+    },
+    "partial-address": {
+      title: "Shortened address preview",
+      explanation: "Choose “Review link…” to see the full address the browser would use. You can still cancel before opening it.",
     },
     "incomplete-report": {
       title: "Report is incomplete",

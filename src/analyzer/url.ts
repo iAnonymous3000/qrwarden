@@ -623,6 +623,17 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
     // as closed as it was when this path returned a malformed report.
     !hostFormVerified ||
     (lexical === null && forbiddenCharacters(original).length > 0);
+  // A bounded original is insufficient for one-step navigation. Keep the
+  // analyzer and the action broker in agreement. Only the confirmation
+  // offers the complete canonical text, without relaxing a refusal.
+  if (!inspectOnly && fields.value.some((item) => item.id === "original" && item.truncated)) {
+    signals.push(signal(
+      "partial-address",
+      "review",
+      "Shortened address preview",
+      "The original address exceeds the display limit. Copying the partial text is unavailable.",
+    ));
+  }
   const actionPolicy = inspectOnly
     ? "inspect-only"
     : signals.some((item) => item.level === "review")

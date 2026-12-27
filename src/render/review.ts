@@ -26,7 +26,7 @@ const blockingReasons = [
 ] as const satisfies readonly AnalysisSignalCode[];
 const reviewReasons = [
   "confusable-label", "mixed-scripts", "material-browser-rewrite", "hidden-character",
-  "link-shortener", "embedded-address",
+  "link-shortener", "embedded-address", "partial-address",
   "http", "local-or-special-destination", "ip-address", "non-default-port",
 ] as const satisfies readonly AnalysisSignalCode[];
 

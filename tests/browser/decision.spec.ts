@@ -76,6 +76,29 @@ test("reading a long link starts at the top and does not commit a navigation", a
   await expect(trigger).toBeFocused();
 });
 
+test("a shortened address on an ordinary host requires seeing the complete target before opening", async ({ page }) => {
+  const exactAddress = "https://pay.north-lot.pages.dev/pay?code=" + "a".repeat(2090) + "#PRIVATE-END";
+  await page.setViewportSize({ width: 320, height: 568 });
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/long-query.png", import.meta.url).pathname);
+  await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+  const review = page.getByRole("button", { name: "Review link…" });
+  await expect(review).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".result-card")).toContainText("95 characters omitted");
+  await expect(page.locator(".result-card")).not.toContainText("PRIVATE-END");
+  await page.getByText("Show address preview", { exact: true }).click();
+  await expect(page.locator("#field-value-original")).toHaveText(exactAddress.slice(0, 2048));
+  await expect(page.getByRole("button", { name: "Copy original text" })).toHaveCount(0);
+  await page.getByText("Hide address preview", { exact: true }).click();
+  await review.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("region")).toHaveText(exactAddress);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toBeFocused();
+  await expect(page.locator("main")).not.toContainText("PRIVATE-END");
+});
+
 test("copying the exact code is distinct from copying a redacted summary", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {

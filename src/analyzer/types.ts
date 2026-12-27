@@ -84,6 +84,7 @@ export type AnalysisSignalCode =
   | "forbidden-authority-character"
   | "malformed-web-url"
   | "unverifiable-host-form"
+  | "partial-address"
   | "incomplete-report"
   | "assumed-iso-8859-1";
 
