@@ -91,7 +91,7 @@ async function firstControlSnapshot(page: Page): Promise<unknown> {
  * offline cold-launch) must NOT use this helper — the unsettled states are
  * what they assert.
  */
-export async function gotoControlled(page: Page): Promise<void> {
+export async function gotoControlled(page: Page, url = "/"): Promise<void> {
   const pageErrors: string[] = [];
   const requestFailures: Array<{ url: string; errorText: string | null }> = [];
   const onPageError = (error: Error): void => {
@@ -107,7 +107,7 @@ export async function gotoControlled(page: Page): Promise<void> {
   page.on("requestfailed", onRequestFailed);
 
   try {
-    await page.goto("/");
+    await page.goto(url);
     // A cold first install fetches and verifies the whole precache before the
     // worker can claim the page. The inner deadline is a wedged-worker
     // backstop, and the retained snapshot below records which lifecycle slot

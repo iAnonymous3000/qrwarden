@@ -1,11 +1,15 @@
 import { execFile } from "node:child_process";
+import { once } from "node:events";
+import type { Server } from "node:http";
 import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { createDistServer } from "../../scripts/serve-dist.mjs";
 import { COPY } from "../../src/copy";
 import { gotoControlled } from "./support";
 
@@ -19,18 +23,20 @@ import { gotoControlled } from "./support";
  *
  * Build A is whatever the Playwright web server built; build B is produced
  * in an isolated source copy with a harmless document marker. Its entry
- * bundle changes while all user-facing text stays the same. Deploys swap
- * the bytes under dist/, which scripts/serve-dist.mjs reads per
- * request. The server also reloads the exact hashed routes and header rules
- * so that each build serves its own immutable assets.
+ * bundle changes while all user-facing text stays the same. Each worker swaps only its
+ * own temporary copy, served on a private loopback port. Other projects
+ * can keep testing the original distribution, even during an interruption.
  */
 
 const runCommand = promisify(execFile);
 
-const repositoryRoot = new URL("../../", import.meta.url).pathname;
-const distDirectory = path.join(repositoryRoot, "dist");
+const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+const buildA = path.join(repositoryRoot, "dist");
 let workspace = "";
-let buildA = "";
+let distDirectory = "";
+let fixture = "";
+let server: Server | undefined;
+let deploymentOrigin: string;
 let buildB = "";
 let scriptA = "";
 let scriptB = "";
@@ -163,12 +169,11 @@ async function expectOfflineReady(page: Page): Promise<void> {
 test.beforeAll(async () => {
   test.setTimeout(180_000);
   workspace = await mkdtemp(path.join(tmpdir(), "qrwarden-redeploy-"));
-  buildA = path.join(workspace, "a");
+  distDirectory = path.join(workspace, "served");
   buildB = path.join(workspace, "b");
-  await cp(distDirectory, buildA, { recursive: true });
 
   // Never rewrite a developer's working sources, even on interruption.
-  const fixture = path.join(workspace, "source");
+  fixture = path.join(workspace, "source");
   await mkdir(fixture);
   for (const name of await readdir(repositoryRoot)) {
     if (["src", "public", "decoder-worker", "release", "scripts", "index.html", "package.json",
@@ -196,10 +201,23 @@ test.beforeAll(async () => {
     throw new TypeError("Sibling build shares every asset name with build A");
   }
   siblingOnlyAsset = candidate;
+
+  await deploy(buildA);
+  server = await createDistServer(distDirectory);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing redeployment server");
+  deploymentOrigin = `http://127.0.0.1:${address.port}`;
 });
 
 test.afterAll(async () => {
-  if (buildA !== "") await deploy(buildA);
+  if (server?.listening) {
+    const closed = once(server, "close");
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
   if (workspace !== "") await rm(workspace, { recursive: true, force: true });
 });
 
@@ -211,7 +229,7 @@ test("serves the deployed build after a same-release redeploy", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
   await expectServing(page, scriptA);
   await expectOfflineReady(page);
 
@@ -228,7 +246,7 @@ test("serves a tab opened after a sibling deployment installs", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
   await deploy(buildB);
   // Exercise a check that starts before the helper subscribes to updatefound.
   await page.evaluate(async () => {
@@ -238,7 +256,7 @@ test("serves a tab opened after a sibling deployment installs", async ({
   await installSibling(page);
 
   const opened = await context.newPage();
-  const navigation = await opened.goto("/");
+  const navigation = await opened.goto(deploymentOrigin);
   expect(navigation?.ok()).toBe(true);
   await expectServing(opened, scriptA);
   await expectOfflineReady(opened);
@@ -255,7 +273,7 @@ test("cold-renders offline after a same-release redeploy", async ({
     browserName === "webkit",
     "Playwright WebKit cannot reliably emulate an offline navigation; physical Safari remains the release gate.",
   );
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
   await expectOfflineReady(page);
 
   await deploy(buildB);
@@ -271,7 +289,7 @@ test("a retry can install after the first download lost its reader", async ({ pa
   const reader = (await readdir(assets)).find((name) => name.endsWith(".wasm"));
   if (!reader) throw new Error("Compiled reader missing before the interruption");
   await rm(path.join(assets, reader));
-  await page.goto("/");
+  await page.goto(deploymentOrigin);
   await expect(page.locator(".offline-incomplete")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".offline-ready")).toHaveCount(0);
   await deploy(buildA);
@@ -296,7 +314,7 @@ test("keeps the active deployment serving when a sibling install fails", async (
   page,
 }) => {
   test.setTimeout(120_000);
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
 
   // Remove the bundle before serving the new worker. Otherwise the app's
   // idle check can cache a complete build B before the file is removed.
@@ -321,7 +339,7 @@ test("keeps the active deployment serving when a sibling install fails", async (
   await expectOfflineReady(page);
 
   const opened = await context.newPage();
-  const navigation = await opened.goto("/");
+  const navigation = await opened.goto(deploymentOrigin);
   expect(navigation?.ok()).toBe(true);
   await expectServing(opened, scriptA);
 });
@@ -331,13 +349,13 @@ test("activates the sibling deployment and prunes build A once every tab closes"
   page,
 }) => {
   test.setTimeout(120_000);
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
   await deploy(buildB);
   await installSibling(page);
   await page.close();
 
   const opened = await context.newPage();
-  const navigation = await opened.goto("/");
+  const navigation = await opened.goto(deploymentOrigin);
   expect(navigation?.ok()).toBe(true);
   await expect
     .poll(
@@ -374,15 +392,16 @@ test("a second tab can defer a real update without losing the code picker", asyn
   context,
   page,
 }) => {
-  await gotoControlled(page);
+  await gotoControlled(page, deploymentOrigin);
   await expectOfflineReady(page);
   // Exercise the cross-release protocol. Build a genuinely different release
   // locally, keeping the original running in two controlled tabs.
   const candidate = "a".repeat(40);
   const next = process.env.QRWARDEN_COMMIT === candidate ? "b".repeat(40) : candidate;
   await runCommand("npm", ["run", "build"], {
-    cwd: repositoryRoot, env: { ...process.env, QRWARDEN_COMMIT: next },
+    cwd: fixture, env: { ...process.env, QRWARDEN_COMMIT: next },
   });
+  await deploy(path.join(fixture, "dist"));
   const scriptNext = await moduleScript(distDirectory);
   expect(scriptNext).not.toBe(scriptA);
   // A system picker has claimed the next scan even though no file has
@@ -403,7 +422,7 @@ test("a second tab can defer a real update without losing the code picker", asyn
       },
     });
   });
-  await recovery.goto("/");
+  await recovery.goto(deploymentOrigin);
   await expect(recovery.getByText(COPY.updateFailedHeading, { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(recovery.locator('input[type="file"]')).toBeDisabled();
   const recover = recovery.getByRole("button", { name: COPY.installUpdate });
@@ -411,7 +430,7 @@ test("a second tab can defer a real update without losing the code picker", asyn
   await expect(recover).toBeEnabled();
   await recovery.close();
   const tab = await context.newPage();
-  await tab.goto("/");
+  await tab.goto(deploymentOrigin);
   const install = tab.getByRole("button", { name: COPY.installUpdate });
   await expect(install).toBeEnabled({ timeout: 20_000 });
   await page.evaluate(() => {

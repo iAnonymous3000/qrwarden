@@ -30,7 +30,9 @@ export default defineConfig({
   // evidence while distinguishing a transient process/context/service-worker
   // state from a persistent regression.
   retries: process.env.CI ? 1 : 0,
-  workers: 1,
+  // Independent loopback servers isolate redeployment swaps. Keep each
+  // spec serial and leave headroom for the time-limited Pages build.
+  workers: process.env.CI ? 2 : 1,
   reporter: "line",
   use: {
     baseURL: browserBaseURL,
