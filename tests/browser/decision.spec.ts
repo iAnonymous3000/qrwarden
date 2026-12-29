@@ -189,6 +189,37 @@ test("copying the exact code is distinct from copying a redacted summary", async
   await expect(page.locator("body")).toHaveAttribute("data-intent", exact);
 });
 
+test("an uncertain inner address has a warning but no guessed site or empty reveal button", async ({ page }) => {
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/ambiguous-fragment.png", import.meta.url).pathname);
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+  await expect(page.locator("#result-reason")).toHaveText(COPY.reviewReasons["embedded-address"]);
+  await expect(page.getByRole("button", { name: COPY.revealEmbedded })).toHaveCount(0);
+  await expect(page.locator("#embedded-hosts")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/inner|demo@|private\.example/u);
+  await page.getByText(COPY.previewSummary, { exact: true }).click();
+  const preview = page.getByRole("region", { name: COPY.summaryPreviewLabel });
+  await expect(preview).toContainText(COPY.signalGlossary["embedded-address"].title);
+  await expect(preview).not.toContainText(/inner|demo@|private/u);
+  await page.getByRole("button", { name: COPY.continueToLink }).click();
+  await expect(page.getByRole("dialog").getByRole("region")).toHaveText(
+    "https://pay.north-lot.pages.dev/#url=https://inner.example.org&email=demo@private.example.org",
+  );
+  await page.getByRole("button", { name: COPY.cancel }).click();
+});
+
+test("visible multilingual text keeps the exact browser target without a rewrite warning", async ({ page }) => {
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/unicode-address.png", import.meta.url).pathname);
+  await expect(page.locator("#result-title")).toHaveText(COPY.noReviewHeading);
+  await expect(page.locator(".signal-review")).toHaveCount(0);
+  await page.getByRole("button", { name: COPY.continueToLink }).click();
+  await expect(page.getByRole("dialog").getByRole("region")).toHaveText(
+    "https://pay.north-lot.pages.dev/caf%C3%A9?ville=Qu%C3%A9bec#%E4%BA%AC%E9%83%BD",
+  );
+  await page.getByRole("button", { name: COPY.cancel }).click();
+});
+
 test("an address in a fragment stays private and cannot replace the first site", async ({ page }) => {
   const outer = "https://pay.north-lot.pages.dev/#next=https%3A%2F%2Freader.example.org%2Fpass%3Fvisit%3DPRIVATE";
   await page.setViewportSize({ width: 320, height: 568 });
@@ -459,6 +490,27 @@ test("repeated private fields have distinct reveal and copy controls without dis
   await expect(page.locator("body")).not.toHaveAttribute("data-copied", /Alice|Alicia/u);
   await button("Mask name (2 of 2)").click();
   await expect(result).not.toContainText(/Alice|Alicia/u);
+});
+
+test("tentative map searches and uncertain links in email stay private and inert", async ({ page }) => {
+  await gotoControlled(page);
+  await scan(page, new URL("./fixtures/map-search.png", import.meta.url).pathname);
+  await expect(page.locator("#result-title")).toHaveText("Possible map search");
+  await expect(page.locator("#result-reason")).toHaveText(COPY.inspectionNotes.geo);
+  await expect(page.locator("main")).not.toContainText(/0,0|CANARY/u);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reveal possible map search" }).click();
+  await expect(page.locator("#field-value-text")).toHaveText("geo:0,0?q=PRIVATE%20CANARY");
+  await page.getByText(COPY.previewSummary, { exact: true }).click();
+  await expect(page.getByRole("region", { name: COPY.summaryPreviewLabel })).not.toContainText(/0,0|CANARY/u);
+
+  await page.getByRole("button", { name: COPY.scanAnother }).click();
+  await scan(page, new URL("./fixtures/unnamed-site.png", import.meta.url).pathname);
+  await expect(page.locator("#embedded-notice")).toHaveText(COPY.embeddedNotice);
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/may also contain a web address/u);
+  await expect(page.getByRole("button", { name: COPY.revealEmbedded })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/demo@|private_site|PRIVATE/u);
 });
 
 test("ambiguous prefixes and embedded addresses stay out of actual redacted copies", async ({ page }) => {

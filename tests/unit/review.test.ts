@@ -39,16 +39,110 @@ describe("the decision shown before acting", () => {
   });
 
   it.each([
+    "café", "cafe\u0301", "Straße", "مكتبة", "नमस्ते", "日本語", "คำทดสอบ", "📚",
+  ])("compares UTF-8 serialization of %s without changing the reviewed address", (value) => {
+    const source = "https://ordinary-site.org/" + value + "/%2f?" + value + "=1#" + value;
+    const decision = reviewFor(analyzeText(source));
+    expect(decision.status.tone).toBe("neutral");
+    expect(decision.policy).toBe("confirm-web");
+    expect(decision.address?.href).toBe(new URL(source).href);
+    expect(redactedSummary(analyzeText(source))).not.toContain(value);
+  });
+
+  it.each([
+    "/café/../book", "/café/%2e%2E/book", "/café\\book", "/café book", "/café\u00a0",
+    "/café\u0600", "/café\u{13430}", "/café\ue000", "/café\u2800", "/café\ufffd", "/café\ud800",
+  ])("continues to flag a material or unclear change to %s", (suffix) => {
+    const report = analyzeText("https://ordinary-site.org" + suffix);
+    expect(report.signals.map(({ code }) => code)).toContain("material-browser-rewrite");
+  });
+
+  it.each(["\u200b", "\u202e", "\u2066", "\ufe0f", "\u{e0100}"])(
+    "keeps both hidden-character and rewrite warnings for %j", (character) => {
+      const report = analyzeText("https://ordinary-site.org/café" + character);
+      expect(report.signals.map(({ code }) => code)).toEqual(["hidden-character", "material-browser-rewrite"]);
+    },
+  );
+
+  it("lets more important context lead when a path uses visible non-ASCII text", () => {
+    expect(reviewFor(analyzeText("http://ordinary-site.org/café")).status.primary).toBe("http");
+    expect(reviewFor(analyzeText("https://t.co/読む")).status.primary).toBe("link-shortener");
+    expect(reviewFor(analyzeText("https://ordinary-site.org/#café=https://books.org")).status.primary)
+      .toBe("embedded-address");
+  });
+
+  it("warns about an ambiguous fragment address without showing either possible site in the summary", () => {
+    const source = "https://outer.net/#url=https://inner.example&email=a@b.example";
+    const report = analyzeText(source);
+    const decision = reviewFor(report);
+    expect(decision.status).toMatchObject({
+      primary: "embedded-address", tone: "review", body: COPY.reviewReasons["embedded-address"],
+    });
+    expect(decision.address?.href).toBe(source);
+    expect(decision.signals[0]?.privateHosts).toBeUndefined();
+    expect(redactedSummary(report)).not.toMatch(/inner|email|b\.example/iu);
+  });
+
+  it.each([
     ["tel:5551234567", "Possible phone number"],
+    ["tel:202-555-0123", "Possible phone number"],
     ["sms:12345?body=private", "Possible message"],
+    ["sms:202-555-0123?body=private", "Possible message"],
     ["SMSTO:12345:private", "Possible message"],
+    ["SMSTO:202-555-0123:private", "Possible message"],
     ["tel:private", "Text"],
+    ["tel:202--555-0123", "Text"],
+    ["tel:202-555-0123-", "Text"],
+    ["tel:123456789012345678901", "Text"],
   ])("keeps unconfirmed contact data in %s masked and inert", (source, label) => {
     const report = analyzeText(source);
     expect(kindLabel(report)).toBe(label);
     expect(report).toMatchObject({ kind: "text", actionPolicy: "inspect-only" });
     expect(report.displayFields).toMatchObject([{ actionValue: source, masked: true, sensitive: true }]);
-    expect(redactedSummary(report)).not.toMatch(/12345|private/iu);
+    expect(redactedSummary(report)).not.toMatch(/12345|202-555|private/iu);
+  });
+
+  it.each([
+    ["geo:0,0?q=Private+Place", "Possible map search", "geo"],
+    ["geo:37.7,-122.4?q=Private%20Place%2C%20CA&z=10", "Possible map search", "geo"],
+    ["otpauth-migration://offline?data=ZXhhbXBsZQ%3D%3D", "Possible authenticator export", "otp"],
+    ["otpauth://totp/Private?secret=MZXW6%3D%3D%3D", "Possible sign-in code setup", "otp"],
+    ["otpauth://hotp/Private?secret=MZXW6YQ=&counter=8", "Possible sign-in code setup", "otp"],
+    // ZXing's Android encoder can emit N without the required 3.0 FN.
+    ["BEGIN:VCARD\nVERSION:3.0\nN:Private\nURL:https://inner.example/\nEND:VCARD", "Possible contact", "contact"],
+  ] as const)("gives a tentative hint for %s without extracting fields", (source, label, kind) => {
+    const report = analyzeText(source);
+    expect(report).toMatchObject({ kind: "text", actionPolicy: "inspect-only", signals: [] });
+    expect(report.canonicalHref).toBeUndefined();
+    expect(kindLabel(report)).toBe(label);
+    expect(reviewFor(report).status.body).toBe(COPY.inspectionNotes[kind]);
+    expect(report.displayFields).toMatchObject([{
+      id: "text", actionValue: source, sensitive: true, masked: true, collapsed: true, reportPolicy: "hidden",
+    }]);
+    expect(redactedSummary(report)).not.toMatch(/Private|37\.7|ZXhh|MZXW|inner|counter=|geo:|VCARD/iu);
+  });
+
+  it.each([
+    "geo:91,2?q=Private",
+    "geo:0,0?q=One&%71=Two",
+    "geo:1,2?x=Private",
+    "geo:0,0?q=%20",
+    "geo:0,0?q=Private#fragment",
+    "otpauth-migration://offline?data=ABC&data=DEF",
+    "otpauth-migration://offline?data=INV@LID",
+    "otpauth-migration://offline?data=",
+    "otpauth://totp/Private?secret=MX======&secret=MY======",
+    "otpauth://totp/Private?secret=MY=",
+    "otpauth://totp/Private?secret=M=======",
+    "otpauth://totp/Private?secret=MZX=====",
+    "otpauth://totp/Private?secret=MZXW6Y==",
+    "otpauth://hotp/Private?secret=MY======",
+    "BEGIN:VCARD\nVERSION:3.0\nN:Private\nN:Duplicate\nEND:VCARD",
+  ])("declines even a tentative label for inconsistent %s", (source) => {
+    const report = analyzeText(source);
+    expect(kindLabel(report)).toBe("Text");
+    expect(report.displayFields).toMatchObject([{ actionValue: source, sensitive: true, masked: true }]);
+    expect(report.actionPolicy).toBe("inspect-only");
   });
 
   it("retains the selected number, coarse location and original action policy", () => {

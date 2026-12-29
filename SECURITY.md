@@ -6,7 +6,7 @@ Reviewed 2026-12-27 (UTC) for v0.1.0 development builds.
 
 Sign in to GitHub and [report a vulnerability privately](https://github.com/iAnonymous3000/qrwarden/security/advisories/new). The repository’s **Security** tab also lists **Advisories → Report a vulnerability**. Follow [GitHub’s reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Never post the report in a public issue, pull request, discussion or commit.
 
-Private reporting is enabled. Issues are disabled, and the project has no verified fallback mailbox. If the form is unavailable, keep the details private until a working private route is available. For harassment or abuse, use the [conduct reporting options](CODE_OF_CONDUCT.md#enforcement).
+Private reporting is enabled. [Issues](SUPPORT.md#questions-and-bug-reports) are public. The project has no verified fallback mailbox. If the form is unavailable, keep the details private until a working private route is available. For harassment or abuse, use the [conduct reporting options](CODE_OF_CONDUCT.md#enforcement).
 
 Reports should contain affected revision/version, impact, minimal reproduction steps using synthetic data, and any suggested mitigation. Do not send secrets, signing material, personal data, production QR payloads, or unnecessary captured images.
 

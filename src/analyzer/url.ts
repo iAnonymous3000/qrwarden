@@ -1,4 +1,4 @@
-import { forbiddenCharacters, hasAsciiConfusableLabel, writingSystemIssue } from "./characters";
+import { forbiddenCharacters, hasAsciiConfusableLabel, isForbiddenCharacter, writingSystemIssue } from "./characters";
 import { classifyIp, classifyLocalHostname } from "./ip";
 import { toAsciiDomain, toUnicodeDomain } from "./idna";
 import { ANALYZER_LIMITS, type FieldOptions, ReportFields } from "./limits";
@@ -6,6 +6,7 @@ import { matchLinkShortener } from "./linkShorteners";
 import { registrableDomain } from "./publicSuffix";
 import { createReport, signal } from "./report";
 import type { AnalysisReport, AnalysisSignal } from "./types";
+import { isGraphic } from "./unicodeData";
 
 interface LexicalAuthority {
   readonly prefix: string;
@@ -77,6 +78,19 @@ function normalizePercentHex(value: string): string {
   return value.replace(/%[0-9a-f]{2}/gi, (match) => match.toUpperCase());
 }
 
+// Compare only the routine UTF-8 serialization of visible text after the
+// authority. Keep the original separators, escapes and dot segments intact.
+// Some graphic code points are invisible (e.g. variation selectors and the
+// braille blank). Keep warning on these and on replacement characters.
+function encodeGraphicText(suffix: string): string {
+  return suffix.replace(/[^\x00-\x7f]/gu, (character) => {
+    const point = character.codePointAt(0)!;
+    if (isForbiddenCharacter(character) || !isGraphic(point) ||
+        point === 0x2800 || point === 0xfffc || point === 0xfffd) return character;
+    return encodeURIComponent(character);
+  });
+}
+
 function canonicalSuffix(url: URL): string {
   const authority = /^(?:https?):\/\/[^/?#]*/i.exec(url.href)?.[0];
   return authority === undefined ? "" : url.href.slice(authority.length);
@@ -120,7 +134,7 @@ function materialBrowserRewrite(
   else if (expectedSuffix.startsWith("?") || expectedSuffix.startsWith("#")) {
     expectedSuffix = `/${expectedSuffix}`;
   }
-  if (normalizePercentHex(expectedSuffix) !== normalizePercentHex(canonicalSuffix(url))) {
+  if (normalizePercentHex(encodeGraphicText(expectedSuffix)) !== normalizePercentHex(canonicalSuffix(url))) {
     return true;
   }
 

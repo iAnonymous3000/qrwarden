@@ -15,8 +15,8 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 // name-prohibited container silently dropped its accessible name this way.
 const DEFINITE_INCOMPLETE_RULES = new Set(["aria-prohibited-attr"]);
 
-// A cold service-worker install, a real decode and a full axe pass in one test
-// can exceed the 60s project timeout on a loaded machine.
+// Give a cold service-worker install, a real decode and a full axe pass
+// additional time on loaded machines.
 test.beforeEach(() => {
   test.slow();
 });
@@ -121,12 +121,19 @@ test("checks the numbered picker, sensitive fields and expanded help in dark mod
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await gotoControlled(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const development = await page.locator("#build-notice").count() === 1;
   await page.locator('input[type="file"]').setInputFiles(
     new URL("../corpus/multi-selection.png", import.meta.url).pathname,
   );
   const choice = page.getByRole("button", { name: /Code 2.*Wi-Fi/ });
   await expect(page.getByRole("heading", { name: COPY.chooseCodeHeading })).toBeFocused();
   await expect(choice).toBeVisible();
+  const home = page.getByRole("button", { name: COPY.brandHomeLabel, exact: true });
+  await expect(home).toBeVisible();
+  if (development) {
+    await expect(page.getByText(COPY.testBuild, { exact: true })).toBeVisible();
+    await expect(home).toHaveAccessibleDescription(COPY.developmentBuild);
+  }
   await expectNoWcagViolations(page);
   await choice.press("Enter");
   await expect(page.locator("#result-title")).toBeFocused();

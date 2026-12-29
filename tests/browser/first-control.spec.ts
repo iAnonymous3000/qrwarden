@@ -11,8 +11,11 @@ test("the source and runtime notices are readable with the server shut down", as
   try {
     await page.goto(server.origin);
     await expect(page.getByText(COPY.readyOfflineHeading, { exact: true })).toBeVisible({ timeout: 25_000 });
+    const development = await page.locator("#build-notice").count() === 1;
     await server.stop();
     await page.getByRole("button", { name: "About", exact: true }).click();
+    if (development) await expect(page.getByText(COPY.developmentInstall, { exact: true })).toBeVisible();
+    await expect(page.getByText(COPY.releaseVerification, { exact: true })).toBeVisible();
     const link = page.getByRole("link", { name: COPY.aboutNotices });
     const [notices] = await Promise.all([context.waitForEvent("page"), link.click()]);
     await expect(notices).toHaveURL(server.origin + "/notices.txt");
@@ -67,6 +70,90 @@ async function holdFirstInstall(baseURL: string | undefined) {
   });
   return { server, release, held: () => held };
 }
+
+async function holdVersionQueries(page: Page): Promise<void> {
+  // Hold only the page's version query after the real worker claims this tab.
+  await page.evaluate(() => {
+    const send = ServiceWorker.prototype.postMessage;
+    const pending: (() => void)[] = [];
+    ServiceWorker.prototype.postMessage = function (...args) {
+      const query: unknown = args[0];
+      if (navigator.serviceWorker.controller && query && typeof query === "object" &&
+          "type" in query && query.type === "QUERY_WORKER_STATE") {
+        pending.push(() => { Reflect.apply(send, this, args); });
+      } else Reflect.apply(send, this, args);
+    };
+    window.addEventListener("release-queries", () => {
+      ServiceWorker.prototype.postMessage = send;
+      pending.forEach((deliver) => deliver());
+    }, { once: true });
+  });
+}
+
+test("both inputs explain the first version handover and require a fresh action", async ({ page, baseURL }) => {
+  const { server, release, held } = await holdFirstInstall(baseURL);
+  let pickers = 0;
+  try {
+    await page.goto(server.origin);
+    // Firefox installs interception on the current document. Count only
+    // after leaving about:blank, still before the first possible handover.
+    page.on("filechooser", () => { pickers++; });
+    const camera = page.locator(".source-camera");
+    const image = page.locator(".source-image");
+    const picker = image.locator("input");
+    await expect(camera).toBeEnabled();
+    await expect.poll(held).toBe(true);
+    await holdVersionQueries(page);
+    release();
+    await expect(page.locator('.source-grid[aria-busy="true"]')).toBeVisible({ timeout: 20_000 });
+    await expect(camera).toBeDisabled();
+    await expect(picker).toBeDisabled();
+    await expect(camera).toContainText(COPY.sourcePreparing);
+    await expect(picker).toHaveAccessibleDescription(new RegExp(COPY.sourcePreparing));
+    await image.click({ force: true });
+    await camera.click({ force: true });
+    await page.evaluate(() => { window.dispatchEvent(new Event("release-queries")); });
+    await expect(page.locator(".offline-ready")).toBeVisible({ timeout: 25_000 });
+    await expect(camera).toBeEnabled();
+    await expect(picker).toBeEnabled();
+    await expect(camera).toContainText(COPY.sourceCameraBody);
+    await expect(image).toContainText(COPY.sourceImageBody);
+    expect(pickers).toBe(0);
+    const [choice] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10_000 }), image.click()]);
+    await choice.setFiles(corpus("tenant"));
+    await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev", { timeout: 15_000 });
+    expect(pickers).toBe(1);
+  } finally {
+    release();
+    await server.stop();
+  }
+});
+
+test("Privacy cannot silently discard a file returned during first control", async ({ page, baseURL }) => {
+  const { server, release, held } = await holdFirstInstall(baseURL);
+  try {
+    await page.goto(server.origin);
+    await expect.poll(held).toBe(true);
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 10_000 }),
+      page.locator(".source-image").click(),
+    ]);
+    await holdVersionQueries(page);
+    release();
+    await expect(page.locator('.source-grid[aria-busy="true"]')).toBeVisible({ timeout: 20_000 });
+    await picker.setFiles(corpus("tenant"));
+    await page.getByRole("button", { name: COPY.navPrivacy, exact: true }).click();
+    const question = page.getByRole("dialog", { name: COPY.leaveScanHeading });
+    await expect(question).toBeVisible();
+    await page.evaluate(() => { window.dispatchEvent(new Event("release-queries")); });
+    await expect(question.getByRole("button", { name: COPY.goToPrivacy })).toBeEnabled({ timeout: 20_000 });
+    await question.getByRole("button", { name: COPY.stayHere }).click();
+    await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev", { timeout: 15_000 });
+  } finally {
+    release();
+    await server.stop();
+  }
+});
 
 test("a recovery picker opened before first control delivers the chosen file after verification", async ({
   page, baseURL,

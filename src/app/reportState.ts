@@ -33,6 +33,7 @@ export function selectionChoices({ entries, width, height }: Selection): readonl
 export interface ReviewReport extends AnalysisReport {
   readonly source?: DecodeSource;
   readonly choice?: ReviewChoice;
+  readonly cameraRegion?: SelectionPosition;
 }
 
 // Keep only the chosen report and its bounded location labels. Reuse the

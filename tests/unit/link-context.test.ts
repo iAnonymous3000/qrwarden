@@ -96,17 +96,62 @@ describe("context without implicit actions", () => {
     "a=https://provider.test&id=user@books.example.org/start&lang=en",
     "a=https://provider.test%2Fname&id=user@books.example.org?tag=private&lang=en",
     "a=https://provider.test&lang=en&email=user@private.example.org",
-  ])("does not invent a host from an ambiguous or incomplete authority in %s", (fragment) => {
-    const report = analyzeText("https://outer.net/#" + fragment);
-    expect(report.signals.some((signal) => signal.code === "embedded-address")).toBe(false);
+  ])("warns without guessing a host from an ambiguous or incomplete authority in %s", (fragment) => {
+    const outer = "https://outer.net/#" + fragment;
+    const report = analyzeText(outer);
+    const hint = report.signals.find((signal) => signal.code === "embedded-address");
+    expect(hint?.level).toBe("review");
+    expect(hint?.privateHosts).toBeUndefined();
+    expect(hint?.detail).toContain("no reliable site preview");
+    expect(report).toMatchObject({ canonicalHref: outer, actionPolicy: "confirm-web" });
     expect(summary(report)).not.toMatch(/provider|books|private|user@/iu);
   });
 
-  it("discards only the ambiguous fragment hint, leaving unrelated addresses in order", () => {
+  it.each(["#説明：", "#url=%20", "説明：", "%20"])(
+    "keeps escaped login separators intact after the serialized prefix %s", (prefix) => {
+      const outer = "https://outer.net/" + prefix + "https://one.test%2Fname@books.example.org/path";
+      const report = analyzeText(outer);
+      const signal = report.signals.find((item) => item.code === "embedded-address");
+      expect(signal?.privateHosts).toEqual(["books.example.org"]);
+      expect(report.canonicalHref).toBe(new URL(outer).href);
+      expect(summary(report)).not.toMatch(/books|one\.test/iu);
+    },
+  );
+
+  it.each(["#説明：", "#url=%20"])("keeps ambiguous fragment hosts unnamed after %s", (prefix) => {
+    const report = analyzeText("https://outer.net/" + prefix + "https://one.test&email=a@books.example.org");
+    const hint = report.signals.find((item) => item.code === "embedded-address");
+    expect(hint?.detail).toContain("no reliable site preview");
+    expect(hint?.privateHosts).toBeUndefined();
+  });
+
+  it.each(["", "&extra", "&x=@", "&x=a"])("ignores an empty wrapped authority before %s", (suffix) => {
+    const report = analyzeText("https://outer.net/#url=https://" + suffix);
+    expect(report.signals.some((item) => item.code === "embedded-address")).toBe(false);
+  });
+
+  it("keeps unrelated addresses in order and mentions the ambiguous one separately", () => {
     const report = analyzeText("https://outer.net/#a=https://one.example.org&b=https://books.example.org" +
       "&email=user@private.example.org&c=https%3A%2F%2Ftwo.example.org");
     expect(report.signals[0]?.privateHosts).toEqual(["one.example.org", "two.example.org"]);
+    expect(report.signals[0]?.detail).toContain("no reliable site preview");
     expect(summary(report)).not.toMatch(/one\.|two\.|books|private|user@/iu);
+  });
+
+  it.each([
+    "https://outer.net/?next=https://private_site.org/",
+    "https://outer.net/#next=https%3A%2F%2Fprivate_site.org%2F",
+    "Read https://private_site.org/path",
+    "mailto:example@example.org?body=https://private_site.org/path",
+  ])("gives an unnamed notice for an embedded site outside the preview alphabet in %s", (source) => {
+    const report = analyzeText(source);
+    expect(report.signals[0]?.code).toBe("embedded-address");
+    expect(report.signals[0]?.privateHosts).toBeUndefined();
+    expect(summary(report)).not.toContain("private_site");
+    if (!source.startsWith("https:")) {
+      expect(report.actionPolicy).toBe("inspect-only");
+      expect(report.canonicalHref).toBeUndefined();
+    }
   });
 
   it.each([
@@ -270,7 +315,13 @@ describe("context without implicit actions", () => {
     expect(summary(report)).not.toContain("item1");
   });
 
-  it.each(["WIFI:S:Books;T:WPA;P:" + address + ";;", "Only https://", "www.example.org"])(
+  it.each([
+    "WIFI:S:Books;T:WPA;P:" + address + ";;",
+    "Only https://",
+    "www.example.org",
+    "https://outer.net/?q=https://",
+    "https://outer.net/#next=https%3A%2F%2F",
+  ])(
     "does not search protected fields or guess absent hosts and protocols", (text) => {
       expect(analyzeText(text).signals.some((s) => s.code === "embedded-address")).toBe(false);
     },

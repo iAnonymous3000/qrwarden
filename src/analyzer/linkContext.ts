@@ -6,9 +6,17 @@ const MAX_SHOWN_HOSTS = 3;
 
 // A literal inner URL can contain escaped separators in its login text.
 // Decoding those before parsing the authority can invent a different host.
+// A non-ASCII prefix ends in a percent escape after URL serialization.
+// Its last hex digit must not hide the boundary before the literal scheme.
+function literalAddress(value: string): string | null {
+  const scheme = /(?:\b|%[\da-f]{2})https?:\/\//iu.exec(value);
+  if (!scheme) return null;
+  return value.slice(scheme.index + (scheme[0].startsWith("%") ? 3 : 0));
+}
+
 // Decode an encoded wrapper once, and only if the scheme is not literal.
-function addressContainer(value: string): string {
-  if (!value.includes("%") || /\bhttps?:\/\//iu.test(value)) return value;
+function decodedWrapper(value: string): string {
+  if (!value.includes("%")) return value;
   try {
     return decodeURIComponent(value);
   } catch {
@@ -18,21 +26,23 @@ function addressContainer(value: string): string {
 
 // Detach named wrapper fields after a literal host. In a fragment like
 // #url=https://one.test&email=a@two.test the second field could also be
-// login text ending at @. Don't present either guess as the inner host.
-function literalFragment(value: string): string {
+// login text ending at @. A null source preserves the possible address
+// without presenting either guess as the inner host.
+function literalFragment(value: string): string | null {
   const authority = /\bhttps?:\/\/[\\/]*[^\\/?#]*/iu.exec(value);
   if (authority === null) return value;
   const boundary = authority[0].indexOf("&");
   if (boundary < 0) return value;
+  if (/^https?:\/\/[\\/]*$/iu.test(authority[0].slice(0, boundary))) return "";
   const tail = authority[0].slice(boundary);
-  if (tail.includes("@") || !/^&[^&=]+=/u.test(tail)) return "";
+  if (tail.includes("@") || !/^&[^&=]+=/u.test(tail)) return null;
   return value.slice(0, authority.index + boundary);
 }
 
-function* webSources(url: URL): Iterable<string> {
+function* webSources(url: URL): Iterable<string | null> {
   // Inspect only what follows the outer authority. URLSearchParams already
   // decodes both halves once. A key-only redirect puts the URL in the name.
-  yield addressContainer(url.pathname);
+  yield literalAddress(url.pathname) ?? decodedWrapper(url.pathname);
   for (const [name, value] of url.searchParams) {
     yield name;
     yield value;
@@ -42,14 +52,15 @@ function* webSources(url: URL): Iterable<string> {
   // deciding whether an ampersand belongs to login text or another field.
   let literal: string | null = null;
   for (const item of url.hash.slice(1).split("&")) {
-    const candidate = addressContainer(item);
+    const raw = literalAddress(item);
+    const candidate = raw ?? decodedWrapper(item);
     if (!/\bhttps?:\/\//iu.test(candidate)) {
       if (literal !== null) literal += "&" + item;
       continue;
     }
     if (literal !== null) yield literalFragment(literal);
-    if (candidate === item) {
-      literal = item;
+    if (raw !== null) {
+      literal = raw;
     } else {
       literal = null;
       yield candidate;
@@ -66,9 +77,20 @@ function possibleAddress(value: string): URL | null {
   }
 }
 
+// An explicit address can warrant a notice even if its host is ambiguous
+// or unsuitable for a private preview. Keep only the fact in that case.
+interface AddressHints {
+  readonly hosts: string[];
+  unnamed: boolean;
+}
+
 // In a URL component, even spaces can belong to login text before @.
 // In prose, separate neighboring links and trim common closing punctuation.
-function collectHosts(hosts: string[], source: string, mode: "component" | "prose"): void {
+function collectHints(hints: AddressHints, source: string | null, mode: "component" | "prose"): void {
+  if (source === null) {
+    hints.unnamed = true;
+    return;
+  }
   const addresses = mode === "component"
     ? /\bhttps?:\/\/.*?(?=\shttps?:\/\/|$)/gisu
     : /\bhttps?:\/\/\S+?(?=\s|[,;]https?:\/\/|$)/giu;
@@ -78,31 +100,33 @@ function collectHosts(hosts: string[], source: string, mode: "component" | "pros
     // Keep only a bounded ASCII hostname. Never retain credentials, ports,
     // paths, queries or fragments from an embedded address.
     if (host && host.length <= 253 && /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[\da-f:]+\])$/u.test(host)) {
-      hosts.push(host);
+      hints.hosts.push(host);
+    } else if (/^https?:\/\/[\\/]*[^\s\\/?#]/iu.test(candidate)) {
+      hints.unnamed = true;
     }
   }
 }
 
 // Do not infer schemes, recursively decode parameters, resolve destinations,
 // or turn a candidate into an action.
-function candidateHosts(
+function addressHints(
   report: AnalysisReport,
   text: string,
   addressSources: readonly string[],
-): string[] {
-  if (text.length > ANALYZER_LIMITS.expandedBytes) return [];
-  const hosts: string[] = [];
+): AddressHints {
+  const hints: AddressHints = { hosts: [], unnamed: false };
+  if (text.length > ANALYZER_LIMITS.expandedBytes) return hints;
   if (report.kind !== "web-url") {
-    for (const source of addressSources) collectHosts(hosts, source, "prose");
-    return hosts;
+    for (const source of addressSources) collectHints(hints, source, "prose");
+    return hints;
   }
 
   const trimmed = text.trimStart();
   const next = trimmed.search(/\shttps?:\/\//iu);
   if (report.canonicalHref === undefined) {
     // Several space-separated links can fail to parse as a single address.
-    if (next >= 0) collectHosts(hosts, text, "prose");
-    return hosts;
+    if (next >= 0) collectHints(hints, text, "prose");
+    return hints;
   }
 
   // A later literal link must not replace earlier hints in the first URL.
@@ -111,10 +135,10 @@ function candidateHosts(
   const outer = new URL(report.canonicalHref);
   const first = next < 0 ? outer : possibleAddress(trimmed.slice(0, next));
   if (first?.origin === outer.origin) {
-    for (const source of webSources(first)) collectHosts(hosts, source, "component");
+    for (const source of webSources(first)) collectHints(hints, source, "component");
   }
-  if (next >= 0) collectHosts(hosts, trimmed.slice(next), "prose");
-  return hosts;
+  if (next >= 0) collectHints(hints, trimmed.slice(next), "prose");
+  return hints;
 }
 
 function linkContext(
@@ -135,17 +159,16 @@ function linkContext(
     }
   }
 
-  const hosts = candidateHosts(report, text, addressSources);
-  if (hosts.length === 0) return null;
+  const { hosts, unnamed } = addressHints(report, text, addressSources);
+  if (hosts.length === 0 && !unnamed) return null;
   const omitted = Math.max(0, hosts.length - MAX_SHOWN_HOSTS);
   const description = report.kind === "web-url" && report.canonicalHref !== undefined
     ? "The link contains another possible address. This does not establish a redirect."
     : "This code also contains a possible web address. QRWarden will not open it.";
   const note = omitted ? ` The preview omits ${omitted} more ${omitted === 1 ? "address" : "addresses"}.` : "";
-  return {
-    ...signal("embedded-address", "review", "Web address inside the code", description + note),
-    privateHosts: hosts.slice(0, MAX_SHOWN_HOSTS),
-  };
+  const uncertain = unnamed ? " At least one possible address has no reliable site preview." : "";
+  const warning = signal("embedded-address", "review", "Web address inside the code", description + note + uncertain);
+  return hosts.length ? { ...warning, privateHosts: hosts.slice(0, MAX_SHOWN_HOSTS) } : warning;
 }
 
 export function addLinkContext(

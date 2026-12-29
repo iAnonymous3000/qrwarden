@@ -18,7 +18,7 @@ QRWarden lets a person inspect untrusted QR input without that input causing nav
 
 Treat camera frames, files, system shares and decoded values as untrusted. The [scan lifecycle](docs/SCAN_LIFECYCLE.md) identifies who owns each resource. Camera and file controllers feed a disposable decoder worker. It checks file structure, rasterizes images, loads the local WASM reader, validates detected symbols and derives displayed text from bytes. The document receives bounded results. The analyzer constructs immutable reports. The renderer treats their values as text. Only explicit action brokers may copy or open a reviewed value.
 
-The current install manifest deliberately omits `share_target`. A system share from an older installation is an incoming web request. A controlling worker limits the multipart body and hands the file to the page in memory using a one-time token. Without interception the request could reach the host. The app cannot retract such a request. Prefer direct file selection for private images.
+The current install manifest omits `share_target`. A system share from an older installation and a form from an unrelated site can both reach the legacy route. A controlling worker limits the multipart body and hands the file to the page in memory using a one-time token. That token pairs the file with the receiving page. It cannot establish who sent the request. Without interception the request could reach the host. The app cannot retract such a request. Prefer direct file selection for private images.
 
 The application origin, service worker, browser, operating system, Cloudflare static host, GitHub, npm packages, pinned build container, release tooling, signing ceremony, and DNSSEC trust anchor are distinct boundaries. Deployment secrets and the signing secret key never enter application code or artifacts.
 
@@ -26,7 +26,8 @@ The application origin, service worker, browser, operating system, Cloudflare st
 
 | Threat | Required controls |
 |---|---|
-| Parser exploitation or resource exhaustion | Disposable worker, bounded dimensions/bytes/results, structural image walkers, one monotonic deadline, termination and generation tokens |
+| Parser exploitation or resource exhaustion | Disposable worker, bounded dimensions/bytes/results, structural image walkers, monotonic deadlines, termination and generation tokens. Only a timely first detection can extend the file check once, up to eight seconds total. |
+| Unsolicited legacy share | Reject evidence of a foreign origin before reserving a slot or parsing the body. A request with missing or opaque metadata can still occupy a slot. Never preview a name or image. Require an explicit user action in the visible receiving page before decoding. |
 | Oversized share or stalled sender | Count streamed bytes before parsing even without a declared length. Limit the entire form to 25,000,000 bytes plus 64 KiB, time out after ten seconds and bound admitted shares. |
 | Unsupported or misleading decoder output | Version and format checks for QR Model 2, Micro QR, rMQR, ECC200 Data Matrix and Aztec. Validate `bytesECI` against the raw bytes. For unmarked QR payloads containing possible Kanji pairs, check whole readings against the reader. Disagreement can remove a reading or restrict actions. Displayed strings come from bytes. No structured-append reassembly. |
 | Markup or script injection | Text-only rendering, no HTML/CSS sinks, strict CSP, feature-aware Trusted Types, mutation tests, payload-derived live-attribute ban |

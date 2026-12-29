@@ -9,7 +9,7 @@ import {
   type ShareIntakeEntry,
 } from "../../src/app/shareIntake";
 import {
-  shareAdmissionBusyLocation,
+  shareRejectionLocation,
   shareAdmissionRejectionFromUrl,
 } from "../../src/sw/shareToken";
 
@@ -91,7 +91,9 @@ describe("share rejection reasons", () => {
 
 describe("share admission redirect", () => {
   it("accepts only the exact worker-issued busy marker", () => {
-    expect(shareAdmissionBusyLocation()).toBe("/?share-rejected=busy");
+    expect(shareRejectionLocation("busy")).toBe("/?share-rejected=busy");
+    expect(shareAdmissionRejectionFromUrl(new URL(shareRejectionLocation("unreadable"), "https://qrwarden.test")))
+      .toBe("unreadable");
     expect(
       shareAdmissionRejectionFromUrl(
         new URL("https://qrwarden.test/?share-rejected=busy"),

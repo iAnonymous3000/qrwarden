@@ -126,10 +126,33 @@ a:focus-visible, [tabindex="0"]:focus-visible, .source-card:has(input:focus-visi
   background: var(--paper);
   border-bottom: 1px solid var(--edge);
 }
-.brand-button { display: flex; align-items: center; gap: .56rem; padding: 0; border: 0; color: var(--ink); background: transparent; }
+.brand-group { display: grid; --mark-size: 34px; --brand-gap: .56rem; }
+.brand-group > * { grid-area: 1 / 1; }
+.brand-button { display: flex; align-items: center; gap: var(--brand-gap); padding: 0; border: 0; color: var(--ink); background: transparent; }
 .brand-button strong { font-size: 1.2rem; font-weight: 760; letter-spacing: -.04em; }
+.build-compact { display: none; }
+.build-notice {
+  margin: 0; color: var(--accent-text); background: var(--accent-surface);
+  padding: .34rem .7rem; border-radius: .55rem; text-align: center;
+  font-size: .82rem; font-weight: 620; line-height: 1.4; text-wrap: balance;
+}
+@container app (width < 48rem) {
+  .build-notice { order: 1; width: 100%; padding: .21rem .25rem; margin-top: .2rem; }
+}
+@container app (15.5rem <= width < 48rem) {
+  .app-shell:not(.view-home, .view-about, .view-privacy) .build-notice { display: none; }
+  .app-shell:not(.view-home, .view-about, .view-privacy) .brand-group:has(.build-compact) strong {
+    padding-bottom: .9rem;
+  }
+  .app-shell:not(.view-home, .view-about, .view-privacy) .build-compact {
+    display: block; align-self: center; pointer-events: none;
+    margin-inline-start: calc(var(--mark-size) + var(--brand-gap)); margin-top: 1.3rem;
+    font-size: .75rem; font-weight: 620;
+    color: var(--accent-text); line-height: 1.2;
+  }
+}
 .brand-mark {
-  width: 34px; height: 34px; flex: none; display: grid; grid-template-columns: 1fr 1fr;
+  width: var(--mark-size); height: var(--mark-size); flex: none; display: grid; grid-template-columns: 1fr 1fr;
   gap: 3px; padding: 6px; background: #211e1c; border-radius: 9px; border: 1px solid var(--ink);
 }
 .brand-mark span { background: #fffdf8; border-radius: 1px; }
@@ -192,6 +215,8 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
 }
 .source-card strong { align-self: end; font-size: 1.15rem; letter-spacing: -.025em; }
 .source-card > strong + span { grid-column: 2; align-self: start; color: var(--muted); font-size: .9rem; line-height: 1.35; }
+.source-grid[aria-busy="true"] .source-card { opacity: 1; cursor: progress; background: var(--soft); }
+.source-grid[aria-busy="true"] .source-card::after { visibility: hidden; }
 .source-icon { grid-row: 1 / 3; width: 48px; height: 48px; display: grid; place-items: center; border-radius: .82rem; color: #211e1c; background: var(--gold); }
 .source-icon svg { width: 32px; height: 32px; }
 .privacy-promise { display: flex; gap: .65rem; align-items: center; justify-content: center; color: var(--muted); font-size: .88rem; line-height: 1.5; }
@@ -254,8 +279,8 @@ footer p { margin: 0; }
   footer { justify-content: center; }
 }
 @media (max-width: 24rem) {
-  .brand-mark { width: 29px; height: 29px; padding: 5px; }
-  .brand-button { gap: .35rem; }
+  .brand-group { --mark-size: 29px; --brand-gap: .35rem; }
+  .brand-mark { padding: 5px; }
   .brand-button strong { font-size: 1rem; }
   .site-header nav button { padding-inline: .35rem; font-size: .825rem; }
   .header-actions { gap: 0; }
@@ -264,7 +289,10 @@ footer p { margin: 0; }
   .source-icon { height: 42px; width: 42px; }
   .source-card > strong + span { font-size: .84rem; }
 }
-@media (max-width: 19.9rem) { .brand-button strong { display: none; } }
+@media (max-width: 19.9rem) {
+  .brand-button strong { display: none; }
+  .app-shell:not(.view-home, .view-about, .view-privacy) .build-compact { margin-top: 0; }
+}
 @media (max-height: 43rem) {
   .view-home .main-content { padding-block: 1rem; }
   .scan-mark { width: 4rem; margin-bottom: .5rem; }
@@ -304,6 +332,13 @@ footer p { margin: 0; }
   .source-icon { grid-row: 1; border-radius: .38rem; }
   .source-card > strong + span { grid-column: 1 / -1; line-height: 1.24; text-wrap: pretty; }
   .source-grid { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+}
+@container app (width < 12rem) {
+  /* At large text sizes keep both choices in reach. The hint shares the
+     title's space so the controls stay put when preparation finishes. */
+  .source-card strong, .source-card > strong + span { grid-area: 1 / 2; align-self: center; }
+  .source-grid[aria-busy="true"] .source-card strong,
+  .source-grid:not([aria-busy="true"]) .source-card > strong + span { clip-path: inset(50%); }
 }
 @media (min-width: 35rem) {
   @container app (width < 29rem) {

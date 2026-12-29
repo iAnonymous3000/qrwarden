@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { COPY } from "../../src/copy";
 import { THEME_STORAGE_KEY } from "../../src/render/theme";
 import { gotoControlled, watchSelectionTransfers } from "./support";
+import { serveInstallation } from "./serveInstallation";
 
 const fixture = new URL("../corpus/url-review.png", import.meta.url).pathname;
 const canaryFixture = new URL("../corpus/canary-url.png", import.meta.url).pathname;
@@ -57,13 +58,19 @@ async function submitShareTargetFile(
     readonly name: string;
     readonly type: string;
   },
+  sender = baseURL,
 ): Promise<void> {
-  // A real share-target POST is issued by the browser itself, outside any
-  // document CSP. The app page's own form-action 'none' forbids submissions,
-  // so submit from a CSP-free blank document instead.
-  await page.goto("about:blank");
+  // The scanner cannot submit forms and a blank document has an opaque origin.
+  // This covers the receiving app, not the platform's native share menu.
+  await page.goto(new URL("/notices.txt", sender).href);
   await page.evaluate(
     async ({ action, base64, name, type }) => {
+      if (new URL(action).origin !== location.origin) {
+        const policy = document.createElement("meta");
+        policy.name = "referrer";
+        policy.content = "origin";
+        document.head.append(policy);
+      }
       const binary = atob(base64);
       const data = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) {
@@ -356,6 +363,27 @@ test("scans an image locally and requires two-step review", async ({ page }) => 
   await expect(continueButton).toBeFocused();
 });
 
+test("asks before abandoning a multi-code choice for an information page", async ({ page }) => {
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(multiFixture);
+  const choices = page.locator("button.selection-option");
+  await expect(choices).toHaveCount(2);
+  await page.getByRole("button", { name: COPY.navPrivacy, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: COPY.leaveScanHeading });
+  await expect(dialog).toHaveAccessibleDescription(COPY.leaveScanBody);
+  await expect(dialog.getByRole("button", { name: COPY.stayHere })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.navPrivacy, exact: true })).toBeFocused();
+  await expect(choices).toHaveCount(2);
+  await page.getByRole("button", { name: COPY.navAbout, exact: true }).click();
+  await dialog.getByRole("button", { name: COPY.goToAbout }).click();
+  await expect(page.getByRole("heading", { name: COPY.aboutTitle })).toBeFocused();
+  await page.getByRole("button", { name: COPY.backToScanner }).first().click();
+  await expect(page.locator(".source-image")).toBeVisible();
+  await expect(choices).toHaveCount(0);
+});
+
 test("returns from information pages to the active review", async ({ page }) => {
   await gotoControlled(page);
   await page.locator('input[type="file"]').setInputFiles(fixture);
@@ -557,6 +585,16 @@ test("keeps information views in-memory and exposes privacy limits", async ({
   browserName,
 }) => {
   await gotoControlled(page);
+  const testing = revision === "0".repeat(40) ||
+    releaseConstants.signing.minisignPublicKey.startsWith("<SET_") ||
+    releaseConstants.production.dnsReleaseKeyOwner.startsWith("<SET_");
+  if (testing) {
+    await expect(page.getByText(COPY.developmentBuild)).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+  } else {
+    await expect(page.locator("#build-notice")).toHaveCount(0);
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  }
   await page.getByRole("button", { name: "Privacy" }).click();
   await expect(page.getByRole("button", { name: "Privacy" })).toHaveAttribute(
     "aria-current",
@@ -588,6 +626,9 @@ test("keeps information views in-memory and exposes privacy limits", async ({
     page.getByRole("heading", { name: "How QRWarden works" }),
   ).toBeFocused();
   await expect(page).toHaveTitle(`About · ${COPY.brand}`);
+  if (testing) await expect(page.getByText(COPY.developmentBuild)).toBeVisible();
+  await expect(page.getByText(COPY.developmentInstall)).toHaveCount(testing ? 1 : 0);
+  await expect(page.getByText(COPY.releaseVerification)).toBeVisible();
   await expect(page.getByText(COPY.aboutFormats, { exact: true })).toBeVisible();
   await expect(page.getByText(COPY.aboutPayments, { exact: true })).toBeVisible();
   await page.getByText("Technical and release details", { exact: true }).click();
@@ -712,8 +753,8 @@ test("offers a real camera restart after background suspension", async ({
 
   await gotoControlled(page);
   await page.getByRole("button", { name: "Scan with camera" }).click();
-  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Show one QR code" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Show one QR code" })).toBeFocused();
   await expect(page.locator(".camera-search-status")).toHaveText(
     new RegExp(`${COPY.startingCamera}|${COPY.lookingForCode}`, "u"),
   );
@@ -741,7 +782,7 @@ test("offers a real camera restart after background suspension", async ({
   const resume = page.getByRole("button", { name: COPY.resumeScanning });
   await expect(resume).toBeEnabled();
   await resume.click();
-  await expect(page.getByRole("heading", { name: "Center the QR code" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Show one QR code" })).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { __qrwardenFakeCamera: { calls: number } })
       .__qrwardenFakeCamera.calls,
@@ -1661,7 +1702,18 @@ test("the installed manifest offers local intake without an OS upload target", a
   await expect(page.locator('input[type=file]')).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
 });
 
-test("delivers an older installation’s intercepted share locally", async ({
+async function acceptExpectedShare(page: Page): Promise<void> {
+  const prompt = page.getByRole("heading", { name: COPY.sharePromptHeading });
+  await expect(prompt).toBeFocused({ timeout: 20_000 });
+  await expect(prompt).toHaveAccessibleDescription(COPY.sharePromptBody);
+  await expect(page.locator(".view-reading, .view-result")).toHaveCount(0);
+  const accept = page.getByRole("button", { name: COPY.shareAccept });
+  await accept.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(prompt).toBeVisible();
+  await accept.click();
+}
+
+test("delivers an older installation’s intercepted share locally after confirmation", async ({
   baseURL,
   browserName,
   page,
@@ -1685,12 +1737,48 @@ test("delivers an older installation’s intercepted share locally", async ({
     type: "image/png",
   });
 
+  await acceptExpectedShare(page);
   await expect(
     page.getByRole("heading", { name: COPY.reviewHeading }),
   ).toBeVisible({ timeout: 20_000 });
   const deliveredUrl = new URL(page.url());
   expect(deliveredUrl.pathname).toBe("/");
   expect(deliveredUrl.searchParams.has("share-pending")).toBe(false);
+});
+
+test("a form posted by another origin never starts a scan", async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error("Missing base URL");
+  const sender = await serveInstallation(baseURL);
+  try {
+    await gotoControlled(page);
+    expect(sender.origin).not.toBe(new URL(baseURL).origin);
+    await submitShareTargetFile(page, baseURL, {
+      name: "unexpected-private-name.png", type: "image/png", base64: (await readFile(fixture)).toString("base64"),
+    }, sender.origin);
+    await expect(page.getByRole("heading", { name: COPY.imageUnreadableHeading })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".view-reading, .view-result, .view-share")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("unexpected-private-name.png");
+    await expect(page.locator("body")).not.toContainText("books.example.org");
+  } finally {
+    await sender.stop();
+  }
+});
+
+test("discards an unexpected share without decoding it or showing its filename", async ({ page, browserName, baseURL }) => {
+  test.skip(browserName === "webkit", "WebKit does not surface share navigation bodies.");
+  if (!baseURL) throw new Error("Missing base URL");
+  await gotoControlled(page);
+  await submitShareTargetFile(page, baseURL, {
+    base64: (await readFile(fixture)).toString("base64"), name: "private-share-name.png", type: "image/png",
+  });
+  await expect(page.getByRole("heading", { name: COPY.sharePromptHeading })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("private-share-name");
+  await page.getByRole("button", { name: COPY.shareDiscard }).click();
+  await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeFocused();
+  await expect(page.locator(".view-reading, .view-result")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".source-camera")).toBeEnabled();
+  await expect(page.locator(".view-share, .view-reading, .view-result")).toHaveCount(0);
 });
 
 test("keeps a shared image buffered across a synchronous release re-gate", async ({
@@ -1766,6 +1854,7 @@ test("keeps a shared image buffered across a synchronous release re-gate", async
     navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
   }, bytes.toString("base64"));
 
+  await acceptExpectedShare(page);
   await expect(
     page.getByRole("heading", { name: COPY.reviewHeading }),
   ).toBeVisible({ timeout: 20_000 });
@@ -1851,6 +1940,7 @@ test("defers a shared image received while hidden until visibility returns", asy
     });
     document.dispatchEvent(new Event("visibilitychange"));
   });
+  await acceptExpectedShare(page);
   await expect(
     page.getByRole("heading", { name: COPY.reviewHeading }),
   ).toBeVisible({ timeout: 20_000 });

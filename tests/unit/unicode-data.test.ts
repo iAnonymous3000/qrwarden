@@ -12,6 +12,7 @@ import {
   confusablePrototype,
   idnaEntry,
   isDefaultIgnorable,
+  isGraphic,
   isIdentifierAllowed,
   isMark,
   joiningType,
@@ -20,6 +21,33 @@ import {
 } from "../../src/analyzer/unicodeData";
 
 describe("packed Unicode 17 accessors", () => {
+  it("agrees on every graphic scalar, including the First/Last ranges in UnicodeData", async () => {
+    const source = await readFile(new URL("../../data-src/unicode/UnicodeData.txt", import.meta.url), "utf8");
+    // Unassigned points are absent from the source. Exclude all other C*
+    // categories (including format controls and private use) and separators.
+    const graphic = new Uint8Array(0x110000);
+    let rangeStart = -1;
+    for (const line of source.trimEnd().split("\n")) {
+      const [hex = "", name = "", category = ""] = line.split(";", 3);
+      const point = Number.parseInt(hex, 16);
+      if (name.endsWith(", First>")) {
+        rangeStart = point;
+        continue;
+      }
+      if (!category.startsWith("C") && !category.startsWith("Z")) {
+        graphic.fill(1, name.endsWith(", Last>") ? rangeStart : point, point + 1);
+      }
+      rangeStart = -1;
+    }
+    expect(graphic.reduce((sum, value) => sum + value, 0)).toBe(159_612);
+    for (let point = 0; point < graphic.length; point += 1) {
+      if (point >= 0xd800 && point <= 0xdfff) continue;
+      if (isGraphic(point) !== Boolean(graphic[point])) {
+        throw new Error("Graphic membership differs at U+" + point.toString(16));
+      }
+    }
+  });
+
   it("matches every UnicodeData mark and every non-mark across the scalar range", async () => {
     // Independent of the generator and packed representation. Unicode 17
     // lists all Mark characters individually, with no First/Last ranges.

@@ -18,7 +18,7 @@ import {
   type WorkerTransactionState,
 } from "./protocol";
 import {
-  shareAdmissionBusyLocation,
+  shareRejectionLocation,
   sharePendingLocation,
 } from "./shareToken";
 
@@ -1015,6 +1015,18 @@ async function deliverSharedImage(
   }
 }
 
+// Reject known foreign senders before parsing or reserving a slot. A browser
+// may omit initiator metadata or expose an opaque Origin even for a local
+// handoff. No combination of these hints proves consent. The page still asks.
+function foreignShareSender(request: Request): boolean {
+  const origin = request.headers.get("Origin");
+  if (origin !== null && origin !== "null" && origin !== self.location.origin) return true;
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site !== null && site !== "none" && site !== "same-origin") return true;
+  const referrer = request.referrer;
+  return /^https?:\/\//u.test(referrer) && new URL(referrer).origin !== self.location.origin;
+}
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (
@@ -1022,6 +1034,12 @@ self.addEventListener("fetch", (event) => {
     url.pathname === SHARE_TARGET_PATH
   ) {
     if (event.request.method === "POST") {
+      if (foreignShareSender(event.request)) {
+        event.respondWith(new Response(null, {
+          status: 303, headers: { Location: shareRejectionLocation("unreadable") },
+        }));
+        return;
+      }
       const token = nonce128();
       const admitted = reserveShareAdmission(token);
       event.respondWith(
@@ -1030,7 +1048,7 @@ self.addEventListener("fetch", (event) => {
           headers: {
             Location: admitted
               ? sharePendingLocation(token)
-              : shareAdmissionBusyLocation(),
+              : shareRejectionLocation("busy"),
           },
         }),
       );

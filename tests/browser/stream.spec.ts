@@ -71,8 +71,23 @@ test("the same pair in a file and a resampled camera stream has the same choices
   await expect(right).toBeInViewport({ ratio: 1 });
   await right.click();
   await expect(page.locator("#result-title")).toHaveText("Wi-Fi details");
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/code 2.*right.*other codes can be missed/iu);
   await expect(page.locator("#field-value-password")).toContainText("••");
   await expect(page.locator(".result-actions button")).toHaveCount(1);
+});
+
+test("a single camera match next to a damaged code keeps its location through confirmation", async ({ page }) => {
+  await supplyFrames(page, new URL("./fixtures/damaged-neighbor.png", import.meta.url));
+  await gotoControlled(page);
+  await startPairStream(page);
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(
+    /camera view · left.*other codes can be missed/iu, { timeout: 20_000 },
+  );
+  await expect(page.locator("#scan-result-note")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped");
+  await expect(page.locator("main canvas, main img, main image, main video")).toHaveCount(0);
+  await page.getByRole("button", { name: "Review link…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Camera view · left");
 });
 
 async function startWithHeldPresentation(page: Page): Promise<void> {

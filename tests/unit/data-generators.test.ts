@@ -116,7 +116,7 @@ describe("pinned data generation", () => {
     expect(domains.shorteners).toHaveLength(22);
     expect(unicode).toMatchObject({
       sourceSetSha256: "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
-      packedByteLength: 145_077,
+      packedByteLength: 146_647,
     });
     const after = await Promise.all([
       readFile(pslUrl),

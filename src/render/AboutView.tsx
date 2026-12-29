@@ -16,6 +16,7 @@ interface AboutReleaseDetails {
 }
 
 interface AboutViewProps {
+  readonly development: boolean;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly theme: Theme;
   readonly followsSystemTheme: boolean;
@@ -54,6 +55,7 @@ function displayedReleaseId(value: string): string {
 }
 
 export function AboutView({
+  development,
   headingRef,
   theme,
   followsSystemTheme,
@@ -79,6 +81,8 @@ export function AboutView({
       </div>
       <h1 ref={headingRef} tabIndex={-1}>{COPY.aboutTitle}</h1>
       <p class="lead">{COPY.aboutLead}</p>
+      {development && <p>{COPY.developmentInstall}</p>}
+      <p>{COPY.releaseVerification}</p>
       <p>{COPY.aboutFormats}</p>
       <p>{COPY.aboutPayments}</p>
       <p>

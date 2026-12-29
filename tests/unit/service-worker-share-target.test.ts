@@ -655,6 +655,25 @@ describe("service-worker share-target delivery", () => {
     expect(sharedFileName(docB)).toBe("second.png");
   });
 
+  it.each([
+    ["Origin", "https://other.example"],
+    ["referrer", "https://qrwarden.test:444/sender"],
+    ["Sec-Fetch-Site", "same-site"], ["Sec-Fetch-Site", "cross-site"],
+  ])("declines a foreign initiator before parsing or reserving a share (%s %s)", async (name, value) => {
+    const { handlers } = await loadWorker();
+    const form = imageForm("unrequested.png");
+    const read = vi.fn(() => Promise.resolve(form));
+    for (let i = 0; i < 5; i++) {
+      const request = new Request("https://qrwarden.test/share-target", {
+        method: "POST", body: form, ...(name === "referrer" ? { referrer: value } : { headers: { [name]: value } }),
+      });
+      const refused = dispatchShareFormRequest(handlers.get("fetch")!, request, {}, read);
+      expect(refused.location).toBe("/?share-rejected=unreadable");
+      expect(refused.lifetime).toHaveLength(0);
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("bounds overlapping POST admission before parsing and retains ownership while parked", async () => {
     const harness = await loadWorker();
     const fetchHandler = harness.handlers.get("fetch");

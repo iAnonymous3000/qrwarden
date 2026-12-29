@@ -1,5 +1,6 @@
 import { render } from "preact";
 
+import { isDevelopmentBuild } from "./app/deployment";
 import {
   createQrwardenModuleWorker,
   initializeTrustedWorkerScripts,
@@ -101,6 +102,9 @@ render(
     serviceWorker={serviceWorker}
     initialOfflineState={offlineState}
     initialLocked={locked}
+    development={isDevelopmentBuild(
+      location.hostname, __QRWARDEN_RELEASE_ID__, __QRWARDEN_SIGNING_PUBLIC_KEY__, __QRWARDEN_DNS_KEY_OWNER__,
+    )}
     releaseId={__QRWARDEN_RELEASE_ID__}
     signingPublicKey={__QRWARDEN_SIGNING_PUBLIC_KEY__}
     signingFingerprint={__QRWARDEN_SIGNING_FINGERPRINT__}

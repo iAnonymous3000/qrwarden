@@ -137,6 +137,33 @@ test("only files highlight the scanner and dropping never navigates", async ({ p
   await expect(target).toHaveCount(0);
 });
 
+test("a dismissed leave dialog cannot abandon a choice or dismiss a later question", async ({ page }) => {
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles(multi);
+  const choices = page.locator(".selection-option");
+  await expect(choices).toHaveCount(2);
+  const about = page.getByRole("button", { name: COPY.navAbout, exact: true });
+  const dialog = page.getByRole("dialog", { name: COPY.leaveScanHeading });
+  await about.click();
+  await expect(dialog).toBeVisible();
+  const retired = await dialog.evaluateHandle((element) => ({
+    leave: element.querySelector<HTMLButtonElement>(".primary-button")!,
+    stay: element.querySelector<HTMLButtonElement>(".secondary-button")!,
+  }));
+  await dialog.getByRole("button", { name: COPY.stayHere }).click();
+  await expect(about).toBeFocused();
+  await retired.evaluate(({ leave }) => leave.click());
+  await expect(choices).toHaveCount(2);
+  await about.press("Enter");
+  await expect(dialog).toBeVisible();
+  await retired.evaluate(({ stay, leave }) => { stay.click(); leave.click(); });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(about).toBeFocused();
+  await expect(choices).toHaveCount(2);
+  await retired.dispose();
+});
+
 test("retired controls cannot reveal or discard the next review", async ({ page }) => {
   await gotoControlled(page);
   const scan = async () => {
@@ -288,6 +315,8 @@ test("a foreground file choice wins over a delayed share and keeps the share pen
   await expect(page.getByRole("button", { name: "Open link" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: COPY.continueToLink })).toHaveCount(0);
   await page.getByRole("button", { name: "Scan again" }).click();
+  await expect(page.getByRole("heading", { name: COPY.sharePromptHeading })).toBeFocused();
+  await page.getByRole("button", { name: COPY.shareAccept }).click();
   await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
   await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
   await expect(page.getByRole("button", { name: COPY.continueToLink })).toBeEnabled();

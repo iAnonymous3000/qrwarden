@@ -1,18 +1,11 @@
-import type { AnalysisReport } from "../analyzer";
+import { tentativeFormat, type AnalysisReport } from "../analyzer";
 import type { ReviewChoice, ReviewReport, Selection } from "../app/reportState";
 import type { AnalysisSignalCode, PayloadKind } from "../analyzer/types";
 import { COPY } from "../copy";
 import { reportAsText, reviewedUrlParts } from "./reportText";
 
 export function kindLabel(report: AnalysisReport): string {
-  if (report.kind === "text") {
-    const original = report.displayFields[0];
-    if (original?.id === "text" && original.masked &&
-      (original.label === "Possible phone number" || original.label === "Possible message")) {
-      return original.label;
-    }
-  }
-  return COPY.kindLabels[report.kind];
+  return tentativeFormat(report)?.label ?? COPY.kindLabels[report.kind];
 }
 
 export function choicePosition(choice: ReviewChoice, omitSharedRegion = false): string {
@@ -119,7 +112,7 @@ function statusForReport(report: ReviewReport, hasParent: boolean): {
     const notes: Partial<Record<PayloadKind, string>> = COPY.inspectionNotes;
     return {
       heading: COPY.inspectOnlyHeading,
-      body: notes[report.kind] ?? COPY.inspectOnlyBody,
+      body: notes[tentativeFormat(report)?.kind ?? report.kind] ?? COPY.inspectOnlyBody,
       tone: "unavailable",
     };
   }

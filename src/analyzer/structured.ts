@@ -1,6 +1,9 @@
+import { isForbiddenCharacter } from "./characters";
+import { deepFreeze } from "./freeze";
 import { ANALYZER_LIMITS, ReportFields, scalarLength } from "./limits";
 import { createReport } from "./report";
 import type { AnalysisReport, PayloadKind } from "./types";
+import { isGraphic, isMark } from "./unicodeData";
 
 interface ParsedField {
   readonly key: string;
@@ -118,14 +121,33 @@ function inertReport(kind: PayloadKind, fields: ReportFields): AnalysisReport {
   return createReport({ kind, fields: fields.value, actionPolicy: "inspect-only" });
 }
 
-export function maskedUnparsedSensitiveReport(text: string): AnalysisReport {
+// Loose app conventions can warrant a hint without claiming to know the
+// recipient, account or location. Only fixed labels can reach the chooser
+// and copied summary. The entire payload stays in one masked text field.
+const TENTATIVE_FORMATS = deepFreeze({
+  phone: { label: "Possible phone number", kind: "telephone" },
+  message: { label: "Possible message", kind: "sms" },
+  map: { label: "Possible map search", kind: "geo" },
+  contact: { label: "Possible contact", kind: "contact" },
+  setup: { label: "Possible sign-in code setup", kind: "otp" },
+  transfer: { label: "Possible authenticator export", kind: "otp" },
+} as const);
+
+export function tentativeFormat(report: AnalysisReport) {
+  const field = report.displayFields[0];
+  if (report.kind !== "text" || field?.id !== "text" || !field.masked || !field.sensitive) return undefined;
+  return Object.values(TENTATIVE_FORMATS).find(({ label }) => label === field.label);
+}
+
+export function maskedUnparsedSensitiveReport(
+  text: string,
+  hint?: keyof typeof TENTATIVE_FORMATS,
+): AnalysisReport {
   const fields = new ReportFields();
   // Local numbers and short codes often omit the required dialing context.
-  // Give a tentative label without interpreting a recipient or message body.
-  const label = /^tel:[0-9]{1,20}$/iu.test(text) ? "Possible phone number"
-    : /^(?:sms|mms|smsto|mmsto):[0-9]{1,20}(?:[?:]|$)/iu.test(text) ? "Possible message"
-    : "Text";
-  fields.add("text", label, text, {
+  if (/^tel:\d(?:-?\d){0,19}$/iu.test(text)) hint = "phone";
+  else if (/^(?:sms|mms|smsto|mmsto):\d(?:-?\d){0,19}(?:[?:]|$)/iu.test(text)) hint = "message";
+  fields.add("text", hint ? TENTATIVE_FORMATS[hint].label : "Text", text, {
     sensitive: true,
     masked: true,
     collapsed: true,
@@ -133,9 +155,17 @@ export function maskedUnparsedSensitiveReport(text: string): AnalysisReport {
   return inertReport("text", fields);
 }
 
-function isValidUnpaddedBase32(value: string): boolean {
-  if (!/^[A-Z2-7]+$/iu.test(value)) return false;
-  return ![1, 3, 6].includes(value.length % 8);
+function hasBase32Shape(value: string): boolean {
+  const digits = /^([A-Za-z2-7]+)={0,6}$/u.exec(value)?.[1];
+  if (!digits || [1, 3, 6].includes(digits.length % 8)) return false;
+  return digits === value || value.length % 8 === 0;
+}
+
+// Wi-Fi Easy Connect uses standard base64 (+ and /). Continue recognizing
+// the URL-safe alphabet separately. Never claim the key or export is valid.
+function hasBase64Shape(value: string): boolean {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(value) && !/^[A-Za-z0-9_-]+={0,2}$/u.test(value)) return false;
+  return value.endsWith("=") ? value.length % 4 === 0 : value.length % 4 !== 1;
 }
 
 function parseWifi(text: string): AnalysisReport | null {
@@ -280,6 +310,11 @@ function parseWifi(text: string): AnalysisReport | null {
 
 function parseOtp(text: string): AnalysisReport | null {
   if (!structuredValueFits(text)) return null;
+  const transfer = /^otpauth-migration:\/\/offline\?([^#]+)$/iu.exec(text)?.[1];
+  if (transfer !== undefined) {
+    const data = queryFields(transfer, ["data"])?.values.get("data");
+    return data && hasBase64Shape(data) ? maskedUnparsedSensitiveReport(text, "transfer") : null;
+  }
   const match = /^otpauth:\/\/(totp|hotp)\/([^/?#]+)\?([^#]*)$/iu.exec(text);
   if (match === null) return null;
   const otpType = match[1]?.toLowerCase();
@@ -297,7 +332,7 @@ function parseOtp(text: string): AnalysisReport | null {
   const period = params.values.get("period");
   if (
     secret === undefined ||
-    !isValidUnpaddedBase32(secret) ||
+    !hasBase32Shape(secret) ||
     (algorithm !== undefined && !/^(?:SHA1|SHA256|SHA512)$/iu.test(algorithm)) ||
     (digits !== undefined && !/^(?:6|8)$/u.test(digits))
   ) {
@@ -318,6 +353,9 @@ function parseOtp(text: string): AnalysisReport | null {
   ) {
     return null;
   }
+
+  // The Key URI convention omits Base32 padding. Other apps may retain it.
+  if (secret.endsWith("=")) return maskedUnparsedSensitiveReport(text, "setup");
 
   const fields = new ReportFields();
   fields.add(
@@ -351,8 +389,7 @@ function parseDpp(text: string): AnalysisReport | null {
     information === null ||
     publicKey === undefined ||
     publicKey.length < 16 ||
-    !/^[A-Za-z0-9_-]+={0,2}$/u.test(publicKey) ||
-    publicKey.length % 4 === 1 ||
+    !hasBase64Shape(publicKey) ||
     (channels !== undefined &&
       (channels === "" || !/^\d+\/\d+(?:,\d+)*(?:,\d+\/\d+(?:,\d+)*)*$/u.test(channels))) ||
     (macAddress !== undefined && !/^[0-9A-F]{12}$/iu.test(macAddress)) ||
@@ -566,6 +603,15 @@ function cardTextValue(parameters: readonly string[], encoding: string | undefin
   return value !== null && structuredValueFits(value) ? value : null;
 }
 
+function readableCardName(value: string): boolean {
+  for (const character of value) {
+    if (character === ";" || character === "," || isForbiddenCharacter(character)) continue;
+    const point = character.codePointAt(0);
+    if (point !== undefined && isGraphic(point) && !isMark(point)) return true;
+  }
+  return false;
+}
+
 function parseCardLines(text: string): StructuredContent | null {
   const lines = unfoldLines(text);
   if (
@@ -580,6 +626,7 @@ function parseCardLines(text: string): StructuredContent | null {
   let totalProperties = 0;
   let formattedNameCount = 0;
   let structuredNameCount = 0;
+  let hasReadableName = false;
   let version: string | undefined;
   let versionIndex = -1;
   let expandedTotal = 0;
@@ -625,9 +672,10 @@ function parseCardLines(text: string): StructuredContent | null {
     if (value === null) return null;
     addressSources.push(value);
     if (key === "FN") {
-      if (value === "") return null;
+      if (!readableCardName(value)) return null;
       formattedNameCount += 1;
     }
+    if (key === "N" && readableCardName(value)) hasReadableName = true;
     expandedTotal += utf8Length(value);
     if (expandedTotal > ANALYZER_LIMITS.expandedBytes) return null;
     candidates.push({
@@ -637,13 +685,20 @@ function parseCardLines(text: string): StructuredContent | null {
       ...(key === "NOTE" ? { collapsed: true } : {}),
     });
   }
-  // RFC 6350 requires exactly one VERSION as the first property and one or
-  // more FN properties. Older vCard profiles permit VERSION elsewhere; we
-  // still require it so the parser never guesses which grammar applies.
-  if (version === undefined || formattedNameCount < 1) return null;
+  // vCard 2.1 requires N but allows FN to be absent. In that case require
+  // readable name components, never an empty or skipped binary property.
+  if (version === undefined) return null;
   if (version === "4.0" && versionIndex !== 0) return null;
   if (structuredNameCount > 1) return null;
   if (version !== "4.0" && structuredNameCount < 1) return null;
+  if (formattedNameCount === 0) {
+    if (!hasReadableName || version === "4.0") return null;
+    // ZXing's Android encoder can emit 3.0 with N alone. That version
+    // requires FN, so offer a tentative label without extracting details.
+    if (version === "3.0") {
+      return { report: maskedUnparsedSensitiveReport(text, "contact"), addressSources: [] };
+    }
+  }
   return selectiveStructuredReport(
     "contact",
     text,
@@ -1088,14 +1143,23 @@ function parseApplicationUri(text: string): AnalysisReport | null {
     return inertReport("telephone", fields);
   }
   if (scheme === "geo") {
-    if (rest.includes("?") || hasEncodedPartitionDelimiter(rest)) return null;
-    const coordinates = boundedPercentDecode(rest.split("?", 1)[0] ?? "");
+    const question = rest.indexOf("?");
+    const location = question < 0 ? rest : rest.slice(0, question);
+    if (hasEncodedPartitionDelimiter(location)) return null;
+    const coordinates = boundedPercentDecode(location);
     if (
       coordinates === null ||
       !structuredValueFits(coordinates) ||
       !hasValidGeoCoordinates(coordinates)
     ) {
       return null;
+    }
+    // Android map searches often use 0,0 as a placeholder for the query.
+    // Showing that tuple as the destination would be misleading.
+    if (question >= 0) {
+      if (rest.includes("#") || !structuredValueFits(text)) return null;
+      const search = queryFields(rest.slice(question + 1), ["q"])?.values.get("q");
+      return search?.trim() ? maskedUnparsedSensitiveReport(text, "map") : null;
     }
     fields.add("coordinates", "Coordinates", coordinates, PRIVATE_FIELD);
     return inertReport("geo", fields);

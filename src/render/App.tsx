@@ -22,7 +22,7 @@ import {
   type ShareIntakeEntry,
   type ShareRejectionReason,
 } from "../app/shareIntake";
-import { orderDetections } from "../app/selection";
+import { orderDetections, selectionPositionLabel } from "../app/selection";
 import { SelectionView } from "./SelectionView";
 import { redactedSummary } from "./review";
 import { PROBLEM_COPY, type ProblemCode } from "../app/problems";
@@ -55,9 +55,16 @@ import {
   type UpdateActivationFeedback,
 } from "./updateInstallPresentation";
 
-// Keep only the source category for guidance, never the original image.
-function reviewReport(result: DecodeResult): ReviewReport {
-  return Object.freeze({ ...analyzeDecodeResult(result), source: result.source });
+// For a single camera result, keep only the coarse region on the final
+// matched frame. Never retain the frame, its dimensions or the corners.
+function reviewReport(result: DecodeResult, frame?: { width: number; height: number }): ReviewReport {
+  return Object.freeze({
+    ...analyzeDecodeResult(result),
+    source: result.source,
+    ...(frame && result.source === "camera"
+      ? { cameraRegion: selectionPositionLabel(result.position, frame.width, frame.height) }
+      : {}),
+  });
 }
 
 export interface RuntimeBridge {
@@ -80,6 +87,7 @@ export interface AppProps {
   readonly serviceWorker: ServiceWorkerClient | null;
   readonly initialOfflineState: OfflineState;
   readonly initialLocked: boolean;
+  readonly development: boolean;
   readonly releaseId: string;
   readonly signingPublicKey: string;
   readonly signingFingerprint: string;
@@ -98,6 +106,7 @@ type View =
   | { readonly kind: "home" }
   | { readonly kind: "camera" }
   | { readonly kind: "reading" }
+  | { readonly kind: "share"; readonly file: File }
   | ({ readonly kind: "selection" } & Selection)
   | { readonly kind: "result"; readonly active: ActiveReport<ReviewReport> }
   | { readonly kind: "error"; readonly problem: ProblemCode }
@@ -163,6 +172,7 @@ function documentTitleForView(kind: View["kind"]): string {
     home: COPY.tagline,
     camera: COPY.titleCamera,
     reading: COPY.titleReading,
+    share: COPY.sharePromptHeading,
     selection: COPY.titleSelection,
     result: COPY.titleResult,
     error: COPY.titleError,
@@ -203,6 +213,11 @@ export function App(props: AppProps) {
   const [view, setView] = useState<View>({ kind: "home" });
   const viewRef = useRef<View>(view);
   const viewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [pendingInfo, setPendingInfo] = useState<{
+    kind: "privacy" | "about";
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const leaveDialog = useRef<HTMLDialogElement>(null);
   const firstView = useRef(true);
   const [offlineState, setOfflineState] = useState(props.initialOfflineState);
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -220,7 +235,7 @@ export function App(props: AppProps) {
   const [updateActivationFeedback, setUpdateActivationFeedback] =
     useState<UpdateActivationFeedback>(null);
   const pointer = useMemo(() => new PointerSequence(), []);
-  useLayoutEffect(() => pointer.retire(), [pointer, view, confirmation]);
+  useLayoutEffect(() => pointer.retire(), [pointer, view, confirmation, pendingInfo]);
   const installRef = useRef<HTMLButtonElement>(null);
   const [cameraUi, setCameraUi] = useState<CameraUi>(EMPTY_CAMERA_UI);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -313,7 +328,15 @@ export function App(props: AppProps) {
     return true;
   };
 
+  useLayoutEffect(() => {
+    const dialog = leaveDialog.current;
+    if (!dialog || !pendingInfo) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [pendingInfo]);
+
   const transitionView = (next: View): void => {
+    setPendingInfo(null);
     const previous = viewRef.current;
     if (previous !== next) {
       pickerRef.current = null;
@@ -364,6 +387,7 @@ export function App(props: AppProps) {
   );
 
   const clearReviewActions = (): void => {
+    setPendingInfo(null);
     navigation.clearConfirmation();
     clipboard.invalidate();
     setConfirmation(null);
@@ -391,7 +415,7 @@ export function App(props: AppProps) {
     });
   };
 
-  const processOutcome = (outcome: DecoderOutcome): void => {
+  const processOutcome = (outcome: DecoderOutcome, frame?: { width: number; height: number }): void => {
     if (scanSuspended.current) return;
     switch (outcome.kind) {
       case "no-result":
@@ -404,7 +428,7 @@ export function App(props: AppProps) {
         transitionView({ kind: "error", problem: "unsupported" });
         return;
       case "single":
-        showReport(reviewReport(outcome.result));
+        showReport(reviewReport(outcome.result, frame));
         return;
       case "multiple":
         // Preserve unreadable positions when there is at least one real choice.
@@ -446,11 +470,14 @@ export function App(props: AppProps) {
     [props.workerFactory],
   );
 
-  const chooseImages = (files: readonly File[]): void => {
-    if (lockedRef.current || !offersImage(viewRef.current)) return;
+  const startReading = (files: readonly File[]): void => {
     work.begin();
     transitionView({ kind: "reading" });
     imageController.choose(files);
+  };
+
+  const chooseImages = (files: readonly File[]): void => {
+    if (!lockedRef.current && offersImage(viewRef.current)) startReading(files);
   };
 
   const queueIntake = (entry: ShareIntakeEntry): void => {
@@ -642,7 +669,7 @@ export function App(props: AppProps) {
     // when that same re-gate cancels active work. The state dependency below
     // still re-runs this effect once verification unlocks the document.
     if (
-      pickerRef.current?.kind === "choosing" ||
+      pendingInfo !== null || pickerRef.current?.kind === "choosing" ||
       !canResumeIntake(
         lockedRef.current,
         viewRef.current.kind,
@@ -662,14 +689,14 @@ export function App(props: AppProps) {
     if (entry === undefined) return;
     pendingShareRef.current = rest;
     if (entry.kind === "image") {
-      chooseImages([entry.file]);
+      transitionView({ kind: "share", file: entry.file });
       return;
     }
     transitionView({
       kind: "error",
       problem: shareRejectionProblem(entry.reason),
     });
-  }, [locked, intakeRevision, view.kind]);
+  }, [locked, intakeRevision, view.kind, pendingInfo]);
 
   useEffect(() => {
     // An image returned while hidden waits for the document to be shown. The
@@ -728,7 +755,7 @@ export function App(props: AppProps) {
           transitionView({ kind: "error", problem: "reader-stopped" });
           return;
         }
-        processOutcome(outcome);
+        processOutcome(outcome, accepted);
         try {
           navigator.vibrate?.(30);
         } catch {
@@ -869,6 +896,30 @@ export function App(props: AppProps) {
     transitionView({ kind });
   };
 
+  const requestInfo = (kind: "privacy" | "about", trigger: HTMLButtonElement): void => {
+    if (viewRef.current !== view) return;
+    if (view.kind === "camera" || view.kind === "reading" || view.kind === "selection" || view.kind === "share" ||
+        pickerRef.current?.kind === "returned") {
+      setPendingInfo({ kind, trigger });
+    } else {
+      navigateInfo(kind);
+    }
+  };
+
+  const finishInfoRequest = (control: HTMLElement, leave: boolean): void => {
+    // Dismissing the dialog keeps the same scan. View identity alone
+    // cannot tell a late click on a retired button from the current one.
+    const dialog = leaveDialog.current;
+    if (!pendingInfo || !dialog?.open || !dialog.isConnected || !dialog.contains(control) ||
+        viewRef.current !== view || (leave && !canInteract())) return;
+    dialog.close();
+    if (leave) navigateInfo(pendingInfo.kind);
+    else {
+      setPendingInfo(null);
+      pendingInfo.trigger.focus({ preventScroll: true });
+    }
+  };
+
   const returnFromInfo = (): void => {
     if (viewRef.current !== view) return;
     const active = reports.active;
@@ -878,6 +929,7 @@ export function App(props: AppProps) {
 
   const offline = offlineCopy(offlineState);
   const controlsDisabled = locked;
+  const preparingSources = locked && offlineState !== "update-failed";
   const infoBackLabel =
     reports.active === null
       ? COPY.backToScanner
@@ -921,36 +973,39 @@ export function App(props: AppProps) {
         {COPY.skipToContent}
       </a>
       <header class="site-header">
-        <button
-          class="brand-button"
-          type="button"
-          aria-label={COPY.brandHomeLabel}
-          data-dismiss=""
-          onClick={goHome}
-        >
-          <span class="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>
+        <div class="brand-group">
+          <button
+            class="brand-button"
+            type="button"
+            aria-label={COPY.brandHomeLabel}
+            aria-describedby={props.development ? "build-notice" : undefined}
+            data-dismiss=""
+            onClick={goHome}
+          >
+            <span class="brand-mark" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
             <strong>{COPY.brand}</strong>
-          </span>
-        </button>
+          </button>
+          {props.development && <span class="build-compact" aria-hidden="true">{COPY.testBuild}</span>}
+        </div>
+        {props.development && <p class="build-notice" id="build-notice">{COPY.developmentBuild}</p>}
         <div class="header-actions">
           <nav aria-label={COPY.navInfoLabel}>
             <button
               type="button"
               aria-current={view.kind === "privacy" ? "page" : undefined}
-              onClick={() => navigateInfo("privacy")}
+              onClick={(event) => requestInfo("privacy", event.currentTarget)}
             >
               {COPY.navPrivacy}
             </button>
             <button
               type="button"
               aria-current={view.kind === "about" ? "page" : undefined}
-              onClick={() => navigateInfo("about")}
+              onClick={(event) => requestInfo("about", event.currentTarget)}
             >
               {COPY.navAbout}
             </button>
@@ -981,6 +1036,26 @@ export function App(props: AppProps) {
       </header>
 
       <main id="main-content" class="main-content" tabIndex={-1}>
+        {pendingInfo && (
+          <dialog class="confirm-dialog" ref={leaveDialog} aria-labelledby="leave-title"
+            aria-describedby="leave-body" onCancel={(event) => {
+              event.preventDefault();
+              finishInfoRequest(event.currentTarget, false);
+            }}>
+            <h2 id="leave-title">{COPY.leaveScanHeading}</h2>
+            <p id="leave-body">{view.kind === "share" ? COPY.leaveShareBody : COPY.leaveScanBody}</p>
+            <div class="dialog-actions">
+              <button type="button" class="secondary-button" data-dismiss=""
+                onClick={(event) => finishInfoRequest(event.currentTarget, false)}>
+                {COPY.stayHere}
+              </button>
+              <button type="button" class="primary-button" disabled={locked}
+                onClick={(event) => finishInfoRequest(event.currentTarget, true)}>
+                {pendingInfo.kind === "privacy" ? COPY.goToPrivacy : COPY.goToAbout}
+              </button>
+            </div>
+          </dialog>
+        )}
         <div
           class="version-lock-region"
           role="status"
@@ -1027,7 +1102,7 @@ export function App(props: AppProps) {
               <p class="hero-copy">{COPY.heroCopy}</p>
             </div>
             <div class={dragging && !locked ? "sources drag-active" : "sources"}>
-              <div class="source-grid">
+              <div class="source-grid" aria-busy={preparingSources || undefined}>
                 <button
                   type="button"
                   class="source-card source-camera"
@@ -1041,7 +1116,7 @@ export function App(props: AppProps) {
                     </svg>
                   </span>
                   <strong>{COPY.sourceCameraTitle}</strong>
-                  <span>{COPY.sourceCameraBody}</span>
+                  <span>{preparingSources ? COPY.sourcePreparing : COPY.sourceCameraBody}</span>
                 </button>
                 <label class={`source-card source-image${controlsDisabled ? " source-disabled" : ""}`}>
                   <span class="source-icon image-icon" aria-hidden="true">
@@ -1052,7 +1127,7 @@ export function App(props: AppProps) {
                     </svg>
                   </span>
                   <strong>{COPY.sourceImageTitle}</strong>
-                  <span id="image-source-hint">{COPY.sourceImageBody}</span>
+                  <span id="image-source-hint">{preparingSources ? COPY.sourcePreparing : COPY.sourceImageBody}</span>
                   <ImagePicker disabled={controlsDisabled} handlers={picker} />
                 </label>
               </div>
@@ -1119,6 +1194,25 @@ export function App(props: AppProps) {
             </p>
           ) : null}
         </div>
+
+        {view.kind === "share" ? (
+          <section class="center-card" aria-labelledby="share-title">
+            <h1 id="share-title" ref={viewHeadingRef} tabIndex={-1} aria-describedby="share-prompt">
+              {COPY.sharePromptHeading}
+            </h1>
+            <p id="share-prompt">{COPY.sharePromptBody}</p>
+            <div class="recovery-actions">
+              <button type="button" class="secondary-button" data-dismiss="" onClick={goHome}>
+                {COPY.shareDiscard}
+              </button>
+              <button type="button" class="primary-button" disabled={locked} onClick={(event) => {
+                if (event.isTrusted && canInteract()) startReading([view.file]);
+              }}>
+                {COPY.shareAccept}
+              </button>
+            </div>
+          </section>
+        ) : null}
 
         {view.kind === "reading" ? (
           <section class="center-card" aria-live="polite" aria-busy="true">
@@ -1345,6 +1439,7 @@ export function App(props: AppProps) {
 
         {view.kind === "about" ? (
           <AboutView
+            development={props.development}
             headingRef={viewHeadingRef}
             theme={theme}
             followsSystemTheme={followsSystemTheme}

@@ -27,6 +27,7 @@ export type {
 export { ANALYZER_LIMITS } from "./limits";
 export { loginSeparator, urlDelimiterPresence, type UrlDelimiterPresence } from "./url";
 export { ANALYZER_VERSION, PERMANENT_LIMITATIONS } from "./report";
+export { tentativeFormat } from "./structured";
 
 export const ANALYZER_DATA_STATUS = Object.freeze({
   releaseReady: dataStatus.releaseReady,
@@ -52,8 +53,11 @@ export const ANALYZER_DATA_STATUS = Object.freeze({
   }),
 });
 
-function binaryReport(bytes: AnalyzerFrozenBytes): AnalysisReport {
+function binaryReport(bytes: AnalyzerFrozenBytes, reason?: string): AnalysisReport {
   const fields = new ReportFields();
+  if (reason === "unsupported-eci") {
+    fields.add("encoding", "Declared text encoding", "Unsupported ECI assignment", { reportPolicy: "safe" });
+  }
   if (!hasValidFrozenBytes(bytes)) {
     fields.add("byte-count", "Byte count", "Unavailable", {
       kind: "count",
@@ -246,7 +250,7 @@ function appendAssumedIso88591Signal(
  */
 export function analyzeDecodeResult(input: AnalyzerInput): AnalysisReport {
   const { decoding } = input;
-  if (decoding.kind !== "text") return binaryReport(input.rawBytes);
+  if (decoding.kind !== "text") return binaryReport(input.rawBytes, decoding.reason);
 
   // A QR Kanji reading is display evidence only. Neither it nor a possible
   // alternative reading may be parsed as an address or structured action.

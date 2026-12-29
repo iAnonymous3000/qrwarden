@@ -351,6 +351,9 @@ describe("ordered payload classification", () => {
     "DPP:",
     "DPP:garbage;;",
     "DPP:K:short;;",
+    "DPP:K:0123456789abcd+/=;;",
+    "DPP:K:0123456789abcd+_;;",
+    "DPP:K:0123456789a==bcd;;",
     "DPP:K:0123456789abcdef;K:fedcba9876543210;;",
     "DPP:K:0123456789abcdef",
     "DPP:K:0123456789abcdef;C:channel;;",
@@ -371,6 +374,32 @@ describe("ordered payload classification", () => {
     expect(field(report, "dpp-type").value).toBe(
       "DPP bootstrap data (public key not validated)",
     );
+  });
+
+  it("recognizes standard Base64 DPP keys and keeps bootstrap data masked", () => {
+    // A test-only compressed P-256 public key, exported as SPKI using OpenSSL.
+    const key = "MDkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDIgACPtAmo4DIr+CJgzQRGFcyFeUI6k6LhBDOFvLpb/TkVKI=";
+    for (const payload of [key, key.replace("+", "-").replace("/", "_").slice(0, -1)]) {
+      const source = "DPP:C:81/1,115/36;M:020000000001;I:Demo;K:" + payload + ";;";
+      const report = analyzeText(source);
+      expect(report).toMatchObject({ kind: "dpp", actionPolicy: "inspect-only" });
+      expect(field(report, "dpp-payload")).toMatchObject({
+        actionValue: source, sensitive: true, masked: true, reportPolicy: "hidden",
+      });
+      expect(field(report, "dpp-type").value).toContain("public key not validated");
+      expect(report.canonicalHref).toBeUndefined();
+    }
+  });
+
+  it("recognizes vCard 2.1 with only the required structured name", () => {
+    const text = ["BEGIN:VCARD", "VERSION:2.1", "N:Example;Avery;;;", "END:VCARD", ""].join("\r\n");
+    const report = analyzeText(text);
+    expect(report).toMatchObject({ kind: "contact", actionPolicy: "inspect-only" });
+    expect(field(report, "n-0")).toMatchObject({
+      label: "Name components", actionValue: "Example;Avery;;;", masked: true, reportPolicy: "hidden",
+    });
+    expect(field(report, "original")).toMatchObject({ actionValue: text, masked: true });
+    expect(field(report, "summary")).toMatchObject({ count: 2, omittedCount: 1 });
   });
 
   it("renders bounded vCard highlights and retains omitted resource properties inertly", () => {
@@ -1276,6 +1305,13 @@ describe("ordered payload classification", () => {
 
   it.each([
     ["missing VERSION", ["BEGIN:VCARD", "FN:Alice", "END:VCARD"]],
+    ["missing 2.1 N", ["BEGIN:VCARD", "VERSION:2.1", "FN:Alice", "END:VCARD"]],
+    ["empty 2.1 name", ["BEGIN:VCARD", "VERSION:2.1", "N:;;;;", "END:VCARD"]],
+    ["hidden 2.1 name", ["BEGIN:VCARD", "VERSION:2.1", "N:\u200b;;;;", "END:VCARD"]],
+    ["control-only 3.0 name", ["BEGIN:VCARD", "VERSION:3.0", "N:\u0000;;;;", "END:VCARD"]],
+    ["mark-only 3.0 name", ["BEGIN:VCARD", "VERSION:3.0", "N:\u0301;;;;", "END:VCARD"]],
+    ["hidden formatted name", ["BEGIN:VCARD", "VERSION:4.0", "FN:\u2060", "END:VCARD"]],
+    ["skipped 2.1 name", ["BEGIN:VCARD", "VERSION:2.1", "N;ENCODING=B:YWJj", "END:VCARD"]],
     ["missing FN", ["BEGIN:VCARD", "VERSION:4.0", "N:Example;Alice", "END:VCARD"]],
     [
       "duplicate VERSION",
@@ -1465,6 +1501,19 @@ describe("decoder trust boundary and report bounds", () => {
     });
     expect(field(report, "byte-count").value).toBe("Unavailable");
     expect(report.actionPolicy).toBe("inspect-only");
+  });
+
+  it("identifies unsupported ECI without guessing a link or exporting bytes", () => {
+    const hex = Buffer.from("https://ordinary-site.org/").toString("hex");
+    const report = analyzeDecodeResult({
+      rawBytes: { byteLength: hex.length / 2, hex },
+      contentType: "Text",
+      decoding: { kind: "binary", reason: "unsupported-eci", eci: null },
+    });
+    expect(report).toMatchObject({ kind: "binary", actionPolicy: "inspect-only" });
+    expect(report.canonicalHref).toBeUndefined();
+    expect(field(report, "encoding").value).toBe("Unsupported ECI assignment");
+    expect(field(report, "hex-preview")).toMatchObject({ value: hex, reportPolicy: "hidden" });
   });
 
   it("surfaces only the no-ECI ISO-8859-1 fallback as context", () => {

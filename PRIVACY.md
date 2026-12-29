@@ -26,7 +26,9 @@ QRWarden checks offline files when opening or reloading an installed copy and wh
 
 The current manifest does not register QRWarden in the system share menu. The browser can [update an installed manifest later](https://web.dev/articles/manifest-updates) than it updates the app itself. An older installation might still be offered as a share target. Open QRWarden and choose the image directly.
 
-On those older installations, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image to the installed app as a multipart POST to `/share-target`. When QRWarden’s service worker handles that request, it parses the bounded body locally and hands the file to the receiving page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
+On those older installations, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image as a multipart POST to `/share-target`. A website can submit the same kind of form. The current service worker rejects requests that identify another web origin. For an admitted request, it parses the bounded body locally and hands the file to the page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
+
+The browser may leave out sender information. Only choose **Read shared image** if you just sent one. **Discard image** returns to the scanner without decoding it. An out-of-date copy might lack this prompt.
 
 If a browser sends this POST without a working service worker to intercept it, the app host may receive the image and filename, even if the host rejects the request. Use **Choose an image** for private images. Installing the app alone cannot guarantee interception.
 

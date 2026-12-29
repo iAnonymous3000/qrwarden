@@ -343,7 +343,8 @@ export function ResultView(props: ResultProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const summaryRef = useRef<HTMLButtonElement>(null);
   const summaryFeedback = feedback?.target === COPY_REPORT_TARGET ? feedback : null;
-  const choiceLabel = report.choice ? chosenCodeLabel(report.choice) : "";
+  const choiceLabel = report.choice ? chosenCodeLabel(report.choice)
+    : report.cameraRegion ? `${COPY.cameraRegion} · ${COPY.positionLabels[report.cameraRegion]}` : "";
   const web = report.kind === "web-url";
   const typeHeading = !web && report.kind !== "binary" && report.kind !== "empty";
   // A web address needs to be inspectable before leaving. Keep a single
@@ -354,12 +355,14 @@ export function ResultView(props: ResultProps) {
   fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
   const controls = { locked, revealed, onToggle, feedback, onCopy: props.onCopy };
   const login = site !== null && orderedSignals.some((item) => item.code === "userinfo");
-  const otherSites = orderedSignals.find((item) => item.privateHosts)?.privateHosts;
-  const embedded = !web && otherSites;
+  const hint = orderedSignals.find((item) => item.code === "embedded-address");
+  const otherSites = hint?.privateHosts;
+  const embedded = !web && hint !== undefined;
   const sitesByReason = status.primary === "embedded-address";
   const description = site ? "result-kind recipient result-reason caution"
     : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
-  const fromImage = report.source === "image";
+  const scanNote = report.source === "image" ? COPY.missedCodes
+    : report.source === "camera" ? COPY.missedCameraCodes : null;
   const revealWarning = <p id="reveal-warning" class="microcopy">{COPY.revealWarning}</p>;
   const signals = orderedSignals.length > 0 ? (
     <section aria-labelledby="signals-title">
@@ -453,7 +456,7 @@ export function ResultView(props: ResultProps) {
               )}
               <div>
                 <h1 id="result-title" ref={headingRef} tabIndex={-1}
-                  aria-describedby={fromImage ? description + " image-result-note" : description}>
+                  aria-describedby={scanNote ? description + " scan-result-note" : description}>
                   {typeHeading ? kindLabel(report) : status.heading}
                 </h1>
                 <p id="result-reason">{status.body}</p>
@@ -467,7 +470,9 @@ export function ResultView(props: ResultProps) {
             {embedded && (
               <div class="embedded-note">
                 <p id="embedded-notice">{COPY.embeddedNotice}</p>
-                <EmbeddedSites names={embedded} revealed={revealed} locked={locked} onToggle={onToggle} />
+                {otherSites && (
+                  <EmbeddedSites names={otherSites} revealed={revealed} locked={locked} onToggle={onToggle} />
+                )}
               </div>
             )}
             {site && <p class="caution" id="caution">{COPY.redirectCaution}</p>}
@@ -485,7 +490,7 @@ export function ResultView(props: ResultProps) {
           {policy === "confirm-web" && (
             <p class="open-notice" id="action-notice">{COPY.reviewNotice}</p>
           )}
-          {fromImage && <p class="open-notice" id="image-result-note">{COPY.missedCodes}</p>}
+          {scanNote && <p class="open-notice" id="scan-result-note">{scanNote}</p>}
           {policy === "confirm-web" && props.confirming && address && (
             <ConfirmationDialog
               choiceLabel={choiceLabel}

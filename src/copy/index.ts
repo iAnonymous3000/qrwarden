@@ -51,7 +51,7 @@ export const COPY = Object.freeze({
     "telephone": "QRWarden won’t place a call.",
     "payment": "QRWarden won’t start a payment. The recipient and amount haven’t been verified.",
     "geo": "QRWarden won’t open a map or request your location.",
-    "otp": "Keep this setup code private. It may let someone generate sign-in codes.",
+    "otp": "Keep this code private. It may let someone generate sign-in codes.",
     "dpp": "QRWarden won’t set up a device or join a network.",
     "custom-uri": "This could be an instruction for another app. QRWarden won’t run it.",
   }),
@@ -60,11 +60,11 @@ export const COPY = Object.freeze({
   inspectOnlyBody: "QRWarden only displays this content. You choose what to copy.",
   rawBytesHeading: "Encoding could not be confirmed.",
   rawBytesBody:
-    "QRWarden could not read these bytes as text with a supported encoding. A hexadecimal preview is available below.",
+    "QRWarden supports Latin-1, Shift JIS and UTF-8. It couldn’t confirm a text reading for this code. You can inspect the bytes in hexadecimal below.",
   emptyHeading: "Empty QR code.",
   emptyBody: "This QR code does not contain any data.",
   launchNotice: "Opening sends the full address to your browser or another app.",
-  offlineLimitations: "QRWarden hasn’t checked the site, its owner, its certificate or where it may redirect you. The look-alike check skips names written entirely in ASCII. Check for substitutions like 0 in place of o.",
+  offlineLimitations: "QRWarden hasn’t checked the site, its owner or its certificate. Any site can redirect you, even without a short-link warning. The look-alike check skips names written entirely in ASCII. Check for substitutions like 0 in place of o.",
   openLink: "Open link",
   continueToLink: "Review link…",
   confirmHeading: "Open this link?",
@@ -102,10 +102,10 @@ export const COPY = Object.freeze({
   },
   chooseCodeBody: "Choose a number on the map or list. No links will open.",
   timeoutHeading: "Took too long.",
-  timeoutBody: "Reading this image timed out. Try a smaller or clearer image.",
+  timeoutBody: "QRWarden couldn’t finish checking this image. Crop around one code, leave a clear border and try again.",
   imageTooLargeHeading: "Image too large.",
   imageTooLargeBody:
-    "Crop around the code, keeping a clear border, or save a smaller copy. Limits are 25 MB, 16,777,216 pixels total and 8,192 pixels per side.",
+    "Try a smaller image. For a 24 MP photo, crop around one code or zoom in and take a screenshot. Keep a clear border. Limits are 25 MB, 16,777,216 pixels total and 8,192 pixels per side.",
   unsupportedImageHeading: "Unsupported image type.",
   unsupportedImageBody:
     "Use a screenshot or export this image as JPEG, PNG, or WebP.",
@@ -115,6 +115,10 @@ export const COPY = Object.freeze({
   chooseOneImageHeading: "Choose one image.",
   chooseOneImageBody: "Use one JPEG, PNG, or WebP image at a time.",
   shareBusyHeading: "Too many shared images.",
+  sharePromptHeading: "Read this shared image?",
+  sharePromptBody: "Only continue if you just shared an image with QRWarden. We can’t confirm which app or site sent it.",
+  shareAccept: "Read shared image",
+  shareDiscard: "Discard image",
   shareBusyBody:
     "QRWarden couldn’t accept this share. Choose the image here to read it on this device.",
   shareMultipleFilesBody:
@@ -137,7 +141,7 @@ export const COPY = Object.freeze({
   preparingOfflineHeading: "Preparing offline use.",
   preparingOfflineBody: "You can scan while setup finishes.",
   checkingVersionHeading: "Checking app version.",
-  checkingVersionBody: "Scanning is paused during this check.",
+  checkingVersionBody: "Wait for this check to finish, then try again.",
   readyOfflineHeading: "Ready offline in this tab.",
   readyOfflineInstalled: "Ready offline.",
   privateTabNote: "Keep this tab open in private browsing. A new tab may need an internet connection.",
@@ -153,7 +157,8 @@ export const COPY = Object.freeze({
   installUpdate: "Install update",
   updateBusyBody: "Finish or leave this screen, then choose Install update.",
   updateStartingBody: "Starting the update…",
-  updateDeferredBody: "Update paused. Finish any scans in other tabs, then try again.",
+  updateDeferredBody:
+    "Update paused. Finish any scans in other tabs and try again. If it still waits, close all QRWarden tabs and app windows, then reopen online.",
   updateUnavailableBody:
     "This update is no longer available. QRWarden will check again when scanning and review are idle.",
   cameraUnavailableHeading: "Camera unavailable.",
@@ -214,8 +219,10 @@ export const COPY = Object.freeze({
   summaryNote: "Includes the type of code and review details. Private fields stay hidden even after you reveal them.",
   imageTypes: "JPEG, PNG or WebP · Up to 25 MB",
   imageDimensions: "Up to 16,777,216 pixels total and 8,192 pixels per side.",
-  imageSizeHelp: "Crop larger photos around one code and leave a clear border.",
+  imageSizeHelp: "For 24 MP photos, crop around one code and leave a clear border.",
   missedCodes: "Other codes can be missed. Crop around one code to check it.",
+  missedCameraCodes: "Other codes can be missed. Keep only the code you want in view when you scan.",
+  cameraRegion: "Camera view",
   versionFailed:
     "Scanning is paused. Reload online to check the app files. If that fails, try another browser.",
   awaitingCamera: "Allow camera access when prompted.",
@@ -239,11 +246,22 @@ export const COPY = Object.freeze({
   navInfoLabel: "Information",
   navPrivacy: "Privacy",
   navAbout: "About",
+  leaveScanHeading: "Leave this scan?",
+  leaveScanBody: "Leaving stops the scan and clears any unfinished choice.",
+  leaveShareBody: "Leaving discards this shared image without reading it.",
+  stayHere: "Stay here",
+  goToPrivacy: "Go to Privacy",
+  goToAbout: "Go to About",
   themeToggleLabel: "Dark",
   themeToggleName: "Dark mode",
   themeToLight: "Switch to light mode",
   themeToDark: "Switch to dark mode",
-  heroCopy: "See what’s inside and where a link leads first. Nothing opens automatically.",
+  developmentBuild: "Unsigned development build. For testing only.",
+  testBuild: "Test build",
+  developmentInstall: "An installed copy still uses this test site. If QRWarden moves to a new address, you’ll need to install it again from there.",
+  releaseVerification: "Release signatures let you verify downloaded files. This page can’t verify its own authenticity.",
+  heroCopy: "See what’s inside and which site a link names. Nothing opens automatically.",
+  sourcePreparing: "Getting ready…",
   sourceCameraTitle: "Scan with camera",
   sourceCameraBody: "Use a code in front of you",
   sourceImageTitle: "Choose an image",
@@ -251,7 +269,7 @@ export const COPY = Object.freeze({
   readingHeading: "Reading image…",
   readingBody: "The image is being decoded on this device.",
   cameraEyebrow: "Camera scan",
-  cameraHeading: "Center the QR code",
+  cameraHeading: "Show one QR code",
   videoPreviewLabel: "Live camera preview",
   cameraSelectLabel: "Camera",
   cameraSelectedAutomatically: "Camera selected automatically",
@@ -321,7 +339,7 @@ export const COPY = Object.freeze({
   privacyShareHeading:
     "Images from another app",
   privacyShareBody:
-    "Open QRWarden and use “Choose an image.” Older installations may still appear in the system Share menu. Using that menu could send the image and its filename to the app host if the browser can’t handle the request locally.",
+    "Open QRWarden and use “Choose an image.” Older installations may still appear in the system Share menu. Using that menu could send the image and its filename to the app host if the browser can’t handle the request locally. Discard any shared image you weren’t expecting.",
   privacyNoHistoryHeading: "No scan history",
   privacyNoHistoryBody:
     "The current scan stays in memory. QRWarden doesn’t add it to a URL, a database or the offline cache. Your browser can keep app files, your theme choice and a temporary version number during updates.",
@@ -438,7 +456,7 @@ export const COPY = Object.freeze({
     },
     "embedded-address": {
       title: "Web address inside the code",
-      explanation: "An address in a message, contact, event or link can point to a different site. QRWarden shows up to three possible hosts without visiting them.",
+      explanation: "An address in a message, contact, event or link can point to a different site. QRWarden can show up to three possible site names. If the name is unclear, QRWarden leaves it out.",
     },
     "possible-sign-in": {
       title: "Possible sign-in request",
@@ -451,7 +469,7 @@ export const COPY = Object.freeze({
     "link-shortener": {
       title: "Link-shortener destination",
       explanation:
-        "This domain has been used for short links. Some older services may have changed or stopped working. QRWarden does not follow links, so it cannot tell whether this address redirects or where it may lead.",
+        "This domain has been used for short links. The list covers only some services, and older ones may have changed. Any site can redirect you. QRWarden doesn’t follow links to check.",
     },
     "mixed-scripts": {
       title: "Writing systems in the host",

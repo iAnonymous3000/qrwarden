@@ -7,10 +7,12 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 ### Added
 
 - About now gives the source revision and an offline file containing the application license, runtime licenses, reader notices and analyzer data terms. Self-hosted development builds with no revision say so.
-- A manual CI option compares WebKit camera starts in the app, a plain player and a player with a decoder workload. Synthetic phone-sized images, separately encoded symbols and an opt-in two-pass timing and memory check expand coverage.
+- A weekly and manually triggered CI comparison measures 200 WebKit scanner starts alongside 400 player controls. It counts first stalls separately from recovery and refuses incomplete trials or retries. Physical-device checks remain separate.
+- The unsigned build identifies itself on the scanner and in About. Builds with a development revision or incomplete signing or DNS identity ask search engines to skip indexing. The installation guide covers a future move to a new hostname.
+- Release verification binds the Git signature to a reviewed maintainer key. The inventory now records the compiled reader and its native inputs. The workflow emits a separate record of both runs and the seven file hashes. A read-only production command checks a verified distribution against the public service.
 - The release workflow checks a recorded independent approval and rejects reruns. It compares both source archives with the approved Git tree and isolates the jobs that attest the files. The unsigned set and signed downloads require the independently retained archive manifest digest. New operator checks cover repository settings and separately verified key changes.
 
-- A development deployment check compares the public files and headers with the browser-tested build. It also checks permanent HTML redirects and missing resources.
+- The development deployment check compares public files and headers with the browser-tested build after successful push CI and every six hours. It also checks permanent HTML redirects and missing resources.
 - The offline classifier now includes the pinned IANA special-use domain registry, separate private-use treatment for `.internal`, and dated review records for shortener domains.
 - Browser checks now cover same-host selection through actual navigation, a calibrated Chromium resolver observation, dark and enlarged interfaces, and camera recovery. An opt-in offline endurance run records decoder activity for 20 minutes and checks 100 sequential image scans.
 
@@ -36,7 +38,7 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Dedicated Pixel, narrow-Android, 280px-reflow, and iPhone browser projects covering touch targets, responsive review flows, dialogs, multi-code selection, and short-landscape camera use.
 - Micro QR, rMQR, Data Matrix, and Aztec decoding behind per-symbology canonical-verification profiles with reader-verified identifiers, version allowlists, and generated corpus fixtures.
 - A pinned link-shortener signal that flags redirect services as hidden destinations, with corpus and analyzer coverage.
-- The installation manifest no longer registers for system file shares. On older installations a worker that intercepts one still passes the image to the reader in memory. Select the image in QRWarden to avoid a possible upload when no worker is available.
+- The installation manifest no longer registers for system file shares. The current worker rejects known foreign origins on the old route. The receiving page asks before decoding an admitted image. Select the image in QRWarden to avoid a possible upload when no worker is available.
 - Paste-from-clipboard image intake on the home view, haptic acknowledgment on camera detections, and a user-initiated plain-text report copy that always excludes sensitive values.
 - An offline signal glossary view plus per-signal "What this means" explainers, exhaustively typed against the analyzer signal codes.
 - English interface copy and parameterized messages are covered by a source and rendered text contract.
@@ -55,6 +57,10 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - CI blocks high and critical advisories in both the shipped tree and the full development tree. Dependabot proposes changes for review. CODEOWNERS identifies reviewers for sensitive paths.
 
 ### Changed
+
+- Camera results include a missed-code warning and an approximate position for a single detection. Privacy and About ask before discarding an unfinished scan or choice. Both inputs explain when a version check is blocking them.
+- Standard Easy Connect key shapes and older contact cards get more accurate labels. Tentative phone, map, contact and authenticator labels preserve masking and never trigger an action.
+- A second image pass can extend a timely first detection to eight seconds total. Timeouts and conflicting readings still require a fresh scan. The 16,777,216-pixel limit stays in place pending physical memory measurements.
 
 - Release approval requires the current protected main push, the exact successful browser-tested manifest and separate provenance and SBOM evidence from each replica. Ordinary signed sets use a pinned Minisign executable and exactly seven artifacts plus four signatures.
 - Simplified the Preact transform, precache generation and license inventory. Unicode 17 mark ranges are compacted without changing membership.
@@ -82,6 +88,10 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 - Vite 8.2.1 and Wrangler 4.123.0 replace 8.1.4 and 4.111.0, clearing one high and two moderate advisories in build-only transitive packages (`sharp`, `undici`, `postcss`). `sharp` no longer declares an install script at this version, so it leaves the reviewed `allowScripts` allowlist entirely and the lifecycle-script surface drops from four packages to three. No runtime dependency changed; `npm audit --omit=dev` reported no vulnerabilities before or after.
 
 ### Fixed
+
+- Preserve the embedded-address notice when a site cannot be named reliably. Ordinary UTF-8 serialization of visible multilingual text after the host no longer counts as a material rewrite. Hidden characters still need review.
+- Accept reserved WebP extended-header bits after structural checks. Read renamed JPEG, PNG and WebP images according to their contents. Keep rejecting ambiguous rotation, extra data after a PNG or WebP and unsupported media types.
+- Avoid stale consent after leaving a dialog, distinguish reader startup failures from image timeouts, and reject browser-blocked test ports before starting a local server.
 
 - Disputed Shift JIS characters remain inspect-only even with an explicit ECI 20 marker. The image checks reject late PNG and duplicate declared WebP orientation metadata. Repeated private fields now have distinct reveal and copy labels.
 

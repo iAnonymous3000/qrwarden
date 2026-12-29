@@ -41,25 +41,39 @@ the map nor any neighboring report is kept on the active report.
 ## Follow the data
 
 1. `src/image/policy.ts` limits intake to one JPEG, PNG or WebP of at
-   most 25,000,000 bytes. The worker checks the encoded format, any
-   supplied MIME type, 8,192 pixels per side and 16,777,216 total pixels
-   before rasterization. A unique, correctly typed JPEG orientation tag
+   most 25,000,000 bytes. The worker accepts only those media types
+   or an empty label. It identifies the format from the bytes and checks
+   8,192 pixels per side and 16,777,216 total pixels before rasterization.
+   A unique, correctly typed JPEG orientation tag
    of zero counts as upright. PNG and WebP require 1–8 for a declared
    orientation. PNG allows one `eXIf` chunk before image data. When WebP
    declares EXIF in `VP8X`, QRWarden requires exactly one EXIF chunk,
-   even if it falls outside the initial header read.
+   even if it falls outside the initial header read. After validation,
+   give the browser decoder the verified media type, even for a renamed
+   file. Normalize reserved bits and bytes of the WebP extended header
+   only on that private input. PNG or WebP trailing data and ambiguous
+   orientation still require a fresh export.
    A file drop cannot navigate away. Paste and drop
    need the same available image choice as the picker. [Shares from older
    installations](#shares-from-older-installations) have a separate queue.
-2. `src/decoder/workerClient.ts` allows 45 seconds for reader startup
-   and 5 seconds per decode or smoke test. The document names the worker
+2. `src/decoder/workerClient.ts` allows 45 seconds for reader startup.
+   A silent startup stops the reader before sending a file. Camera decodes,
+   smoke tests and the initial image read each get 5 seconds.
+   The document names the worker
    with the release ID and a digest of decoder inputs. The worker checks
    that name before loading the reader or accepting jobs. The client
    checks the identity in the ready reply before sending a file or frame.
    Missing or mismatched identities stop the reader even during first
    install. This compatibility check is separate from file verification.
 
-   Files get at most two reads under one deadline.
+   Files get at most two reads. When a timely first pass finds a code
+   without overflow and a second raster is needed, the worker sends
+   `checking-image` with just the job ID and epoch. The worker and page
+   each allow up to 5 seconds from that point, capped at 8 seconds total
+   from the start of the job. A miss cannot extend the deadline. A late,
+   repeated or stale message cannot buy more time. A timeout never exposes
+   an unconfirmed first result. Retry with a crop around one code.
+
    When more detail or a white background could help, the second pass
    redraws the file even if the first pass found a code. Opaque images
    start at a maximum edge of 2,048 pixels. When transparency is possible,
@@ -88,8 +102,9 @@ the map nor any neighboring report is kept on the active report.
    confirmation. QRWarden refuses disputed punctuation and control bytes,
    Windows extensions and private-use mappings. The [web decoder](https://encoding.spec.whatwg.org/#shift_jis-decoder)
    can otherwise produce a different path from another Shift JIS reader.
-   An image report retains its source category
-   so it can warn that other codes may have been missed.
+   Image and camera reviews warn that other codes may have been missed.
+   A single camera result retains its approximate position in the accepted
+   frame. Review and confirmation use the same position label.
 3. `src/analyzer/` supplies the parsed fields, site context, signals,
    canonical target and action policy. `src/render/review.ts` can withhold
    a target that does not agree with its displayed summary. Never build
@@ -101,8 +116,10 @@ the map nor any neighboring report is kept on the active report.
    for supported fields and link properties. Keep credentials, unparsed
    personal data and unsupported fields out of the search. Never follow
    a link or recursively decode its contents. The preview shows at most
-   three hostnames on request within the input limit. It cannot establish a
-   redirect. Only the outer link can ever be the navigation target.
+   three hostnames on request within the input limit. When a possible
+   address has an ambiguous or unsuitable hostname, the warning remains
+   without naming that host. It cannot establish a redirect.
+   Only the outer link can ever be the navigation target.
 4. `src/action/` checks the live report and user activation at the
    action boundary. The event that requested the dialog cannot also open
    the link. A confirmation is tied to the current report and canonical
@@ -144,6 +161,9 @@ starts again with the latest sample. Overflow stops immediately.
 The current manifest omits the system share target. A legacy POST
 [can reach the host](../PRIVACY.md#sharing-from-another-app) without interception.
 
+- Before admission, reject evidence of a foreign origin from `Origin`,
+  `Sec-Fetch-Site` or a web referrer. A missing or opaque origin is
+  inconclusive. Any web form may be the sender.
 - The worker admits up to four concurrent shares across parsing and delivery,
   including parked payloads. Excess requests get a busy redirect. Multipart
   parsing allows 10 seconds and the file limit plus 64 KiB of overhead.
@@ -157,7 +177,10 @@ The current manifest omits the system share target. A legacy POST
   change and tries to clear the URL marker after posting or settling.
   Timeout reports an unreadable share and ignores late replies.
 - App buffers four deliveries plus one combined busy notice. Intake waits
-  for a visible, unlocked home view and gives the picker priority.
+  for a visible, unlocked home view and gives the picker priority. The
+  receiving page asks before decoding, without showing the filename or
+  pixels. Discarding it ends that delivery. Reading requires a trusted
+  action on the current prompt.
 
 ## Backgrounding and startup
 
@@ -169,7 +192,11 @@ can require another release check.
 The HTML retry link to `/` survives a missing startup module. On `/` or
 `/index.html`, `src/main.tsx` mounts the locked production interface,
 starts share delivery and retires that fallback before checking the release.
-The development server skips the service worker gate.
+The development server skips the service worker gate. During verification,
+the home controls say **Getting ready…**. A tap there cannot schedule
+a permission request or open a chooser later. A file already returned
+by a picker waits for a matching release. Opening Privacy or About during
+an unfinished scan or choice asks before discarding it.
 
 | Check in `src/sw/client.ts` | Outcome |
 | --- | --- |
@@ -201,6 +228,11 @@ Local checks for a waiting release continue independently.
    changes and lease timers drive recovery. If a failed update disappeared
    or was replaced, the client checks the live release again before
    unlocking. An unresolved expired lease keeps **Reload app** available.
+
+Silence never counts as consent, even for an urgent fix. After a deferral,
+finish any reviews and retry. If a window cannot answer, close all tabs
+and installed windows for that origin, then reopen online. See the
+[emergency procedure](DEPLOY_CLOUDFLARE.md#urgent-updates).
 
 ## Reload and rollback
 

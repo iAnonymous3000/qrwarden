@@ -367,6 +367,10 @@ export const isMark = booleanRangeAccessor(
   UNICODE_SNAPSHOT.tables.markRanges,
   "Mark ranges",
 );
+export const isGraphic = booleanRangeAccessor(
+  UNICODE_SNAPSHOT.tables.graphicRanges,
+  "Graphic ranges",
+);
 export const isDefaultIgnorable = booleanRangeAccessor(
   UNICODE_SNAPSHOT.tables.defaultIgnorableRanges,
   "Default_Ignorable_Code_Point ranges",

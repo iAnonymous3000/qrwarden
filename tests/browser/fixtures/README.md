@@ -6,6 +6,11 @@ The encoder and compositor are not app or test dependencies.
 
 * `telephone.png` contains `tel:+1-202-555-0103;ext=42`, a fictional number.
 * `parking.png` contains `https://pay.north-lot.pages.dev/LOT-17?ticket=CANARY-17#receipt`.
+* `parking.webp` contains the same pixels encoded by Chromium 161 with
+  `OffscreenCanvas.convertToBlob({ type: "image/webp", quality: 1 })`.
+  Keep the VP8X canvas and VP8L bitstream, omit the ICCP chunk, clear the
+  profile flag and set the RIFF size to the file length minus eight.
+  The test sets the reserved fields on a copy of this file.
 * `long-query.png` contains `https://pay.north-lot.pages.dev/pay?code=`, 2,090
   lowercase `a` characters and `#PRIVATE-END`, with no spaces or line breaks.
 * `fragment.png` contains `https://pay.north-lot.pages.dev/#next=https%3A%2F%2Freader.example.org%2Fpass%3Fvisit%3DPRIVATE`.
@@ -72,6 +77,13 @@ per module and a four-module margin.
 * `geo-private.png` contains the synthetic coordinates `geo:12.345678,98.765432`.
 * `wifi-extra.png` contains `WIFI:S:PRIVATE;T:WPA;X-Custom:secret;;`.
 * `parameter-url.png` contains `https://outer.pages.dev/?https://inner.example.org/path?value=secret`.
+
+These four symbols use the same settings and Segno’s 1-bit grayscale PNG output.
+
+* `ambiguous-fragment.png` contains `https://pay.north-lot.pages.dev/#url=https://inner.example.org&email=demo@private.example.org`.
+* `unnamed-site.png` contains `mailto:demo@example.org?body=https%3A%2F%2Fprivate_site.example.org%2FPRIVATE`.
+* `map-search.png` contains `geo:0,0?q=PRIVATE%20CANARY`.
+* `unicode-address.png` contains `https://pay.north-lot.pages.dev/café?ville=Québec#京都`.
 
 The 960 × 480 pairs use nine pixels per module, centered at (240, 240)
 and (720, 240). The 4,096 × 768 pairs use sixteen and two pixels per

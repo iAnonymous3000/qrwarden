@@ -547,6 +547,7 @@ export function parseUnicodeData(text) {
 
   const combiningClasses = [];
   const markRanges = [];
+  const graphicRanges = [];
   const decompositions = [];
   for (const record of records) {
     const combiningClass = Number(record.fields[3]);
@@ -557,6 +558,11 @@ export function parseUnicodeData(text) {
     // category, combining class and every other field in UnicodeData.
     if (record.fields[2].startsWith("M")) {
       markRanges.push({ start: record.start, end: record.end, value: true });
+    }
+    // URL text can use a much wider alphabet than a hostname. Keep graphic
+    // categories separate from separators, controls and unassigned points.
+    if (/^[LMNPS]/u.test(record.fields[2])) {
+      graphicRanges.push({ start: record.start, end: record.end, value: true });
     }
     const decomposition = record.fields[5];
     if (decomposition !== "" && !decomposition.startsWith("<")) {
@@ -577,6 +583,7 @@ export function parseUnicodeData(text) {
   return {
     combiningClasses: mergeRanges(combiningClasses),
     markRanges: mergeRanges(markRanges),
+    graphicRanges: mergeRanges(graphicRanges),
     decompositions,
   };
 }
@@ -1154,6 +1161,7 @@ function buildPackedSnapshot(sources, provenance) {
       "canonical compositions",
     ),
     markRanges: packRangeRows(unicodeData.markRanges, 0, "Mark ranges"),
+    graphicRanges: packRangeRows(unicodeData.graphicRanges, 0, "Graphic ranges"),
     defaultIgnorableRanges: packRangeRows(
       defaultIgnorables,
       0,
@@ -1217,6 +1225,7 @@ function buildPackedSnapshot(sources, provenance) {
     counts: {
       idnaRanges: idna.length,
       markRanges: unicodeData.markRanges.length,
+      graphicRanges: unicodeData.graphicRanges.length,
       confusables: confusables.length,
       scripts: scripts.length,
       scriptExtensions: scriptExtensions.length,
