@@ -30,6 +30,14 @@ describe("one pointer sequence across views", () => {
     expect(guard.repeated(tap(150))).toBe(false);
   });
 
+  it("protects the exit through 24 CSS pixels and accepts a distinct nearby tap", () => {
+    const guard = new PointerSequence();
+    expect(guard.repeated(tap(100, 196, 590))).toBe(false);
+    guard.retire();
+    expect(guard.repeated(tap(150, 196, 566))).toBe(true);
+    expect(guard.repeated(tap(200, 196, 565))).toBe(false);
+  });
+
   it("ends a burst when the keyboard takes over", () => {
     const guard = new PointerSequence();
     guard.repeated(tap(10));

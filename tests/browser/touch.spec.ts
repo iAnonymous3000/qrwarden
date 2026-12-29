@@ -3,10 +3,10 @@ import { gotoControlled } from "./support";
 
 const corpus = (name: string): string => new URL(`../corpus/${name}.png`, import.meta.url).pathname;
 
-async function choose(page: Page, name: string): Promise<void> {
+async function choose(page: Page, name: string, target = page.locator(".source-image")): Promise<void> {
   const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.locator(".source-image").tap(),
+    page.waitForEvent("filechooser", { timeout: 10_000 }),
+    target.tap(),
   ]);
   await chooser.setFiles(corpus(name));
 }
@@ -128,7 +128,7 @@ test("large text leaves masked and revealed content usable by touch", async ({ p
   await page.getByRole("button", { name: "Hide site names" }).tap();
   await expect(page.locator("#embedded-hosts bdi")).toHaveCount(0);
   await page.getByRole("button", { name: "Scan again" }).tap();
-  await choose(page, "url-review");
+  await choose(page, "url-review", page.locator(".source-image .source-icon"));
   await page.getByRole("button", { name: "Review link…" }).tap();
   await fits(page);
   await page.getByRole("button", { name: "Cancel" }).tap();
@@ -227,7 +227,10 @@ test("wider text spacing keeps the full first site and both dialog actions reach
   await expect(host).toBeInViewport({ ratio: 1 });
   await fits(page);
   await page.getByRole("button", { name: "Scan again" }).tap();
-  await choose(page, "long-address");
+  // With wider spacing the two control centers can round to 24 px apart.
+  // Aim at the image icon for a distinct tap. The repeat tests below
+  // exercise the deliberate suppression of a second tap at the exit.
+  await choose(page, "long-address", page.locator(".source-image .source-icon"));
   const review = page.getByRole("button", { name: "Review link…" });
   await review.tap();
   const modal = page.getByRole("dialog");
