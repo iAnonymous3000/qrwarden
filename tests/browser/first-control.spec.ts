@@ -81,6 +81,7 @@ async function holdVersionQueries(page: Page): Promise<void> {
       if (navigator.serviceWorker.controller && query && typeof query === "object" &&
           "type" in query && query.type === "QUERY_WORKER_STATE") {
         pending.push(() => { Reflect.apply(send, this, args); });
+        document.documentElement.dataset.heldQueries = String(pending.length);
       } else Reflect.apply(send, this, args);
     };
     window.addEventListener("release-queries", () => {
@@ -129,31 +130,49 @@ test("both inputs explain the first version handover and require a fresh action"
   }
 });
 
-test("Privacy cannot silently discard a file returned during first control", async ({ page, baseURL }) => {
-  const { server, release, held } = await holdFirstInstall(baseURL);
-  try {
-    await page.goto(server.origin);
-    await expect.poll(held).toBe(true);
-    const [picker] = await Promise.all([
-      page.waitForEvent("filechooser", { timeout: 10_000 }),
-      page.locator(".source-image").click(),
-    ]);
-    await holdVersionQueries(page);
-    release();
-    await expect(page.locator('.source-grid[aria-busy="true"]')).toBeVisible({ timeout: 20_000 });
-    await picker.setFiles(corpus("tenant"));
-    await page.getByRole("button", { name: COPY.navPrivacy, exact: true }).click();
-    const question = page.getByRole("dialog", { name: COPY.leaveScanHeading });
-    await expect(question).toBeVisible();
-    await page.evaluate(() => { window.dispatchEvent(new Event("release-queries")); });
-    await expect(question.getByRole("button", { name: COPY.goToPrivacy })).toBeEnabled({ timeout: 20_000 });
-    await question.getByRole("button", { name: COPY.stayHere }).click();
-    await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev", { timeout: 15_000 });
-  } finally {
-    release();
-    await server.stop();
-  }
-});
+for (const choice of [COPY.stayHere, COPY.goToPrivacy]) {
+  test(`A pending file survives a first-control retry until the user chooses ${choice}`, async ({ page, baseURL }) => {
+    const { server, release, held } = await holdFirstInstall(baseURL);
+    try {
+      await page.goto(server.origin);
+      await expect.poll(held).toBe(true);
+      const [picker] = await Promise.all([
+        page.waitForEvent("filechooser", { timeout: 10_000 }),
+        page.locator(".source-image").click(),
+      ]);
+      await holdVersionQueries(page);
+      release();
+      await expect(page.locator('.source-grid[aria-busy="true"]')).toBeVisible({ timeout: 20_000 });
+      await picker.setFiles(corpus("tenant"));
+      await page.getByRole("button", { name: COPY.navPrivacy, exact: true }).click();
+      const question = page.getByRole("dialog", { name: COPY.leaveScanHeading });
+      await expect(question).toBeVisible();
+      // Let a real query time out. A retry must not silently choose to stay
+      // and start decoding the returned file when the new query succeeds.
+      const heldQueries = () => page.evaluate(() => Number(document.documentElement.dataset.heldQueries));
+      // The active and controlling worker can be queried in the same batch.
+      await expect.poll(heldQueries).toBeGreaterThan(0);
+      const firstBatch = await heldQueries();
+      await expect.poll(heldQueries, { timeout: 10_000 }).toBeGreaterThan(firstBatch);
+      await expect(question).toBeVisible();
+      await page.evaluate(() => { window.dispatchEvent(new Event("release-queries")); });
+      await expect(question.getByRole("button", { name: COPY.goToPrivacy })).toBeEnabled({ timeout: 20_000 });
+      await expect(page.locator(".site-name")).toHaveCount(0);
+      await question.getByRole("button", { name: choice }).click();
+      if (choice === COPY.goToPrivacy) {
+        await expect(page.locator(".view-privacy")).toBeVisible();
+        await page.getByRole("button", { name: COPY.backToScanner }).first().click();
+        await expect(page.locator(".source-image")).toBeVisible();
+        await expect(page.locator(".site-name")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev", { timeout: 15_000 });
+      }
+    } finally {
+      release();
+      await server.stop();
+    }
+  });
+}
 
 test("a recovery picker opened before first control delivers the chosen file after verification", async ({
   page, baseURL,

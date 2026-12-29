@@ -141,7 +141,7 @@ export const COPY = Object.freeze({
   preparingOfflineHeading: "Preparing offline use.",
   preparingOfflineBody: "You can scan while setup finishes.",
   checkingVersionHeading: "Checking app version.",
-  checkingVersionBody: "Wait for this check to finish, then try again.",
+  checkingVersionBody: "Wait for this check to finish.",
   readyOfflineHeading: "Ready offline in this tab.",
   readyOfflineInstalled: "Ready offline.",
   privateTabNote: "Keep this tab open in private browsing. A new tab may need an internet connection.",

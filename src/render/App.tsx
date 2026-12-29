@@ -336,6 +336,9 @@ export function App(props: AppProps) {
   }, [pendingInfo]);
 
   const transitionView = (next: View): void => {
+    // The leave question belongs to this view and its pending intake. A
+    // repeated version check can revoke review actions without replacing
+    // either, so only a transition or an explicit answer retires it.
     setPendingInfo(null);
     const previous = viewRef.current;
     if (previous !== next) {
@@ -387,7 +390,6 @@ export function App(props: AppProps) {
   );
 
   const clearReviewActions = (): void => {
-    setPendingInfo(null);
     navigation.clearConfirmation();
     clipboard.invalidate();
     setConfirmation(null);
