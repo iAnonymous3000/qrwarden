@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { assertCommit, assertReleaseVersion, isReleaseCommand } from "./release-contract.mjs";
+import { verifyMaintainerSignature } from "./commit-signers.mjs";
 import {
   REPOSITORY, readTestedDistribution, requireReleaseApproval, requireReleaseControls, requireSameEvidence,
 } from "./ci-evidence.mjs";
@@ -117,6 +118,7 @@ export async function verifyReleaseContext({ root, environment = process.env }) 
   ) {
     throw new Error("GitHub does not verify the exact release commit signature");
   }
+  const signer = verifyMaintainerSignature(root, commit);
   const tag = encodeURIComponent(`v${version}`);
   await read(`/git/ref/tags/${tag}`, 404);
   await read(`/releases/tags/${tag}`, 404);
@@ -135,12 +137,12 @@ export async function verifyReleaseContext({ root, environment = process.env }) 
   } else if (job !== "preflight") {
     throw new Error("unexpected release context job");
   }
-  return { commit, version, evidence, approver, runId };
+  return { commit, version, evidence, approver, runId, signer };
 }
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const { commit, version, evidence, approver, runId } = await verifyReleaseContext({ root });
+  const { commit, version, evidence, approver, runId, signer } = await verifyReleaseContext({ root });
   const lines = [`attempt=${evidence.attempt}`, `digest=${evidence.digest}`, `approver=${approver}`];
   if (process.env.GITHUB_JOB === "preflight") {
     const { reconstructSourceDigest } = await import("./generate-archives.mjs");
@@ -148,7 +150,7 @@ async function main() {
   }
   await appendFile(required(process.env, "GITHUB_OUTPUT"), lines.join("\n") + "\n");
   process.stdout.write(`verified v${version} at ${commit}, release ${runId}/1, approver ${approver}, ` +
-    `CI ${evidence.attempt}, manifest ${evidence.digest}\n`);
+    `CI ${evidence.attempt}, manifest ${evidence.digest}, commit signer ${signer}\n`);
 }
 
 if (isReleaseCommand(import.meta)) await main();

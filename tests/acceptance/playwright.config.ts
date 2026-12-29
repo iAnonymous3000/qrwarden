@@ -1,10 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { browserTestPort } from "../browserPort.ts";
 
-const port = process.env.QRWARDEN_ACCEPTANCE_PORT ?? "4174";
-if (!/^[1-9]\d{0,4}$/u.test(port) || Number(port) > 65_535) {
-  throw new TypeError("QRWARDEN_ACCEPTANCE_PORT must be a valid TCP port");
-}
+const port = browserTestPort("QRWARDEN_ACCEPTANCE_PORT");
 const baseURL = `http://127.0.0.1:${port}`;
 
 // Playwright clears outputDir at startup and reloads this config in the

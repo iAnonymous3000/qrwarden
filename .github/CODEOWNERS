@@ -11,10 +11,13 @@
 /src/decoder/                 @iAnonymous3000
 /src/sw/                      @iAnonymous3000
 /src/app/trustedScripts.ts    @iAnonymous3000
+/src/app/deployment.ts        @iAnonymous3000
 /index.html                   @iAnonymous3000
 /.nvmrc                       @iAnonymous3000
 /vite.config.ts               @iAnonymous3000
 /playwright.config.ts         @iAnonymous3000
+/tests/browserPort.ts         @iAnonymous3000
+/tests/browser/cameraPreviewReporter.ts @iAnonymous3000
 /tests/release/               @iAnonymous3000
 /docs/                        @iAnonymous3000
 DEPENDENCIES.md               @iAnonymous3000

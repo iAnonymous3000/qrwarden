@@ -184,6 +184,8 @@ test.beforeAll(async () => {
       await cp(path.join(repositoryRoot, name), path.join(fixture, name), { recursive: true });
     }
   }
+  // The build type-checks Playwright's configuration and its port policy.
+  await cp(path.join(repositoryRoot, "tests/browserPort.ts"), path.join(fixture, "tests/browserPort.ts"));
   await symlink(path.join(repositoryRoot, "node_modules"), path.join(fixture, "node_modules"), "junction");
   await appendFile(path.join(fixture, "src/main.tsx"), '\ndocument.documentElement.dataset.fixture = "b";\n');
   await runCommand("npm", ["run", "build"], { cwd: fixture });
@@ -428,6 +430,45 @@ test("an uncontrolled tab never sends a photo to another release's decoder", asy
     await expect(page.locator(".site-name")).toHaveText("fictional-team.pages.dev");
     await expect(page.locator("body")).toHaveAttribute("data-sent", "yes");
   }
+});
+
+test("a silent tab blocks a corrective update until the user closes all copies", async ({ context, page }) => {
+  // A suspended document may never answer. Keep its review open to check
+  // that the timeout cannot substitute for the missing acknowledgement.
+  await page.addInitScript(() => {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      if (event.data?.type === "RELEASE_UPDATE_PREPARE") {
+        document.documentElement.dataset.silent = "yes";
+        event.stopImmediatePropagation();
+      }
+    });
+  });
+  await gotoControlled(page, deploymentOrigin);
+  await page.locator('input[type="file"]').setInputFiles(new URL("../corpus/tenant.png", import.meta.url).pathname);
+  const result = page.locator(".site-name");
+  await expect(result).toHaveText("fictional-team.pages.dev");
+  await deploy(await buildDifferentRelease());
+  const next = await moduleScript(distDirectory);
+  expect(next).not.toBe(scriptA);
+  await installSibling(page);
+  const tab = await context.newPage();
+  await tab.goto(deploymentOrigin);
+  await tab.getByRole("button", { name: COPY.installUpdate }).click({ timeout: 20_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-silent", "yes", { timeout: 20_000 });
+  await expect(tab.locator("#update-feedback")).toHaveText(COPY.updateDeferredBody, { timeout: 20_000 });
+  await expect(result).toHaveText("fictional-team.pages.dev");
+  await expect(page.locator('script[type="module"]')).toHaveAttribute("src", scriptA);
+  expect((await registrationState(page)).waiting).toBe(true);
+  await page.close();
+  await tab.close();
+  const reopened = await context.newPage();
+  await reopened.goto(deploymentOrigin);
+  await expect.poll(() => registrationState(reopened).then((state) => state.active && !state.waiting),
+    { timeout: 45_000 }).toBe(true);
+  await reloadDocument(reopened);
+  await expectServing(reopened, next);
+  await expectOfflineReady(reopened);
+  await expect(reopened.locator(".site-name")).toHaveCount(0);
 });
 
 test("a second tab can defer a real update without losing the code picker", async ({

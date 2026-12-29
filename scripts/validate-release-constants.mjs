@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { commitSigners, SIGNERS_FILE } from "./release/commit-signers.mjs";
 import {
   checkKeyFile,
   KEY_FILE,
@@ -14,6 +15,13 @@ const root = new URL("../", import.meta.url);
 const constants = JSON.parse(await readFile(new URL("release/constants.json", root), "utf8"));
 const options = { development: mode === "--development" };
 const errors = validateReleaseConstants(constants, options);
+if (Array.isArray(constants.maintainers)) {
+  try {
+    commitSigners(await readFile(new URL(SIGNERS_FILE, root), "utf8"), constants.maintainers, options);
+  } catch (error) {
+    errors.push(SIGNERS_FILE + ": " + error.message);
+  }
+}
 if (errors.length === 0) {
   try {
     checkKeyFile(constants.signing, await readFile(new URL(KEY_FILE, root), "utf8"), options);

@@ -8,15 +8,15 @@ import path from "node:path";
 import process from "node:process";
 import { gzipSync } from "node:zlib";
 
+import { hasDevelopmentIdentity } from "../src/app/deployment.ts";
 import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
 import { runtimeNotices } from "./release/generate-license-report.mjs";
+import { READER_WASM_SHA256 } from "./release/reader-inventory.mjs";
 import { checkKeyFile } from "./release/release-identity.mjs";
 import { documentPolicyMeta, expectedCspForClass } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
 const commit = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
-const EXPECTED_WASM_SHA256 =
-  "98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1";
 const MAX_COMPRESSED_PRECACHE_BYTES = 2 * 1024 * 1024;
 const sourceWasm = path.resolve(
   "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm",
@@ -25,6 +25,8 @@ const sourceWasm = path.resolve(
 const releaseConstants = JSON.parse(
   await readFile(path.resolve("release/constants.json"), "utf8"),
 );
+const { version } = JSON.parse(await readFile(path.resolve("package.json"), "utf8"));
+const releaseId = `v${version}+${commit}`;
 // Vite copies this public file verbatim. A build must expose any drift in
 // the reviewed input instead of silently replacing its bytes in dist.
 checkKeyFile(
@@ -52,7 +54,7 @@ async function walkFiles(directory, prefix = "") {
 }
 
 const sourceWasmBytes = await readFile(sourceWasm);
-if (digest("sha256", sourceWasmBytes) !== EXPECTED_WASM_SHA256) {
+if (digest("sha256", sourceWasmBytes) !== READER_WASM_SHA256) {
   throw new Error("locked zxing-wasm reader artifact hash mismatch");
 }
 const artifactContract = JSON.parse(
@@ -66,8 +68,11 @@ const distRules = artifactContract.entries
 // service worker computes its integrity metadata over the shipped bytes.
 const indexFile = path.join(DIST, "index.html");
 const html = await readFile(indexFile, "utf8");
+const indexing = hasDevelopmentIdentity(
+  releaseId, releaseConstants.signing.minisignPublicKey, releaseConstants.production.dnsReleaseKeyOwner,
+) ? '\n    <meta name="robots" content="noindex">' : "";
 await writeFile(indexFile, html.replace("<head>", () =>
-  `<head>\n    ${documentPolicyMeta(artifactContract.cspClasses)}`,
+  `<head>\n    ${documentPolicyMeta(artifactContract.cspClasses)}${indexing}`,
 ));
 
 const builtServiceWorker = path.join(DIST, "sw.js");
@@ -127,8 +132,6 @@ const permissionRegistry = JSON.parse(
 const permissions = permissionRegistry.directives
   .map(({ name, allow }) => `${name}=(${allow === "self" ? "self" : ""})`)
   .join(", ");
-const { version } = JSON.parse(await readFile(path.resolve("package.json"), "utf8"));
-const releaseId = `v${version}+${commit}`;
 function requiredCsp(cspClass) {
   const policy = expectedCspForClass(artifactContract.cspClasses, cspClass);
   if (policy === null) throw new Error(`CSP class ${cspClass} must define a policy`);
@@ -206,7 +209,7 @@ if (wasmNames.length !== 1) {
   throw new Error(`expected exactly one reader WASM, found ${wasmNames.length}`);
 }
 const emittedWasm = await readFile(path.join(DIST, "assets", wasmNames[0]));
-if (digest("sha256", emittedWasm) !== EXPECTED_WASM_SHA256) {
+if (digest("sha256", emittedWasm) !== READER_WASM_SHA256) {
   throw new Error("emitted reader WASM differs from locked upstream bytes");
 }
 

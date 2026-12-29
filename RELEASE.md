@@ -1,6 +1,6 @@
 # Release process
 
-Releases fail closed. `npm run release:validate` rejects placeholder values for the deliberately public release constants — canonical domain, DNS release-key owner, maintainer roster, and Minisign public key — requires `git verify-commit HEAD` to succeed against the maintainer's local trust configuration, and runs the repository's automated local source, build, reproducibility, release, and browser gates. The hosted workflow verifies the commit signature with GitHub at preflight and again at finalization. Fresh build containers rely on the protected preflight. These commands do not collect or validate every external fact. The manual and hosted evidence gates below (protected `main`, a signed clean commit, rendered Cloudflare state, physical-browser evidence, independent review, hosted dual-build and attestation evidence, signing-ceremony evidence, and production-rehearsal evidence) remain mandatory for every release.
+`npm run release:validate` requires complete public settings, a locally trusted commit from an approved maintainer and a clean checkout. It runs the source, build, reproducibility, release and browser checks. Hosted preflight and finalization both check GitHub verification and independently verify the signature on the Git object. The hosted build jobs rely on protected preflight. Manual checks still cover independent review, physical devices, live infrastructure, signing and deployment rehearsals.
 
 ## Prepare the first release locally
 
@@ -38,6 +38,16 @@ Before dispatch, the operator runs `npm run release:policy` with a read-capable 
 
 Complete the [canonical privacy notice](PRIVACY.md#canonical-service) with the operator. Replace each pending row, use an effective date in `YYYY-MM-DD` format and update the launch status in the introduction. The release gate checks for incomplete rows and invalid dates. A reviewer must verify the facts and test the contact route.
 
+## Enroll commit signers
+
+Use a separate Ed25519 SSH signing key for Git commits. Keep the Minisign release key offline. The initial [signer list](release/commit-signers) has no keys, so releases are blocked. `release:prepare` does not enroll signers.
+
+1. Register the [SSH signing public key on GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account). Have both maintainers independently confirm the owner's public roster email and the output of `ssh-keygen -lf path/to/key.pub` through an established channel. Retain the approved fingerprints outside the checkout.
+2. Review a separate change to `release/commit-signers`. Use one line per public key in the form `email namespaces="git" ssh-ed25519 BASE64`, replacing the email and base64 with the verified values. Use LF line endings, no key comments, no wildcards and no duplicate keys. Lines starting with `#` are comments. Reviewers must compare both the roster and the keys with their independent records.
+3. Configure Git's [SSH signing trust file](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshallowedSignersFile) separately on each verifier, outside the checkout. Use a Git version with SSH signature support and OpenSSH with `ssh-keygen -Y`. Check `git verify-commit HEAD`, then `node scripts/release/verify-local-release-commit.mjs`. The latter binds the exact commit, principal and key fingerprint to its committed roster and signer list.
+4. Rehearse landing the reviewed change under the actual branch rules. A signed branch tip does not sign a new merge, squash or rebased commit. Verify the final protected `main` commit itself, its signer and its CI attempt before dispatch. If the merge path cannot preserve an approved signature, stop. Keep the protections in place.
+5. For removal or suspected loss, freeze releases, revoke local and GitHub trust, remove the public key through independent review and recheck the replacement commit and signer. Investigate previous approvals and invalidate affected candidates. Handle a release-key change separately under the [key-change procedure](docs/KEY_CHANGE.md).
+
 ## Candidate gate
 
 1. Confirm name and domain clearance, operator and hosting disclosures, privacy contact and private reporting routes. Check the two maintainers’ consent, offline key, DNS fingerprint, dated changelog, seven generated configurations and [release evidence](docs/RELEASE_ACCEPTANCE.md). Run `npm run release:validate` on the clean, signed commit. Keep placeholder values until their owners supply the real decisions.
@@ -47,7 +57,7 @@ Complete the [canonical privacy notice](PRIVACY.md#canonical-service) with the o
 5. The final job checks the same reviewer, release context and CI attempt again. It reconstructs source on a fresh checkout and repeats the comparison against the screened digest. After the whole workflow succeeds, retain its final job’s **Approved archive manifest SHA-256** separately with the version, commit, run URL and attempt, CI evidence, approver, source and dist digests. Have both maintainers independently confirm the record. This digest covers the exact bytes of `qrwarden-X.Y.Z-archive.sha256`. Never derive the approval from a candidate download.
 6. Use only `approved-unsigned-release-<run-id>-1`. Before using a key, both maintainers must [verify the unsigned set](SIGNING.md#check-the-unsigned-candidate-before-signing) offline against the independent record. Verify all ordinary files and any [key-change companion](docs/KEY_CHANGE.md) independently before upload and again from a clean draft download. Keep operational records outside the release. Deployment and publication require separate human decisions.
 
-If any job fails, use a new dispatch and approval. Every job rejects reruns, including a partial retry. The CI attempt must stay unchanged through finalization. Do not combine artifacts across runs.
+If any job fails, use a new dispatch and approval. Every job rejects reruns, including a partial retry. The CI attempt must stay unchanged through finalization. Do not combine artifacts across runs. Both maintainers must [retain the release evidence](docs/RELEASE_ACCEPTANCE.md#retain-release-evidence) before the workflow artifacts expire and check the public verification summary in the release notes.
 
 The seven ordinary files share the prefix `qrwarden-X.Y.Z-`. Their suffixes are `source.tar.gz`, `dist.tar.gz`, `dist-files.sha256`, `archive.sha256`, `sbom.cdx.json`, `licenses.txt` and `changelog.md`. The first four also require detached `.minisig` signatures. A rotation or recovery adds a separately checked companion outside this eleven-file directory. Exercise the complete procedure independently before relying on it.
 
@@ -67,6 +77,6 @@ Only after live verification succeeds should maintainers publish the immutable G
 
 Name and domain clearance must precede the first signed release because the canonical domain is compiled into the application.
 
-Stable v1 additionally requires independent security review, physical current and previous platform testing with exact builds, reproducibility proof, signing ceremony, rollback and watchdog drills, permission and lifecycle tests, a 20-minute camera soak, 100 sequential image scans, and all documented acceptance gates on the exact signed candidate.
+Stable v1 additionally requires independent security and licensing reviews, physical current and previous platform testing with exact builds, reproducibility proof, signing ceremony, rollback and watchdog drills, permission and lifecycle tests, a 20-minute camera soak, 100 sequential image scans, and all documented acceptance gates on the exact signed candidate.
 
 Rollback and watchdog drills cannot be satisfied by the first deployment: no independently verified OLD artifact exists yet, so the drills require a later release performed against a retained earlier signed artifact.

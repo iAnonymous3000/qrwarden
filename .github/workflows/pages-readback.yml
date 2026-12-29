@@ -1,12 +1,14 @@
 name: Verify development deployment
 
 # Pages waits for every push workflow on main. A workflow_run follow-up
-# checks the published bytes without making the build wait for itself.
+# checks publication and a schedule checks for drift between pushes.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
 
 permissions:
   contents: read
@@ -14,13 +16,20 @@ permissions:
 jobs:
   readback:
     if: >-
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.workflow_id == 314134110 &&
-      github.event.workflow_run.head_repository.id == 1302208593 &&
-      github.event.workflow_run.head_sha == github.sha
+      github.repository_id == '1302208593' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.workflow_id == 314134110 &&
+        github.event.workflow_run.head_repository.id == 1302208593 &&
+        github.event.workflow_run.head_sha == github.sha))
+    concurrency:
+      group: pages-readback-${{ github.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       QRWARDEN_COMMIT: ${{ github.sha }}
     steps:
@@ -36,6 +45,10 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      - name: Require the browser-tested main revision before install
+        id: tested
+        run: node scripts/release/verify-pages.mjs --preflight >> "$GITHUB_OUTPUT"
+
       - name: Rebuild with the Pages install policy
         run: |
           npm install --global --ignore-scripts npm@11.16.0
@@ -44,4 +57,7 @@ jobs:
           npm run build
 
       - name: Verify the live distribution and missing paths
+        env:
+          QRWARDEN_PAGES_ATTEMPT: ${{ steps.tested.outputs.attempt }}
+          QRWARDEN_PAGES_DIGEST: ${{ steps.tested.outputs.digest }}
         run: npm run verify:pages

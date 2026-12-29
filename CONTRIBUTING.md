@@ -8,6 +8,10 @@ Suspected vulnerabilities are never reported in issues, discussions, or pull req
 
 The toolchain is pinned exactly: Node.js **24.18.0** and npm **11.16.0**. The committed `.npmrc` sets `engine-strict=true`, so `npm ci` fails on any other Node or npm version — this is intentional, not a compatibility bug to work around.
 
+Local validation also needs Git with SSH commit signing and OpenSSH
+`ssh-keygen -Y`. Tests generate temporary keys in disposable repositories
+and leave your signing configuration alone.
+
 With nvm (reads the committed `.nvmrc`):
 
 ```sh
@@ -65,15 +69,23 @@ npm run test:browser
 
 For the long offline camera and image check, run `npm run test:endurance` separately. See [release acceptance](docs/RELEASE_ACCEPTANCE.md) for the recorded evidence and its limits. After editing `assets/icon-source.svg`, run `node scripts/render-maskable-icon.mjs` with the pinned Chromium installed and check the generated PNG. The manifest test measures the opaque background and safe circle in the served icon.
 
-Run the [photo benchmark](tests/acceptance/photos.md) on a quiet machine. To compare simulated WebKit camera starts in a plain player, a player with the decoder, and the full scanner, select the comparison option when manually running CI or run this separately.
+Run the [photo benchmark](tests/acceptance/photos.md) on a quiet machine.
+
+### Compare WebKit camera starts
+
+CI schedules a weekly comparison of a plain video player, a player with a decoder working on blank pixels, and the full scanner. Each trial uses a fresh browser context with a moving canvas stream. The scanner must display motion before the test presents a code. To repeat it, select the comparison option when manually running CI or run this separately on a quiet machine.
 
 ```sh
 QRWARDEN_CAMERA_COMPARISON=1 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
-  --project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 \
+  --project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 \
   --output=test-results/comparison
 ```
 
-Keep `test-results/camera-preview.json` from the regular suite and `test-results/comparison/camera-preview.json` from the comparison. The reports separate initial starts, stalls, recovery attempts, intentional resumes and test retries. For each project and workload with at least 24 initial starts, fewer than 75% ready on the first try fails the run even if every stall recovers. This is a regression threshold for the simulator. Physical Safari acceptance remains separate.
+Keep `test-results/comparison/camera-preview.json` from the comparison. Linux WebKit also records `test-results/camera-preview.json` in the regular suite. Compare runs on the same platform under similar load. The reports separate initial starts, stalls, recovery attempts, intentional resumes and test retries. For each project and workload with at least 24 initial starts, fewer than 75% ready on the first try fails the run.
+
+The serial comparison also requires 600 complete trials. Both WebKit profiles, desktop and emulated iOS, must have 100 distinct starts for each of the three workloads. Missing, duplicate, skipped, failed or retried trials invalidate the comparison. A scanner stall counts even if Resume works. A scanner that exhausts both recovery attempts fails the test. The two player workloads help diagnose the cause of stalls and stay out of the scanner totals.
+
+Investigate **13 or more initial scanner stalls in either set of 100**, or **19 or more across all 200**. Either condition fails the comparison. For scale, if both profiles had independent starts with a 4% stall probability, the two rules together would signal about 0.075% of runs. At 15% they would signal about 99.2%. To reproduce this calculation, sum the joint probabilities for two independent binomial counts of 100 each where either count reaches 13 or their sum reaches 19. Actual trials share a runner and can be correlated. These thresholds track simulator regressions. [Physical Safari checks](docs/RELEASE_ACCEPTANCE.md#independent-checks) remain separate.
 
 `scripts/lint-source.mjs` enforces project-specific bans in `src/` and `decoder-worker/`: `innerHTML`-style sinks, inline `style` attributes and Preact style props, console output, `window.open`, dynamic `href`/`src` attribute bindings, and `javascript:` URLs. These are not style preferences; do not add suppressions.
 

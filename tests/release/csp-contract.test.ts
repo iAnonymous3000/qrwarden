@@ -23,19 +23,22 @@ import {
 } from "../../scripts/release/header-rules.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "../..");
-const fixtureNotices = await runtimeNotices(projectRoot, "0".repeat(40));
+const fixtureRevision = "0".repeat(40);
+const fixtureNotices = await runtimeNotices(projectRoot, fixtureRevision);
 const verifyDist = path.join(projectRoot, "scripts/verify-dist.mjs");
 const contract = JSON.parse(
   await readFile(path.join(projectRoot, "release/artifact-contract.json"), "utf8"),
 );
-const generatedHeaders = await readFile(
+const { version } = JSON.parse(await readFile(path.join(projectRoot, "package.json"), "utf8"));
+const releaseId = `v${version}+${fixtureRevision}`;
+const generatedHeaders = (await readFile(
   path.join(import.meta.dirname, "fixtures/_headers"),
   "utf8",
-);
+)).replace("{{RELEASE_ID}}", releaseId);
 // Reproduce Vite's two entry tags with the fixture's asset names. The
 // deployed build independently exercises real Vite output and fingerprints.
 const generatedIndex = (await readFile(path.join(projectRoot, "index.html"), "utf8"))
-  .replace("<head>", `<head>\n    ${documentPolicyMeta(contract.cspClasses)}`)
+  .replace("<head>", `<head>\n    ${documentPolicyMeta(contract.cspClasses)}\n    <meta name="robots" content="noindex">`)
   .replace('    <script type="module" src="/src/main.tsx"></script>\n', "")
   .replace("  </head>", [
     '    <script type="module" crossorigin src="/assets/app-abcdefgh.js"></script>',
@@ -123,7 +126,7 @@ async function distFiles(directory: string, prefix = ""): Promise<string[]> {
 function runVerifyDist(root: string): ReturnType<typeof spawnSync> {
   return spawnSync(process.execPath, [verifyDist], {
     cwd: root,
-    env: { ...process.env, QRWARDEN_COMMIT: "0".repeat(40) },
+    env: { ...process.env, QRWARDEN_COMMIT: fixtureRevision },
     encoding: "utf8",
   });
 }
@@ -162,6 +165,22 @@ describe("exact CSP release contract", () => {
     expect(() => assertDocumentCsp(tampered)).toThrow(
       "CSP for / does not match the exact document policy",
     );
+  });
+
+  it.each([
+    ["version", `v${version === "0.0.0" ? "0.0.1" : "0.0.0"}+${fixtureRevision}`],
+    ["revision", `v${version}+${"1".repeat(40)}`],
+  ])("rejects a different release %s before accepting the fixture", async (_, stale) => {
+    const root = await createDistFixture();
+    try {
+      expect(runVerifyDist(root).status).toBe(0);
+      await writeFile(path.join(root, "dist/_headers"), generatedHeaders.replace(releaseId, stale));
+      const result = runVerifyDist(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("common release marker differs");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("rejects changed notices even with matching cache metadata", async () => {
@@ -265,6 +284,7 @@ describe("exact CSP release contract", () => {
   });
 
   it.each([
+    ["missing development noindex", '    <meta name="robots" content="noindex">\n', ""],
     ["extra data block", "</head>", '<script type="application/json">{}</script></head>'],
     ["space before the closing bracket", "</head>", '<script type="application/json">{}</script ></head>'],
     ["line break before the closing bracket", "</head>", '<script type="text/plain">fixture</script\n></head>'],

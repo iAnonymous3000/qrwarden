@@ -1,8 +1,11 @@
+import { execFile } from "node:child_process";
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
+import { gzipTar, tarFixture } from "./dist-fixture";
+import { readerFiles, readerFixture } from "./reader-fixture";
 
 import {
   assertReleaseOutputDirectory,
@@ -11,6 +14,7 @@ import { compareReleaseCandidates } from "../../scripts/release/compare-release-
 import { extractVersionChangelog } from "../../scripts/release/generate-version-changelog.mjs";
 import { generateArchiveManifest } from "../../scripts/release/generate-archive-manifest.mjs";
 import { sha256 } from "../../scripts/release/release-contract.mjs";
+import { releaseEvidence } from "../../scripts/release/release-evidence.mjs";
 import { verifyLocalReleaseCommit } from "../../scripts/release/verify-local-release-commit.mjs";
 import { assertGitHubRepository } from "../../scripts/release/verify-release-context.mjs";
 import {
@@ -41,20 +45,20 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function writeCandidate(directory: string, source = "source\n", archive = gzipTar(tarFixture())): Promise<void> {
+const fixture = readerFixture("0.1.0");
+
+async function writeCandidate(directory: string, source = "source\n", archive = fixture.archive): Promise<void> {
   await mkdir(directory, { recursive: true });
   const version = "0.1.0";
-  const distIndex = Buffer.from("index\n");
-  const distHeaders = Buffer.from("headers\n");
   await writeFile(path.join(directory, `qrwarden-${version}-source.tar.gz`), source);
   await writeFile(path.join(directory, `qrwarden-${version}-dist.tar.gz`), archive);
   await writeFile(
     path.join(directory, `qrwarden-${version}-dist-files.sha256`),
-    `${sha256(distHeaders)}  dist/_headers\n${sha256(distIndex)}  dist/index.html\n`,
+    fixture.manifest,
   );
   await writeFile(
     path.join(directory, `qrwarden-${version}-sbom.cdx.json`),
-    `${JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version } } })}\n`,
+    fixture.sbom,
   );
   await writeFile(
     path.join(directory, `qrwarden-${version}-licenses.txt`),
@@ -69,6 +73,70 @@ async function writeCandidate(directory: string, source = "source\n", archive = 
     await generateArchiveManifest({ artifactDirectory: directory, version }),
   );
 }
+
+describe("separate release evidence", () => {
+  async function inputs() {
+    const directory = await temporary();
+    await writeCandidate(directory);
+    return {
+      directory, commit, version: "0.1.0", ciRun: "1234/2", releaseRun: "5678/1",
+      sourceDigest, testedDigest: sha256(fixture.manifest),
+      screenedDigest: sha256(await readFile(path.join(directory, "qrwarden-0.1.0-archive.sha256"))),
+    };
+  }
+
+  it("repeats offline without publishing operator data or changing the approved set", async () => {
+    const options = await inputs();
+    const record = await releaseEvidence(options);
+    const names = await readdir(options.directory);
+    expect(names).toHaveLength(7);
+    const hashes = await Promise.all(names.map(async (name) =>
+      [name, sha256(await readFile(path.join(options.directory, name)))]));
+    const url = "https://github.com/iAnonymous3000/qrwarden/actions/runs/";
+    expect(JSON.parse(record)).toEqual({
+      schemaVersion: 1, version: options.version, commit,
+      ci: { runId: "1234", attempt: "2", url: url + "1234/attempts/2" },
+      release: { runId: "5678", attempt: "1", url: url + "5678/attempts/1" },
+      sha256: Object.fromEntries(hashes),
+    });
+    const workspace = await temporary();
+    const output = path.join(workspace, "evidence.json");
+    const run = (file: string) => promisify(execFile)(process.execPath, [
+      path.join(root, "scripts/release/release-evidence.mjs"),
+      "--directory", options.directory, "--version", options.version, "--commit", commit,
+      "--ci-run", options.ciRun, "--release-run", options.releaseRun,
+      "--source-digest", options.sourceDigest, "--tested-digest", options.testedDigest,
+      "--screened-digest", options.screenedDigest, "--output", file,
+    ], { cwd: workspace, env: { GITHUB_TOKEN: "PRIVATE-INPUT", EXPECTED_APPROVER: "PRIVATE-APPROVER" } });
+    const { stdout } = await run(output);
+    expect(stdout).toContain(sha256(record));
+    expect(stdout).not.toContain("PRIVATE-");
+    await expect(run(output)).rejects.toMatchObject({ stderr: expect.stringContaining("EEXIST") });
+    expect(await readFile(output, "utf8")).toBe(record);
+    const alias = path.join(workspace, "candidate-alias");
+    await symlink(options.directory, alias, "dir");
+    await expect(run(path.join(alias, "evidence.json")))
+      .rejects.toMatchObject({ stderr: expect.stringContaining("outside the candidate") });
+    expect(await readdir(options.directory)).toEqual(names);
+  });
+
+  it("checks the exact screened, source and CI digests and reruns the full candidate verification", async () => {
+    const options = await inputs();
+    for (const field of ["screenedDigest", "sourceDigest", "testedDigest"]) {
+      await expect(releaseEvidence({ ...options, [field]: "0".repeat(64) })).rejects.toThrow("independent");
+    }
+    await writeFile(path.join(options.directory, "qrwarden-0.1.0-changelog.md"), "changed");
+    await expect(releaseEvidence(options)).rejects.toThrow("archive manifest");
+  });
+
+  it("rejects ambiguous attempts, release reruns and reused identities", async () => {
+    const options = await inputs();
+    for (const change of [
+      { ciRun: "1" }, { ciRun: "17/0" }, { ciRun: "17/2\nextra" }, { ciRun: "5678/2" },
+      { releaseRun: "5/2" }, { releaseRun: "01/1" }, { releaseRun: "99999999999999999999/1" },
+    ]) await expect(releaseEvidence({ ...options, ...change })).rejects.toThrow(/attempt/u);
+  });
+});
 
 describe("release workflow policy", () => {
   it.each([
@@ -126,11 +194,15 @@ describe("release workflow policy", () => {
     );
   });
 
-  it.each(["--retries=0", "--workers=1", "--repeat-each=24", "&& inputs.camera_comparison"])(
-    "requires the opt-in comparison to keep %s", async (required) => {
+  it.each([
+    "--retries=0", "--workers=1", "--repeat-each=100", "&& inputs.camera_comparison",
+    "23 7 * * 3", "test -s test-results/comparison/camera-preview.json",
+    "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch'",
+  ])(
+    "requires the scheduled and opt-in comparison to keep %s", async (required) => {
       const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
       expect(validateCiWorkflow(ci.replace(required, ""))).toContain(
-        "manual camera comparison must retain all 144 trials without retries",
+        "weekly and manual camera comparisons must retain all 600 trials without retries",
       );
     },
   );
@@ -183,6 +255,13 @@ describe("release workflow policy", () => {
     ["evidence/cyclonedx.json", "evidence/provenance.json"],
     ["attestation-evidence-second-", "attestation-evidence-first-"],
     ["--evidence evidence", "--evidence untrusted"],
+    ["node scripts/release/release-evidence.mjs", "true"],
+    ['--ci-run "$EXPECTED_CI_ATTEMPT"', '--ci-run "$GITHUB_RUN_ID/1"'],
+    ['--source-digest "$EXPECTED_SOURCE_DIGEST"', '--source-digest "$EXPECTED_CI_DIGEST"'],
+    ['>> "$GITHUB_STEP_SUMMARY"', "> /dev/null"],
+    ["name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}", "name: evidence"],
+    ["path: ${{ runner.temp }}/release-evidence.json", "path: approved-unsigned-release/"],
+    ["overwrite: false", "overwrite: true"],
   ])("rejects release evidence drift in %s", async (source, replacement) => {
     const release = await readFile(path.join(root, ".github/workflows/release.yml"), "utf8");
     expect(release).toContain(source);
@@ -431,11 +510,15 @@ describe("release workflow policy", () => {
         root,
         executeGit: (workingDirectory: string, args: string[]) => {
           calls.push({ root: workingDirectory, args });
+          if (args[0] === "rev-parse") return "a".repeat(40);
           throw new Error("no trusted signing key");
         },
       }),
     ).toThrow("release commit must have a locally verifiable signature");
-    expect(calls).toEqual([{ root, args: ["verify-commit", "HEAD"] }]);
+    expect(calls).toEqual([
+      { root, args: ["rev-parse", "HEAD"] },
+      { root, args: ["--no-replace-objects", "verify-commit", "a".repeat(40)] },
+    ]);
 
     const metadata = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as {
       scripts: Record<string, string>;
@@ -592,8 +675,8 @@ describe("release candidate finalization", () => {
   });
 
   it.each([
-    ["an extra file", gzipTar(tarFixture({ ...standardFiles, "unexpected.js": "extra" }))],
-    ["a stale file", gzipTar(tarFixture({ ...standardFiles, "index.html": "stale\n" }))],
+    ["an extra file", gzipTar(tarFixture({ ...readerFiles, "unexpected.js": "extra" }))],
+    ["a stale file", gzipTar(tarFixture({ ...readerFiles, "index.html": "stale\n" }))],
     ["an invalid archive", Buffer.from("dist archive\n")],
   ] as const)("rejects two identical sets with a tested manifest and %s inside the dist tarball", async (_label, archive) => {
     const work = await temporary();

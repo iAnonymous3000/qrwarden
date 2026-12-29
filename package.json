@@ -53,6 +53,7 @@
     "release:verify-attestations": "node scripts/release/verify-attestations.mjs",
     "release:verify-signed-set": "node scripts/release/verify-signed-set.mjs",
     "release:verify:live": "node scripts/release/verify-cloudflare-live.mjs",
+    "release:check-production": "node scripts/release/check-production.mjs",
     "release:validate": "npm run validate:constants:release && node scripts/release/verify-local-release-commit.mjs && node scripts/validate-release-readiness.mjs && npm run release:wrangler:check && npm run validate && npm run verify:reproducible && npm run test:browser"
   },
   "dependencies": {

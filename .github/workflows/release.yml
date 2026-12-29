@@ -63,7 +63,7 @@ jobs:
           node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
           chmod 0644 "$ca_bundle"
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
-          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3 openssh-client=1:9.2p1-2+deb12u10
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
           # The runner may own this bind mount outside the job container.
@@ -125,7 +125,7 @@ jobs:
           node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
           chmod 0644 "$ca_bundle"
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
-          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3 openssh-client=1:9.2p1-2+deb12u10
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
           # The runner may own this bind mount outside the job container.
@@ -445,7 +445,7 @@ jobs:
           node -p 'require("node:tls").rootCertificates.join("\n")' > "$ca_bundle"
           chmod 0644 "$ca_bundle"
           apt-get -o "Acquire::https::CaInfo=$ca_bundle" -o APT::Update::Error-Mode=any update
-          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3
+          apt-get -o "Acquire::https::CaInfo=$ca_bundle" install --yes --no-install-recommends ca-certificates=20230311+deb12u1 git=1:2.39.5-0+deb12u3 openssh-client=1:9.2p1-2+deb12u10
           test "$(git --version)" = 'git version 2.39.5'
           rm -rf /var/lib/apt/lists/*
           # The runner may own this bind mount outside the job container.
@@ -500,3 +500,27 @@ jobs:
           compression-level: 0
           retention-days: 7
           include-hidden-files: false
+
+      - name: Record the approved files and exact run attempts
+        env:
+          EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}
+        run: |
+          set -euo pipefail
+          node scripts/release/release-evidence.mjs \
+            --directory approved-unsigned-release \
+            --version "$QRWARDEN_RELEASE_VERSION" \
+            --commit "$QRWARDEN_RELEASE_COMMIT" \
+            --release-run "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" \
+            --ci-run "$EXPECTED_CI_ATTEMPT" \
+            --source-digest "$EXPECTED_SOURCE_DIGEST" \
+            --tested-digest "$EXPECTED_CI_DIGEST" \
+            --screened-digest "$SCREENED_DIGEST" \
+            --output "$RUNNER_TEMP/release-evidence.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the release record separately
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-evidence.json
+          if-no-files-found: error
+          overwrite: false

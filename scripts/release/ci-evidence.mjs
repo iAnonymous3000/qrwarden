@@ -37,19 +37,27 @@ export async function requireMainHead(commit, read) {
   }
 }
 
+// Only a scheduled Pages preflight waits for a pending push. All callers
+// still need the full successful run, jobs, manifest and current branch.
+export class MainPushInProgress extends Error {}
+
 export async function readTestedDistribution(commit, read) {
   assertCommit(commit);
   const response = await read(
     `/actions/workflows/${WORKFLOW_ID}/runs?event=push&branch=main&head_sha=${commit}&per_page=100`,
   );
   const run = exactlyOne(completeList(response, "workflow_runs"), "main push CI run");
-  if (!successful(run) || run.event !== "push" || run.head_branch !== "main" ||
+  if (run?.event !== "push" || run.head_branch !== "main" ||
       run.head_sha !== commit || run.repository?.id !== REPOSITORY_ID ||
       run.head_repository?.id !== REPOSITORY_ID || run.workflow_id !== WORKFLOW_ID ||
       run.path !== ".github/workflows/ci.yml" || !Number.isSafeInteger(run.id) || run.id <= 0 ||
       !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
-    throw new Error("expected the successful main push CI run for this exact repository and commit");
+    throw new Error("expected the main push CI run for this exact repository and commit");
   }
+  if (run.conclusion === null && ["queued", "in_progress", "waiting", "requested", "pending"].includes(run.status)) {
+    throw new MainPushInProgress("main push CI run has not finished");
+  }
+  if (!successful(run)) throw new Error("expected a successful main push CI run");
   const jobs = completeList(await read(
     `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
   ), "jobs");

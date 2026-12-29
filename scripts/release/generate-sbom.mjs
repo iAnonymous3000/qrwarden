@@ -12,6 +12,7 @@ import {
   loadAnalyzerDataComponents,
   normalizeAnalyzerDataComponents,
 } from "./analyzer-data-components.mjs";
+import { addReaderInventory } from "./reader-inventory.mjs";
 import {
   SBOM_NAMESPACE,
   assertCommit,
@@ -343,13 +344,15 @@ async function main() {
     if (!options["--raw-input"]) await generateRawSbom(root, rawFile, epoch);
     const raw = JSON.parse(await readFile(rawFile, "utf8"));
     const dataComponents = await loadAnalyzerDataComponents(root);
-    const output = stableJson(normalizeCycloneDx(raw, {
+    const sbom = normalizeCycloneDx(raw, {
       version,
       commit,
       epoch,
       projectRoot: root,
       dataComponents,
-    }));
+    });
+    addReaderInventory(sbom);
+    const output = stableJson(sbom);
     await validateCycloneDxJson(output);
     await mkdir(path.dirname(outputFile), { recursive: true });
     await writeFile(outputFile, output, { encoding: "utf8", mode: 0o644 });

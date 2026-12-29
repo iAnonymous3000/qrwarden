@@ -1,15 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
+import { browserTestPort } from "./tests/browserPort.ts";
 
 const mobileOnly = /(?:mobile|touch)\.spec\.ts/u;
 const mobileTests = [mobileOnly, /stream\.spec\.ts/u, /first-control\.spec\.ts/u];
-const configuredBrowserPort = process.env.QRWARDEN_TEST_PORT ?? "4173";
-if (!/^\d+$/u.test(configuredBrowserPort)) {
-  throw new TypeError("QRWARDEN_TEST_PORT must contain only decimal digits");
-}
-const browserPort = Number(configuredBrowserPort);
-if (!Number.isInteger(browserPort) || browserPort < 1 || browserPort > 65_535) {
-  throw new RangeError("QRWARDEN_TEST_PORT must be between 1 and 65535");
-}
+const browserPort = browserTestPort("QRWARDEN_TEST_PORT");
 const browserBaseURL = `http://127.0.0.1:${browserPort}`;
 
 export default defineConfig({
@@ -86,7 +80,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "npm run build && npm run serve:dist",
-    env: { PORT: String(browserPort) },
+    env: { PORT: browserPort },
     url: browserBaseURL,
     reuseExistingServer: false,
     timeout: 120_000

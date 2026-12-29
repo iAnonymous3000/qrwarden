@@ -2,9 +2,14 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireReleaseControls } from "../../scripts/release/ci-evidence.mjs";
+import { verifyMaintainerSignature } from "../../scripts/release/commit-signers.mjs";
 import { readReleaseEvidence, verifyReleaseContext } from "../../scripts/release/verify-release-context.mjs";
 import { validateReleaseWorkflow } from "../../scripts/release/validate-workflows.mjs";
 import { digest, jobPath, jobs, ref, refPath, runPath, runs, sha } from "./ci-fixture";
+
+vi.mock("../../scripts/release/commit-signers.mjs", () => ({
+  verifyMaintainerSignature: vi.fn(() => "SHA256:fixture"),
+}));
 
 vi.mock("node:child_process", () => ({
   execFileSync: (executable: string, args: string[]) => {
@@ -100,6 +105,7 @@ describe("candidate preflight and final approval", () => {
     const { check, reviewer } = await dispatch();
     const preflight = await check();
     expect(preflight.evidence).toEqual({ attempt: "11/2", digest });
+    expect(preflight.signer).toBe("SHA256:fixture");
     const approval = {
       GITHUB_JOB: "finalize", EXPECTED_CI_ATTEMPT: "11/2", EXPECTED_CI_DIGEST: digest, EXPECTED_APPROVER: "12",
     };
@@ -110,6 +116,13 @@ describe("candidate preflight and final approval", () => {
     await expect(check({ ...approval, EXPECTED_CI_DIGEST: "c".repeat(64) })).rejects.toThrow("changed");
     reviewer.prevent_self_review = false;
     await expect(check(approval)).rejects.toThrow("independent review");
+  });
+
+  it.each(["preflight", "finalize"])("rejects a verified but unauthorized signer at %s", async (job) => {
+    const { check } = await dispatch();
+    vi.mocked(verifyMaintainerSignature).mockImplementationOnce(() => { throw new Error("unapproved key"); });
+    await expect(check({ GITHUB_JOB: job })).rejects.toThrow("unapproved key");
+    expect(verifyMaintainerSignature).toHaveBeenCalledWith(expect.any(String), sha);
   });
 
   it.each(["0", "01", "2", "100"])("requires a fresh dispatch, refusing attempt %s", async (attempt) => {
@@ -177,6 +190,11 @@ describe("read-only release evidence requests", () => {
 });
 
 describe("effective GitHub release controls", () => {
+  it("requires the signature tool even in the dependency-free jobs", async () => {
+    const content = await readFile(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+    expect(validateReleaseWorkflow(content.replace(" openssh-client=1:9.2p1-2+deb12u10", "")))
+      .toContainEqual(expect.stringContaining("pinned SSH signature verifier"));
+  });
   it.each([
     'echo "$QRWARDEN_GH_SHA256  $archive" | sha256sum --check --strict',
     'echo "$bin" >> "$GITHUB_PATH"',

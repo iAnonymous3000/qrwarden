@@ -9,6 +9,8 @@ A push to `main` starts GitHub Actions and a Pages build. The public development
 3. Missing evidence, skipped or failed jobs, a superseded revision, a changed attempt or a digest mismatch blocks publication. Both the shipped tree and toolchain must pass the high-severity advisory checks.
 4. [Development readback](../.github/workflows/pages-readback.yml) runs after successful push CI. It rebuilds the exact main revision with the Pages install policy, compares the digest with the browser job and waits up to eight minutes for the new release header. It checks every public file, the HTML redirects, `/_headers`, absent source maps, missing scripts, styles, WASM and nested routes. A missing asset must return the verified inert 404 document with `Cache-Control: no-store`. This is a check after publication. A failure requires investigation and, if needed, rollback. For a local recheck on the current clean `main`, export `QRWARDEN_COMMIT="$(git rev-parse HEAD)"`, run `npm run build` and then `npm run verify:pages`.
 
+The same readback runs at 00:17, 06:17, 12:17 and 18:17 UTC. Checks for one commit run in sequence. Before installing dependencies, a scheduled run can wait through 16 one-minute polls for that exact push to finish CI. Both triggers require the same CI attempt and digest before and after the rebuild and after the live checks. Missing or failed CI, a stale deployment or a mismatch fails the check. Monitor [the workflow history](https://github.com/iAnonymous3000/qrwarden/actions/workflows/pages-readback.yml) for failures and missed runs. [GitHub can delay or drop schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) and disables them after 60 days of inactivity in a public repository. Investigate a gap, recheck locally and re-enable the workflow if needed. This samples the development site from one runner. Signed deployments require the separate watchdog below.
+
 The unsigned host uses permanent HTML redirects. Its observed Cloudflare failure-reporting policy is [disclosed](../PRIVACY.md#network-traffic) and checked separately. The signed Workers verifier still rejects any reporting endpoint. Before relying on the deployment gate, confirm the build command, branch controls, project access, deployment permissions and pin in the account. Public responses alone cannot prove those settings.
 
 ### Project settings
@@ -31,7 +33,32 @@ See Cloudflare’s [branch build controls](https://developers.cloudflare.com/pag
 
 ## Planned canonical service
 
-The remaining procedures cover a future signed release using Cloudflare Workers Static Assets. They do not manage the existing Pages deployment. Record a separate decision about the Pages site before a canonical launch. The unsigned Pages build cannot serve as a signed rollback baseline.
+The remaining procedures cover a future signed release using Cloudflare Workers Static Assets. The unsigned Pages build cannot serve as a signed rollback baseline.
+
+### Installed development copies
+
+Keep control of `qrwarden.pages.dev`, its project and the old service-worker
+scope. A different hostname has its own installation, permissions and caches.
+Do not release the old origin for reuse or redirect its requests to production.
+An offline copy can keep running a previously installed build.
+
+1. Until a signed service is live, keep the development notice, **About**
+   guidance, source links, security reporting route and scheduled readback.
+   Never show an unverified destination as the new installation.
+2. After both maintainers verify the canonical deployment, publish the exact
+   hostname and the matching release notes through the reviewed project
+   channels. Ship the same plain-text instruction in a reviewed update on
+   the old origin. Do not forward shares, URL parameters, clipboard data,
+   scan contents, credentials or permissions. Retain the local recovery path.
+3. Ask visitors to finish their scans, open the independently confirmed
+   address online, install there and wait for **Ready offline**. Check an
+   offline cold launch and a fresh scan before removing the old installation.
+   Explain that clearing the old site's data removes its cache and preferences.
+4. Rehearse with a previously installed copy while offline, during reconnect,
+   and with both origins open. Confirm that a missed update leaves the old
+   copy visibly separate once updated, and that no old request reaches the new
+   host. Record the support period, notice date, owner and retirement decision.
+   Keep a controlled recovery notice and avoid an automatic cross-origin jump.
 
 ## Hard stops
 
@@ -39,7 +66,7 @@ Do not create the canonical deployment until all of these values are real and re
 
 - a public, operator-controlled custom domain. Preparation rejects special-use names, `.arpa`, `.internal` and Cloudflare's shared Pages and Workers hostnames. Check ownership separately.
 - the public Cloudflare account ID in `release/constants.json`;
-- two public maintainer identities;
+- two public maintainer identities and an [approved commit signer](../RELEASE.md#enroll-commit-signers);
 - the offline-generated Minisign public key and its fingerprint;
 - the matching well-known public key and DNSSEC TXT value;
 - the responsible operator, privacy effective date, request-metadata handling and retention, privacy-rights process, and contact route.
@@ -363,6 +390,68 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
 
 10. Poll until exactly NEW at 100% is active. Run `release:verify:live` without an override, followed by the complete fresh-profile, installed/offline, update, permission, lifecycle, physical-device, and no-egress gates.
 
+## Independent production monitoring
+
+On a machine independent of the deployment account, keep a read-only
+checkout of the approved commit, its reviewed canonical hostname and the
+verified extracted `dist`. Pin the release ID and SHA-256 of the signed
+`dist-files.sha256` file from the separately retained approval record.
+Do not derive either pin from the site being monitored. Recheck the local
+copy against those pins before every run. Set `RELEASE_ID` as in the
+deployment steps above and `TESTED_DIST_MANIFEST_SHA256` to the approved
+64-character lowercase digest.
+
+```sh
+npm run release:check-production -- \
+  --dist "$STAGE/dist" \
+  --expected-release "$RELEASE_ID" \
+  --manifest-sha256 "$TESTED_DIST_MANIFEST_SHA256"
+```
+
+This one-shot command checks the local snapshot before networking and
+compares the public files, headers, redirects and missing paths with that
+same snapshot. It uses ordinary traffic with a five-second timeout per
+request. It never reads Access credentials or selects a preview version.
+It cannot check every edge, installed copy or browser session.
+
+Before launch, configure an external monitor to run it every five minutes
+with a four-minute job limit. Alert the on-call maintainer and backup on
+failure or ten minutes without a completed check. Store the UTC time,
+approved release, failing step and route, without bodies or credentials.
+Exercise a wrong release ID, a changed local file, a modified response
+on an isolated fixture and a missed run. Verify both recipients receive
+the alert and the next clean check. Retain the prior pins through rollback.
+Coordinate a pin change with a confirmed promotion and check both sides of
+the change. A green Pages readback cannot satisfy this independent check.
+
+## Urgent updates
+
+Treat a confirmed difference in a file or required header, a privacy
+failure, a wrong destination or an unauthorized deployment as a release
+incident. Freeze promotion, preserve the evidence and independently
+recheck the expected release and ordinary route from a clean client.
+Investigate missing or delayed probes immediately. Never adopt a changed
+digest from an alert or roll back automatically on a single network failure.
+
+- If continuing to serve the build poses immediate harm, follow the
+  [repeat-release rollback](#repeat-release-rollback) to a verified safe
+  OLD. With no known safe baseline, use the captured domain ID and the
+  emergency unpublish procedure. Check the resulting public state.
+- Warn users through separate trusted project channels to stop scanning,
+  close every QRWarden tab and installed window, and wait for clearance.
+  Closing can discard a review. Never ask users to send a scan for diagnosis.
+- A server rollback cannot recall a service worker. Deliver a reviewed
+  corrective version under the same origin and scope. Use the ordinary
+  update protocol even for an emergency. Never force activation on a busy
+  tab or treat a timeout as readiness. Once cleared, have users reopen
+  online, verify the expected revision in **About** against the independent
+  announcement and wait for **Ready offline**. If compromise is suspected,
+  use a clean browser profile and independently authenticated distribution.
+- Rehearse a tab that never acknowledges the update. Verify its review
+  remains intact after deferral, then close all copies, reopen online,
+  check the corrected version and cold-launch offline. Record elapsed
+  time, observation points, affected builds and outstanding installed copies.
+
 ## Repeat-release rollback
 
 Before or after promotion, restore the independently verified OLD version deterministically with `versions deploy`; do not use an interactive rollback shortcut:
@@ -385,6 +474,6 @@ Clean up every release window, including an aborted launch or rollback.
 2. Read back workers.dev, preview, deployment and custom-domain state. Confirm the preview no longer serves candidate bytes. If the domain remains attached, verify its live responses against the signed release it should now serve, including the reporting-header checks.
 3. Remove only the release-window Service Auth policy from the QRWarden-specific application, then revoke its ephemeral service token. Unset the Cloudflare and Access token environment variables and remove the `cloudflare_api` shell function. Keep both persistent Access applications and both catch-all Block policies in place, and read them back after cleanup.
 4. Preserve version, deployment, domain, Access, Wrangler machine-output, live-verification, DNSSEC, TLS, and cleanup evidence outside the public repository. Do not retain secrets.
-5. For a live domain, arm the external drift watchdog for the active release and verify it detects a deliberately wrong expected release ID without logging response bodies or credentials.
+5. For a live domain, arm the [independent monitor](#independent-production-monitoring) for the active release. Exercise its failure and recovery path before closing the change.
 
 **Stop here after any abort or rollback.** Publish the immutable GitHub release and tag only when NEW alone serves 100% of ordinary production traffic, the complete release checks passed and cleanup was verified. Never replace an existing release, asset, signature, or tag.

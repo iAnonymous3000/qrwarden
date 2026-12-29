@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { assertReleaseVersion } from "./release/release-contract.mjs";
+import { READER_INTEGRITY, READER_TARBALL, READER_VERSION } from "./release/reader-inventory.mjs";
 
 const root = new URL("../", import.meta.url);
 const errors = [];
@@ -28,12 +29,6 @@ function closed(value, allowed, label) {
   if (!isDeepStrictEqual(actual, expected)) errors.push(`${label} keys must be exactly: ${expected.join(", ")}`);
 }
 
-// Pin the JS adapter and the rest of the tarball alongside the WASM check
-// in finalize-dist. Review this digest against the published npm attestation.
-const readerVersion = "3.1.9";
-const readerIntegrity =
-  "sha512-JcAPYEebzxAg739eg3d3x9CQEFFDL/kjeFExjAT976w2ULqdOz5spxSZhi+QC/Ge8vF6Q8jGHhNsjGtoNSeu/Q==";
-
 const packageJson = await json("package.json");
 if (packageJson) {
   assertReleaseVersion(packageJson.version);
@@ -52,7 +47,7 @@ if (packageJson) {
     preact: "10.29.7",
     "workbox-precaching": "7.4.1",
     "workbox-routing": "7.4.1",
-    "zxing-wasm": readerVersion
+    "zxing-wasm": READER_VERSION
   };
   const expectedDevDependencies = {
     "@axe-core/playwright": "4.14.1",
@@ -103,9 +98,9 @@ if (packageLock) {
     errors.push("package-lock.json packages must be an object");
   } else {
     const reader = packageLock.packages["node_modules/zxing-wasm"];
-    equal(reader?.version, readerVersion, "decoder package version");
-    equal(reader?.resolved, `https://registry.npmjs.org/zxing-wasm/-/zxing-wasm-${readerVersion}.tgz`, "decoder archive URL");
-    equal(reader?.integrity, readerIntegrity, "decoder archive integrity");
+    equal(reader?.version, READER_VERSION, "decoder package version");
+    equal(reader?.resolved, READER_TARBALL, "decoder archive URL");
+    equal(reader?.integrity, READER_INTEGRITY, "decoder archive integrity");
     const installScriptPackages = new Set();
     equal(
       packageLock.packages[""]?.dependencies,

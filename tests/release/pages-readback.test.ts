@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
+import { readTestedDistribution } from "../../scripts/release/ci-evidence.mjs";
 import { validatePagesWorkflow } from "../../scripts/release/validate-workflows.mjs";
 import { verifyProbeResponse } from "../../scripts/release/verify-cloudflare-live.mjs";
-import { pagesProbes, verifyPagesDeployment, verifyPagesResponse } from "../../scripts/release/verify-pages.mjs";
+import {
+  pagesProbes, readPagesEvidence, verifyPagesDeployment, verifyPagesResponse,
+} from "../../scripts/release/verify-pages.mjs";
+import { digest, jobPath, jobs, ref, refPath, run, runPath, runs, sha } from "./ci-fixture";
 
 const release = `v0.1.0+${"a".repeat(40)}`;
 const html = "text/html; charset=utf-8";
@@ -46,6 +50,87 @@ async function get(route: string) {
   });
 }
 
+const ciPath = runPath.replace("/actions/runs", "/actions/workflows/314134110/runs");
+const pending = { ...run, status: "in_progress", conclusion: null };
+
+function scheduled() {
+  const env = {
+    GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main", GITHUB_REPOSITORY_ID: "1302208593",
+    GITHUB_SHA: sha, QRWARDEN_COMMIT: sha,
+  };
+  const replies = new Map<string, unknown>([[ciPath, runs], [jobPath, jobs], [refPath, ref]]);
+  const read = vi.fn(async (endpoint: string) => {
+    if (!replies.has(endpoint)) throw new Error("unexpected endpoint " + endpoint);
+    return replies.get(endpoint);
+  });
+  return { preflight: true, env, replies, read, pause: vi.fn() };
+}
+
+describe("scheduled Pages evidence", () => {
+  it("waits for an in-flight exact push before install and rechecks the same proof after the build", async () => {
+    const options = scheduled();
+    options.read.mockResolvedValueOnce({ ...runs, workflow_runs: [pending] });
+    const proof = await readPagesEvidence(sha, options);
+    expect(proof).toEqual({ attempt: "11/2", digest });
+    expect(options.pause).toHaveBeenCalledExactlyOnceWith(60_000);
+    expect(options.read.mock.calls.flat()).toEqual([ciPath, refPath, ciPath, jobPath, refPath]);
+    const env = { ...options.env, QRWARDEN_PAGES_ATTEMPT: proof.attempt, QRWARDEN_PAGES_DIGEST: proof.digest };
+    for (const event of ["schedule", "workflow_run"]) {
+      const verify = (change: Record<string, string>) => readPagesEvidence(sha, {
+        ...options, preflight: false, env: { ...env, GITHUB_EVENT_NAME: event, ...change },
+      });
+      await expect(verify({})).resolves.toEqual(proof);
+      await expect(verify({ QRWARDEN_PAGES_ATTEMPT: "11/1" })).rejects.toThrow("changed");
+      await expect(verify({ QRWARDEN_PAGES_DIGEST: "c".repeat(64) })).rejects.toThrow("changed");
+      await expect(verify({ QRWARDEN_PAGES_DIGEST: "" })).rejects.toThrow("changed");
+    }
+    await expect(readPagesEvidence(sha, { env: {}, read: options.read })).resolves.toEqual(proof);
+  });
+
+  it("bounds the scheduled wait and never waits for CI in push follow-ups or release checks", async () => {
+    const options = scheduled();
+    options.replies.set(ciPath, { ...runs, workflow_runs: [pending] });
+    await expect(readPagesEvidence(sha, options)).rejects.toThrow("has not finished");
+    expect(options.pause).toHaveBeenCalledTimes(16);
+    options.pause.mockClear();
+    await expect(readTestedDistribution(sha, options.read)).rejects.toThrow("has not finished");
+    await expect(readPagesEvidence(sha, { ...options, preflight: false })).rejects.toThrow("has not finished");
+    options.env.GITHUB_EVENT_NAME = "workflow_run";
+    await expect(readPagesEvidence(sha, options)).rejects.toThrow("has not finished");
+    expect(options.pause).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale main, ambiguous, failed, absent or foreign CI without waiting", async () => {
+    const options = scheduled();
+    for (const workflows of [
+      [], [pending, run], [{ ...run, conclusion: "failure" }], [{ ...pending, repository: { id: 1 } }],
+      [{ ...pending, event: "workflow_dispatch" }], [{ ...pending, head_sha: "c".repeat(40) }],
+      [{ ...pending, status: "unknown" }], [{ ...pending, conclusion: "cancelled" }],
+    ]) {
+      options.replies.set(ciPath, { total_count: workflows.length, workflow_runs: workflows });
+      await expect(readPagesEvidence(sha, options)).rejects.toThrow("main push CI run");
+    }
+    options.replies.set(refPath, { ...ref, object: { type: "commit", sha: "c".repeat(40) } });
+    for (const workflow of [run, pending]) {
+      options.replies.set(ciPath, { ...runs, workflow_runs: [workflow] });
+      await expect(readPagesEvidence(sha, options)).rejects.toThrow("main no longer points");
+    }
+    expect(options.pause).not.toHaveBeenCalled();
+  });
+
+  it("rejects untrusted preflight inputs before any request", async () => {
+    const options = scheduled();
+    for (const change of [
+      { GITHUB_EVENT_NAME: "push" }, { GITHUB_REF: "refs/heads/other" }, { GITHUB_REPOSITORY_ID: "2" },
+      { GITHUB_SHA: "c".repeat(40) }, { QRWARDEN_COMMIT: "c".repeat(40) },
+    ]) {
+      await expect(readPagesEvidence(sha, { ...options, env: { ...options.env, ...change } }))
+        .rejects.toThrow("exact main checkout");
+    }
+    expect(options.read).not.toHaveBeenCalled();
+  });
+});
+
 describe("development Pages readback", () => {
   it("compares the entire deployment after the previous version retires", async () => {
     const pause = vi.fn();
@@ -69,9 +154,12 @@ describe("development Pages readback", () => {
 
   it("limits waiting to previous versions and refuses a mixed deployment", async () => {
     const stale = () => app({ "x-qrwarden-release": "old" });
+    const pause = vi.fn();
     await expect(verifyPagesDeployment({
-      probes, expectedRelease: release, get: async () => stale(),
+      probes, expectedRelease: release, get: async () => stale(), attempts: 33, pause,
     })).rejects.toThrow("not serving");
+    expect(pause).toHaveBeenCalledTimes(32);
+    expect(pause).toHaveBeenLastCalledWith(15_000);
     const request = vi.fn(get).mockResolvedValueOnce(app()).mockResolvedValueOnce(stale());
     await expect(verifyPagesDeployment({
       probes, expectedRelease: release, get: request, attempts: 3,
@@ -131,13 +219,20 @@ describe("development Pages readback", () => {
     }
   });
 
-  it("only reads back a trusted completed push without write permissions, caches or artifacts", async () => {
+  it("pins both readback triggers, guards, preflight and exact tested build with read-only permissions", async () => {
     const text = await readFile(new URL("../../.github/workflows/pages-readback.yml", import.meta.url), "utf8");
     expect(validatePagesWorkflow(text)).toEqual([]);
     for (const replace of [
-      "workflow_run:", "contents: read", "head_repository.id", "workflow_id", "head_sha", "'success'",
-      "'push'", "run: npm run verify:pages", "persist-credentials: false", "package-manager-cache: false",
+      "workflow_run:", "schedule:", "17 */6", "contents: read", "head_repository.id", "workflow_id",
+      "head_sha", "'success'", "'push'", "'workflow_run'", "'schedule'", "repository_id", "refs/heads/main",
+      "cancel-in-progress: false", "pages-readback-", "--preflight", "$GITHUB_OUTPUT", "id: tested",
+      "steps.tested.outputs.digest", "steps.tested.outputs.attempt", "run: npm run verify:pages",
+      "persist-credentials: false", "package-manager-cache: false", ".nvmrc",
     ]) expect(validatePagesWorkflow(text.replace(replace, "unsafe"))).not.toEqual([]);
+    expect(validatePagesWorkflow(text.replace("schedule:", "workflow_dispatch:\n  schedule:"))).not.toEqual([]);
+    expect(validatePagesWorkflow(text.replace("id: tested", "id: tested\n        if: false"))).not.toEqual([]);
+    expect(validatePagesWorkflow(text.replace("steps:", "permissions: write-all\n    steps:"))).not.toEqual([]);
+    expect(validatePagesWorkflow(text.replace("steps:", "steps:\n      - run: npm ci"))).not.toEqual([]);
     expect(validatePagesWorkflow(text + "\n  push:\n")).not.toEqual([]);
   });
 });

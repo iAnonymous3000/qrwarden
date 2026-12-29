@@ -6,13 +6,43 @@ import path from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { readTestedDistribution, requireSameEvidence } from "./ci-evidence.mjs";
+import {
+  MainPushInProgress, readTestedDistribution, requireMainHead, requireSameEvidence,
+} from "./ci-evidence.mjs";
 import { generateDistFilesManifest } from "./generate-dist-files-manifest.mjs";
 import { github } from "./pages-ci.mjs";
 import { assertCommit, isReleaseCommand, sha256 } from "./release-contract.mjs";
 import { buildRequestHeaders, loadLiveProbes, verifyProbeResponse } from "./verify-cloudflare-live.mjs";
 
 const ORIGIN = "https://qrwarden.pages.dev";
+const READBACK_EVENTS = ["workflow_run", "schedule"];
+
+// Runs before npm install using only Node built-ins, and again after the
+// rebuild. A timer can fire during CI. Never turn that race into a green skip
+// or choose a baseline from the revision advertised by the live site.
+export async function readPagesEvidence(commit, {
+  preflight = false, env = process.env, read = github, pause = delay,
+} = {}) {
+  const automated = READBACK_EVENTS.includes(env.GITHUB_EVENT_NAME);
+  if ((preflight || automated) && (!automated || env.GITHUB_SHA !== commit || env.QRWARDEN_COMMIT !== commit ||
+      env.GITHUB_REF !== "refs/heads/main" || env.GITHUB_REPOSITORY_ID !== "1302208593")) {
+    throw new Error("expected a Pages readback of this repository's exact main checkout");
+  }
+  const retries = preflight && env.GITHUB_EVENT_NAME === "schedule" ? 16 : 0;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const evidence = await readTestedDistribution(commit, read);
+      if (automated && !preflight) {
+        requireSameEvidence(evidence, { attempt: env.QRWARDEN_PAGES_ATTEMPT, digest: env.QRWARDEN_PAGES_DIGEST });
+      }
+      return evidence;
+    } catch (error) {
+      if (!(error instanceof MainPushInProgress) || attempt >= retries) throw error;
+      await requireMainHead(commit, read);
+      await pause(60_000);
+    }
+  }
+}
 
 function disclosedReporting(headers) {
   if (!headers.has("nel") && !headers.has("report-to")) return false;
@@ -91,15 +121,21 @@ export async function verifyPagesDeployment({
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const commit = assertCommit(execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim());
+  const preflight = process.argv[2] === "--preflight";
+  if (process.argv.length !== (preflight ? 3 : 2)) throw new Error("unexpected Pages readback arguments");
+  const evidence = await readPagesEvidence(commit, { preflight });
+  if (preflight) {
+    process.stdout.write(`attempt=${evidence.attempt}\ndigest=${evidence.digest}\n`);
+    return;
+  }
   const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const expectedRelease = `v${version}+${commit}`;
   const files = { distDirectory: path.join(root, "dist"), contractFile: path.join(root, "release/artifact-contract.json") };
-  const evidence = await readTestedDistribution(commit, github);
   const manifest = await generateDistFilesManifest(files);
   if (sha256(manifest) !== evidence.digest) throw new Error("local dist differs from push CI");
-  const probes = await loadLiveProbes({ ...files, expectedRelease });
+  const probes = await loadLiveProbes({ ...files, expectedRelease, expectedManifestSha256: evidence.digest });
   const { routes, reportingCount } = await verifyPagesDeployment({
-    probes, expectedRelease, attempts: process.env.GITHUB_EVENT_NAME === "workflow_run" ? 33 : 1,
+    probes, expectedRelease, attempts: READBACK_EVENTS.includes(process.env.GITHUB_EVENT_NAME) ? 33 : 1,
   });
   requireSameEvidence(await readTestedDistribution(commit, github), evidence);
   process.stdout.write(`Verified ${routes} development routes at ${expectedRelease}, CI ${evidence.attempt}, ${evidence.digest}\n`);

@@ -211,7 +211,7 @@ function validateReleaseJobs(text, errors) {
   if (!executes(namedStep(text, "screen", "Require matching replicas, tested distribution and Git source"),
         "node scripts/release/screen-release-candidates.mjs") ||
       !text.includes("source_digest: ${{ steps.context.outputs.source_digest }}") ||
-      !text.includes("EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}") ||
+      occurrences(text, "EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}") !== 2 ||
       !text.includes("archive_digest: ${{ steps.compare.outputs.archive_digest }}") ||
       occurrences(text, "SCREENED_DIGEST: ${{ needs.screen.outputs.archive_digest }}") !== 2) {
     errors.push("both replicas must match the independent source and distribution before attestation");
@@ -255,6 +255,11 @@ export function validateReleaseWorkflow(text) {
   }
   if (occurrences(text, "git=1:2.39.5-0+deb12u3") !== 3) {
     errors.push("all three release jobs must install the exact source-archive Git tool");
+  }
+  if (!["preflight", "build", "finalize"].every((job) =>
+    logicalShellCommands(namedStep(text, job, "Install the exact source-archive Git tool"))
+      .some((line) => line.startsWith("apt-get ") && line.endsWith("git=1:2.39.5-0+deb12u3 openssh-client=1:9.2p1-2+deb12u10")))) {
+    errors.push("all three release jobs need the pinned SSH signature verifier");
   }
   const trust = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"';
   if (occurrences(text, "safe.directory") !== 3 ||
@@ -401,6 +406,28 @@ export function validateReleaseWorkflow(text) {
         '--commit "$QRWARDEN_RELEASE_COMMIT" --tested-digest "$EXPECTED_CI_DIGEST" --screened-digest "$SCREENED_DIGEST"') {
     errors.push("final approval must bind both candidates to the tested digest");
   }
+  const capture = namedStep(text, "finalize", "Record the approved files and exact run attempts");
+  const upload = namedStep(text, "finalize", "Upload the release record separately");
+  const candidate = namedStep(text, "finalize", "Upload the approved unsigned release candidate");
+  if (!executes(capture, "set -euo pipefail",
+      'node scripts/release/release-evidence.mjs --directory approved-unsigned-release ' +
+      '--version "$QRWARDEN_RELEASE_VERSION" --commit "$QRWARDEN_RELEASE_COMMIT" ' +
+      '--release-run "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" --ci-run "$EXPECTED_CI_ATTEMPT" ' +
+      '--source-digest "$EXPECTED_SOURCE_DIGEST" --tested-digest "$EXPECTED_CI_DIGEST" ' +
+      '--screened-digest "$SCREENED_DIGEST" --output "$RUNNER_TEMP/release-evidence.json" >> "$GITHUB_STEP_SUMMARY"') ||
+      !capture.includes("          EXPECTED_SOURCE_DIGEST: ${{ needs.preflight.outputs.source_digest }}") ||
+      !candidate.includes("          path: approved-unsigned-release/") ||
+      text.indexOf(candidate[0]) > text.indexOf(capture[0]) || text.indexOf(capture[0]) > text.indexOf(upload[0]) ||
+      upload.slice(1).filter(Boolean).join("\n") !== [
+        "        uses: " + ACTIONS.upload,
+        "        with:",
+        "          name: release-evidence" + RUN_SUFFIX,
+        "          path: ${{ runner.temp }}/release-evidence.json",
+        "          if-no-files-found: error",
+        "          overwrite: false",
+      ].join("\n")) {
+    errors.push("finalization must retain a separate release record for the verified files and exact attempts");
+  }
   for (const snippet of [
     "BUNDLE: ${{ steps.provenance.outputs.bundle-path }}",
     "BUNDLE: ${{ steps.cyclone.outputs.bundle-path }}",
@@ -459,15 +486,17 @@ export function validateCiWorkflow(text) {
   if (!effective.includes(upload)) {
     errors.push("CI must retain failed first-attempt browser evidence even when a retry passes");
   }
-  const previewComparison = "Compare WebKit camera previews on request";
+  const previewComparison = "Compare WebKit camera previews weekly or on request";
   const comparisonStep = namedStep(effective, "browser", previewComparison);
   const comparisonHeader = "      - name: " + previewComparison + "\n" +
-    "        if: ${{ github.event_name == 'workflow_dispatch' && inputs.camera_comparison }}\n";
-  if (!comparisonStep.join("\n").startsWith(comparisonHeader) ||
+    "        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison) }}\n";
+  if (!effective.split(/^jobs:/mu)[0].includes('  schedule:\n    - cron: "23 7 * * 3"\n  workflow_dispatch:') ||
+      !comparisonStep.join("\n").startsWith(comparisonHeader) ||
       !comparisonStep.includes('          QRWARDEN_CAMERA_COMPARISON: "1"') ||
       !executes(comparisonStep, "npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts " +
-        "--project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 --output=test-results/comparison")) {
-    errors.push("manual camera comparison must retain all 144 trials without retries");
+        "--project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 --output=test-results/comparison",
+        "test -s test-results/comparison/camera-preview.json")) {
+    errors.push("weekly and manual camera comparisons must retain all 600 trials without retries");
   }
   if (CONDITION.test(effective.replace(upload, "").replace(comparisonHeader, ""))) {
     errors.push("CI gates must run unconditionally");
@@ -558,38 +587,71 @@ export function validateCiWorkflow(text) {
 export function validatePagesWorkflow(text) {
   const effective = withoutInactiveComments(text);
   const errors = [];
-  if (!effective.includes("  workflow_run:\n    workflows: [CI]\n    types: [completed]\n    branches: [main]") ||
+  const triggers = `on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+jobs:`;
+  if (!effective.includes(triggers) ||
       /^  (?:push|pull_request|pull_request_target|workflow_dispatch):/mu.test(effective)) {
-    errors.push("Pages readback must follow CI completion without blocking publication");
+    errors.push("Pages readback must follow CI and repeat every six hours without blocking publication");
   }
   const condition = `  readback:
     if: >-
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.workflow_id == 314134110 &&
-      github.event.workflow_run.head_repository.id == 1302208593 &&
-      github.event.workflow_run.head_sha == github.sha
-    runs-on:`;
-  if (!effective.includes(condition) || CONDITION.test(effective.replace(condition, ""))) {
-    errors.push("Pages readback must run for every trusted push with no conditional steps");
+      github.repository_id == '1302208593' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.workflow_id == 314134110 &&
+        github.event.workflow_run.head_repository.id == 1302208593 &&
+        github.event.workflow_run.head_sha == github.sha))
+    concurrency:
+      group: pages-readback-\${{ github.sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35`;
+  const rest = effective.replace(condition, "");
+  if (!effective.includes(condition) || CONDITION.test(rest)) {
+    errors.push("Pages readback must serialize checks of the exact trusted main revision with no conditional steps");
   }
   for (const guard of [
-    "permissions:\n  contents: read",
+    "permissions:",
+    `uses: ${ACTIONS.checkout}`,
+    `uses: ${ACTIONS.setupNode}`,
     "ref: ${{ github.sha }}",
     "persist-credentials: false",
     "QRWARDEN_COMMIT: ${{ github.sha }}",
+    "node-version-file: .nvmrc",
     "package-manager-cache: false",
+    "id: tested",
+    "QRWARDEN_PAGES_ATTEMPT: ${{ steps.tested.outputs.attempt }}",
+    "QRWARDEN_PAGES_DIGEST: ${{ steps.tested.outputs.digest }}",
   ]) {
     if (occurrences(effective, guard) !== 1) errors.push(`missing Pages readback guard: ${guard}`);
   }
-  if (!executes(namedStep(effective, "readback", "Rebuild with the Pages install policy"),
+  const preflight = "Require the browser-tested main revision before install";
+  const rebuild = "Rebuild with the Pages install policy";
+  const verify = "Verify the live distribution and missing paths";
+  const order = ["Check out the trusted main revision", "Install the locked Node runtime", preflight, rebuild, verify];
+  if (effective.match(/^      - .+$/gmu)?.join("\n") !== order.map((name) => "      - name: " + name).join("\n") ||
+      !executes(namedStep(effective, "readback", preflight),
+        'node scripts/release/verify-pages.mjs --preflight >> "$GITHUB_OUTPUT"') ||
+      !executes(namedStep(effective, "readback", rebuild),
         "npm install --global --ignore-scripts npm@11.16.0", "test \"$(npm --version)\" = '11.16.0'",
         "npm ci --ignore-scripts --no-audit --no-fund", "npm run build") ||
-      !executes(namedStep(effective, "readback", "Verify the live distribution and missing paths"),
-        "npm run verify:pages")) {
-    errors.push("Pages readback must rebuild and verify the live deployment");
+      !executes(namedStep(effective, "readback", verify), "npm run verify:pages")) {
+    errors.push("Pages readback must check push CI before rebuilding and verifying the live deployment");
   }
-  if (ALLOW_FAILURE.test(effective) || /(?:: write\b|secrets\.|download-artifact@|\|\|)/u.test(effective)) {
+  if (ALLOW_FAILURE.test(rest) || /(?:: write\b|secrets\.|download-artifact@|\|\|)/u.test(rest)) {
     errors.push("Pages readback must be read-only and fail closed on untrusted inputs");
   }
   return errors;

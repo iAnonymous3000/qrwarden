@@ -3,7 +3,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { isReleaseCommand } from "./release-contract.mjs";
+import { assertCommit, isReleaseCommand } from "./release-contract.mjs";
+import { verifyMaintainerSignature } from "./commit-signers.mjs";
 
 function runGit(root, args) {
   return execFileSync("git", args, {
@@ -14,19 +15,22 @@ function runGit(root, args) {
 }
 
 export function verifyLocalReleaseCommit({ root, executeGit = runGit }) {
+  let commit;
   try {
-    executeGit(root, ["verify-commit", "HEAD"]);
+    commit = assertCommit(executeGit(root, ["rev-parse", "HEAD"]).trim());
+    executeGit(root, ["--no-replace-objects", "verify-commit", commit]);
   } catch (error) {
     throw new Error("release commit must have a locally verifiable signature", {
       cause: error,
     });
   }
+  return verifyMaintainerSignature(root, commit);
 }
 
 function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  verifyLocalReleaseCommit({ root });
-  process.stdout.write("release commit signature is locally verifiable\n");
+  const signer = verifyLocalReleaseCommit({ root });
+  process.stdout.write(`verified local release commit with approved signing key ${signer}\n`);
 }
 
 if (isReleaseCommand(import.meta)) main();

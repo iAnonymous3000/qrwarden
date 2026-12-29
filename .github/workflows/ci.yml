@@ -4,10 +4,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 7 * * 3"
   workflow_dispatch:
     inputs:
       camera_comparison:
-        description: Also run 144 matched WebKit camera trials after the normal checks
+        description: Also run 600 matched WebKit camera trials after the normal checks
         type: boolean
         default: false
 
@@ -86,7 +88,7 @@ jobs:
   browser:
     needs: validate
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.camera_comparison) && 90 || 30 }}
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --platform linux/amd64 --ipc=host
@@ -133,14 +135,15 @@ jobs:
           node scripts/release/generate-dist-files-manifest.mjs --output dist.sha256
           echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -
 
-      - name: Compare WebKit camera previews on request
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.camera_comparison }}
+      - name: Compare WebKit camera previews weekly or on request
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison) }}
         env:
           QRWARDEN_CAMERA_COMPARISON: "1"
         run: |
           npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
-            --project=webkit --project=ios --workers=1 --repeat-each=24 --retries=0 \
+            --project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 \
             --output=test-results/comparison
+          test -s test-results/comparison/camera-preview.json
 
       # Keep first-preview counts, including every recovery, even on green
       # runs. Playwright also retains a failed first attempt if a retry passes.

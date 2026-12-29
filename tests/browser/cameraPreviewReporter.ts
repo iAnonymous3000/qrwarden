@@ -4,7 +4,10 @@ import type { FullConfig, FullResult, Reporter, TestCase, TestResult } from "@pl
 
 // "browser" covers the usual scanner tests. The opt-in comparison keeps
 // the scanner and both plain-player controls in separate populations.
-const arms = ["browser", "scanner", "plain", "worker"] as const;
+export const comparisonArms = ["plain", "worker", "scanner"] as const;
+const comparisonRepeats = 100;
+const comparisonProjects = ["webkit", "ios"];
+const arms = ["browser", ...comparisonArms] as const;
 export type PreviewArm = typeof arms[number];
 const empty = {
   starts: 0, firstReady: 0, firstStalls: 0, repeatStalls: 0,
@@ -34,8 +37,8 @@ export function belowPreviewTarget(counts: Counts): boolean {
 export class PreviewCounts {
   readonly rows: Counts[] = [];
 
-  add(project: string, { retry, annotations, status }: Pick<TestResult, "retry" | "annotations" | "status">): void {
-    const recorded = new Set<Counts>();
+  add(project: string, { retry, annotations, status }: Pick<TestResult, "retry" | "annotations" | "status">) {
+    const recorded = new Map<Counts, PreviewMetric[]>();
     for (const { type, description } of annotations) {
       const arm = arms.find((name) => type === prefix + name);
       if (!arm || !description || !Object.hasOwn(empty, description)) continue;
@@ -44,35 +47,90 @@ export class PreviewCounts {
         counts = { project, arm, retry, ...empty, failedTests: 0, skippedTests: 0 };
         this.rows.push(counts);
       }
-      counts[description as PreviewMetric]++;
-      recorded.add(counts);
+      const metric = description as PreviewMetric;
+      counts[metric]++;
+      const sequence = recorded.get(counts) ?? [];
+      sequence.push(metric);
+      recorded.set(counts, sequence);
     }
-    for (const counts of recorded) {
+    for (const counts of recorded.keys()) {
       if (status === "skipped") counts.skippedTests++;
       else if (status !== "passed") counts.failedTests++;
     }
+    return recorded;
   }
+}
+
+// Each fresh context must contribute one complete trial. Check the sequence
+// before pooling counts so two starts in one test cannot hide a skipped test.
+function comparisonSlot(recorded: Map<Counts, PreviewMetric[]>, repeat: number): string | null {
+  if (recorded.size !== 1) return null;
+  const [row, sequence] = recorded.entries().next().value!;
+  if (row.arm === "browser" ||
+      !comparisonProjects.includes(row.project) || !Number.isInteger(repeat) ||
+      repeat < 0 || repeat >= comparisonRepeats) return null;
+  const path = sequence.join(",");
+  const stalled = row.arm === "scanner"
+    ? path === "starts,firstStalls,recoveryResumes,recovered" ||
+      path === "starts,firstStalls,recoveryResumes,repeatStalls,recoveryResumes,recovered"
+    : path === "starts,firstStalls";
+  if (path !== "starts,firstReady" && !stalled) return null;
+  return [row.project, row.arm, repeat].join("/");
 }
 
 export default class CameraPreviewReporter implements Reporter {
   readonly #counts = new PreviewCounts();
+  readonly #comparison = process.env.QRWARDEN_CAMERA_COMPARISON === "1";
+  readonly #completed = new Set<string>();
+  #rejected = 0;
+  #workers = 0;
   #outputDir: string | undefined;
 
   onBegin(config: FullConfig): void {
     this.#outputDir = config.projects[0]?.outputDir;
+    this.#workers = config.workers;
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
-    this.#counts.add(test.parent.project()?.name ?? "default", result);
+    const recorded = this.#counts.add(test.parent.project()?.name ?? "default", result);
+    if (!this.#comparison) return;
+    const slot = comparisonSlot(recorded, test.repeatEachIndex);
+    if (slot === null || this.#completed.has(slot) || result.status !== "passed" ||
+        result.retry !== 0 || test.retries !== 0) this.#rejected++;
+    else this.#completed.add(slot);
+  }
+
+  #comparisonReport(rows: readonly Counts[], failures: string[]) {
+    const expected = comparisonProjects.length * comparisonArms.length * comparisonRepeats;
+    if (this.#workers !== 1 || this.#completed.size !== expected || this.#rejected) {
+      failures.push(`Camera comparison requires ${expected} complete, distinct serial trials with no retries.`);
+    }
+    const scanners = rows.filter((row) => row.arm === "scanner" && row.retry === 0);
+    const stalls = scanners.reduce((sum, row) => sum + row.firstStalls, 0);
+    // Count the initial stall even if pressing Resume succeeds. Keep both
+    // controls out of the scanner rate and guard each project separately.
+    const failAt = { perProject: 13, combined: 19 };
+    if (stalls >= failAt.combined || scanners.some((row) => row.firstStalls >= failAt.perProject)) {
+      failures.push("First scanner previews stalled at least 13 times in one project or 19 times overall.");
+    }
+    return {
+      workers: this.#workers, repeats: comparisonRepeats, expected, completed: this.#completed.size,
+      rejected: this.#rejected, scannerFirstStalls: stalls, failAt,
+    };
   }
 
   async onEnd(result: FullResult): Promise<{ status: "failed" } | void> {
     const { rows } = this.#counts;
-    if (!rows.length) return;
-    const report = JSON.stringify({ platform: process.platform, rows });
+    if (!rows.length && !this.#comparison) return;
+    const failures: string[] = [];
+    if (rows.some(belowPreviewTarget)) {
+      failures.push("Fewer than 75% of at least 24 first camera previews succeeded.");
+    }
+    const comparison = this.#comparison ? this.#comparisonReport(rows, failures) : undefined;
+    const report = JSON.stringify({ platform: process.platform, rows, comparison, failures });
     process.stdout.write("Camera preview counts " + report + "\n");
-    let failed = rows.some(belowPreviewTarget);
-    if (failed) process.stderr.write("Fewer than 75% of at least 24 first camera previews succeeded.\n");
+    for (const failure of failures) process.stderr.write(failure + "\n");
+    let failed = failures.length > 0;
     if (this.#outputDir) {
       try {
         await mkdir(this.#outputDir, { recursive: true });

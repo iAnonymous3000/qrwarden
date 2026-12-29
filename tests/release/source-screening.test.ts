@@ -5,13 +5,15 @@ import path from "node:path";
 import { expect, it } from "vitest";
 
 import { sha256 } from "../../scripts/release/release-contract.mjs";
+import { readerFiles, readerPath, readerSbom } from "./reader-fixture";
 
 const version = "0.1.0";
 const epoch = "1752537600";
 const prefix = `qrwarden-${version}`;
 const scripts = [
   "assemble-release-candidate", "compare-release-candidates", "dist-archive", "generate-archive-manifest",
-  "generate-archives", "generate-dist-files-manifest", "release-contract", "screen-release-candidates",
+  "generate-archives", "generate-dist-files-manifest", "release-contract", "screen-release-candidates", "reader-inventory",
+  "ci-evidence", "release-evidence",
 ].map((name) => `scripts/release/${name}.mjs`);
 
 async function fixture(temporary: string) {
@@ -73,6 +75,8 @@ it.runIf(process.platform === "linux" || process.env.QRWARDEN_GNU_TAR !== undefi
 
       const dist = path.join(root, "dist");
       await mkdir(dist);
+      await mkdir(path.join(dist, "assets"));
+      await writeFile(path.join(dist, readerPath), readerFiles[readerPath]);
       for (const file of ["index.html", "404.html", "_headers"]) await writeFile(path.join(dist, file), file);
       command("generate-dist-files-manifest");
       command("generate-archives", "--version", version, "--commit", commit, "--epoch", epoch);
@@ -83,9 +87,7 @@ it.runIf(process.platform === "linux" || process.env.QRWARDEN_GNU_TAR !== undefi
       expect(listing.trimEnd().split("\n").filter((entry) => !entry.endsWith("/"))).toEqual(
         git("ls-files").split("\n").map((name) => `${prefix}/${name}`),
       );
-      await writeFile(file("sbom.cdx.json"), JSON.stringify({
-        bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version } },
-      }));
+      await writeFile(file("sbom.cdx.json"), readerSbom(version));
       await writeFile(file("licenses.txt"), `QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${commit}\n`);
       await writeFile(file("changelog.md"), `## [${version}] - 2025-07-15\n`);
       const copyReplicas = async () => {
@@ -112,6 +114,15 @@ it.runIf(process.platform === "linux" || process.env.QRWARDEN_GNU_TAR !== undefi
         "--first", "candidates/first", "--second", "candidates/second", "--output", "approved-unsigned-release",
         "--version", version, "--commit", commit, "--tested-digest", tested, "--screened-digest", screened);
       expect(approved).toContain(`Approved archive manifest SHA-256 ${screened}\n`);
+
+      // Like the final job, this checkout has no installed dependencies.
+      const report = path.join(temporary, "release-evidence.json");
+      const summary = command("release-evidence",
+        "--directory", "approved-unsigned-release", "--version", version, "--commit", commit,
+        "--release-run", "1234/1", "--ci-run", "1233/2", "--tested-digest", tested,
+        "--source-digest", sourceDigest, "--screened-digest", screened, "--output", report);
+      expect(summary).toContain(sha256(await readFile(report)));
+      expect(git("status", "--porcelain=v1", "--untracked-files=all")).toBe("");
 
       // Even matching replicas with a freshly regenerated manifest need a Git match.
       await writeFile(file("source.tar.gz"), "unrelated source");

@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderHashManifest } from "../../scripts/release/release-contract.mjs";
 import { readKeyInput, validateKeyInput } from "../../scripts/validate-key-input.mjs";
-import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
+import { readerFixture } from "./reader-fixture";
 
 type Kind = "transition" | "recovery";
 const run = promisify(execFile);
@@ -16,15 +16,12 @@ const domain = "releases.qrwarden.org";
 const owner = "_qrwarden-release-key." + domain;
 const commit = "a".repeat(40);
 const archive = "qrwarden-2.0.0-archive.sha256";
+const reader = readerFixture("2.0.0");
 const subjects = {
   "qrwarden-2.0.0-source.tar.gz": "source\n",
-  "qrwarden-2.0.0-dist.tar.gz": gzipTar(tarFixture(standardFiles, "qrwarden-2.0.0-dist")),
-  "qrwarden-2.0.0-dist-files.sha256": renderHashManifest(
-    Object.entries(standardFiles).map(([name, value]) => ({ name, digest: hash(value) })), "dist",
-  ),
-  "qrwarden-2.0.0-sbom.cdx.json": JSON.stringify({
-    bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version: "2.0.0" } },
-  }),
+  "qrwarden-2.0.0-dist.tar.gz": reader.archive,
+  "qrwarden-2.0.0-dist-files.sha256": reader.manifest,
+  "qrwarden-2.0.0-sbom.cdx.json": reader.sbom,
   "qrwarden-2.0.0-licenses.txt": `QRWARDEN-LICENSE-REPORT-1\nrelease: v2.0.0\ncommit: ${commit}\n`,
   "qrwarden-2.0.0-changelog.md": "## [2.0.0] - 2026-12-27\n",
 };
@@ -136,7 +133,7 @@ async function fixture(kind: Kind) {
     .map((directory) => mkdir(directory, { recursive: true })));
   for (const name of [
     "key-change", "verify-unsigned-set", "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
-    "generate-archive-manifest", "release-contract", "release-identity", "dist-archive",
+    "generate-archive-manifest", "release-contract", "release-identity", "dist-archive", "reader-inventory",
   ]) {
     await copyFile(new URL(`../../scripts/release/${name}.mjs`, import.meta.url), path.join(scripts, name + ".mjs"));
   }

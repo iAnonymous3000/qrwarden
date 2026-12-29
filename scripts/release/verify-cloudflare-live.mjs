@@ -7,6 +7,7 @@ import {
   collectRegularFiles,
   isReleaseCommand,
   optionsFromArgs,
+  renderHashManifest,
   sha256,
 } from "./release-contract.mjs";
 import {
@@ -132,13 +133,13 @@ export async function loadLiveProbes({
   distDirectory,
   contractFile,
   expectedRelease,
+  expectedManifestSha256,
 }) {
   const release = assertExpectedRelease(expectedRelease);
   const dist = path.resolve(distDirectory);
   const contract = JSON.parse(await readFile(path.resolve(contractFile), "utf8"));
   const files = await collectRegularFiles(dist);
   const rules = mapRules(contract);
-  const headerRules = parseHeaderRules(await readFile(path.join(dist, "_headers"), "utf8"));
   const probes = [];
 
   for (const rule of rules) {
@@ -147,15 +148,33 @@ export async function loadLiveProbes({
     }
   }
 
+  // Compare the pin against the same snapshot we use for every probe,
+  // including the control file and web manifest. Never re-read the tree
+  // after comparing it with the operator's independent release record.
+  const contents = new Map();
   for (const file of files) {
     const matches = rules.filter((rule) => rule.pattern.test(file.relative));
     if (matches.length !== 1) {
       throw new Error(`${file.relative} maps to ${matches.length} live artifact classes`);
     }
-    const rule = matches[0];
+    contents.set(file.relative, { rule: matches[0], bytes: await readFile(file.absolute) });
+  }
+  if (expectedManifestSha256 !== undefined) {
+    const manifest = renderHashManifest(
+      [...contents].map(([name, { bytes }]) => ({ name, digest: sha256(bytes) })), "dist",
+    );
+    if (sha256(manifest) !== expectedManifestSha256) {
+      throw new Error("local distribution differs from the pinned release manifest");
+    }
+  }
+  if (!contents.has("_headers") || !contents.has("app.webmanifest")) {
+    throw new Error("live verification requires _headers and app.webmanifest");
+  }
+  const headerRules = parseHeaderRules(contents.get("_headers").bytes.toString("utf8"));
+  for (const [relative, { rule, bytes }] of contents) {
     if (rule.kind === "dist-control") continue;
-    const pathname = publicUrl(file.relative, rule.canonicalUrlRule);
-    if (pathname === null) throw new Error(`missing public route for ${file.relative}`);
+    const pathname = publicUrl(relative, rule.canonicalUrlRule);
+    if (pathname === null) throw new Error(`missing public route for ${relative}`);
     const headers = expectedHeadersForPath(headerRules, pathname);
     if (rule.releaseMarker === true && headers.get("x-qrwarden-release") !== release) {
       throw new Error(`release marker for ${pathname} differs from ${release}`);
@@ -177,11 +196,11 @@ export async function loadLiveProbes({
       expectedMediaType: rule.mediaType,
       expectedHeaders: headers,
       forbiddenHeaders: rule.cspClass === "none" ? ["content-security-policy"] : [],
-      expectedBody: await readFile(file.absolute),
+      expectedBody: bytes,
     });
   }
 
-  const manifest = JSON.parse(await readFile(path.join(dist, "app.webmanifest"), "utf8"));
+  const manifest = JSON.parse(contents.get("app.webmanifest").bytes.toString("utf8"));
   const releaseVersion = release.slice(1, release.indexOf("+"));
   if (manifest.version !== releaseVersion) {
     throw new Error("web manifest version differs from the expected live release");
@@ -342,6 +361,7 @@ export async function verifyCloudflareLive({
   distDirectory,
   contractFile,
   expectedRelease,
+  expectedManifestSha256,
   workerName,
   versionId,
   accessClientId,
@@ -353,7 +373,7 @@ export async function verifyCloudflareLive({
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 60_000) {
     throw new Error("timeout must be an integer from 1000 through 60000 milliseconds");
   }
-  const probes = await loadLiveProbes({ distDirectory, contractFile, expectedRelease });
+  const probes = await loadLiveProbes({ distDirectory, contractFile, expectedRelease, expectedManifestSha256 });
   const headers = buildRequestHeaders({
     origin,
     accessPreviewOrigin,

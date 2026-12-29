@@ -1,4 +1,7 @@
-import type { FullResult, TestCase, TestResult } from "@playwright/test/reporter";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { FullConfig, FullResult, TestCase, TestResult } from "@playwright/test/reporter";
 import { describe, expect, it, vi } from "vitest";
 import CameraPreviewReporter, {
   previewAnnotation, PreviewCounts, type PreviewArm, type PreviewMetric,
@@ -43,6 +46,7 @@ describe("camera preview evidence", () => {
   ])("applies the sustained regression guard to $firstReady/$starts first previews", async ({
     starts, firstReady, fails,
   }) => {
+    vi.stubEnv("QRWARDEN_CAMERA_COMPARISON", undefined);
     const reporter = new CameraPreviewReporter();
     const test = { parent: { project: () => ({ name: "webkit" }) } } as TestCase;
     for (let index = 0; index < starts; index++) {
@@ -65,6 +69,107 @@ describe("camera preview evidence", () => {
     } finally {
       stdout.mockRestore();
       stderr.mockRestore();
+    }
+  });
+});
+
+type Trial = {
+  project: string;
+  repeat: number;
+  annotations: TestResult["annotations"];
+  status: TestResult["status"];
+  retry: number;
+  retries?: number;
+};
+
+function matchedTrials(webkit = 0, ios = 0, control = 0): Trial[] {
+  const trials: Trial[] = [];
+  for (const project of ["webkit", "ios"]) {
+    for (const arm of ["scanner", "worker", "plain"] as const) {
+      for (let repeat = 0; repeat < 100; repeat++) {
+        const stalls = arm !== "scanner" ? control : project === "webkit" ? webkit : ios;
+        const annotations = repeat >= stalls
+          ? metrics(arm, "starts", "firstReady")
+          : arm !== "scanner" ? metrics(arm, "starts", "firstStalls")
+          : metrics(arm, "starts", "firstStalls", "recoveryResumes", "recovered");
+        trials.push({ project, repeat, annotations, retry: 0, status: "passed" });
+      }
+    }
+  }
+  return trials;
+}
+
+async function compare(trials: Trial[], workers = 1) {
+  vi.stubEnv("QRWARDEN_CAMERA_COMPARISON", "1");
+  const outputDir = await mkdtemp(join(tmpdir(), "qrwarden-preview-"));
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    const reporter = new CameraPreviewReporter();
+    reporter.onBegin({ projects: [{ outputDir }], workers } as FullConfig);
+    for (const { project, repeat, retries = 0, ...result } of trials) {
+      reporter.onTestEnd({
+        parent: { project: () => ({ name: project }) },
+        repeatEachIndex: repeat, retries,
+      } as TestCase, result as TestResult);
+    }
+    const outcome = await reporter.onEnd({ status: "passed" } as FullResult);
+    const record = JSON.parse(await readFile(join(outputDir, "camera-preview.json"), "utf8"));
+    return { outcome, record };
+  } finally {
+    stdout.mockRestore();
+    stderr.mockRestore();
+    await rm(outputDir, { recursive: true, force: true });
+  }
+}
+
+describe("serial camera comparison", () => {
+  it.each([
+    { webkit: 12, ios: 6, control: 25, fails: false },
+    { webkit: 13, ios: 0, control: 0, fails: true },
+    { webkit: 0, ios: 13, control: 0, fails: true },
+    { webkit: 9, ios: 10, control: 0, fails: true },
+    { webkit: 0, ios: 0, control: 26, fails: true },
+  ])("checks $webkit and $ios recovered starts separately from $control control stalls", async ({
+    webkit, ios, control, fails,
+  }) => {
+    const { record, outcome } = await compare(matchedTrials(webkit, ios, control));
+    expect(outcome).toEqual(fails ? { status: "failed" } : undefined);
+    expect(record.comparison).toEqual({
+      workers: 1, repeats: 100, expected: 600, completed: 600, rejected: 0,
+      scannerFirstStalls: webkit + ios, failAt: { perProject: 13, combined: 19 },
+    });
+    expect(record.failures).toHaveLength(fails ? 1 : 0);
+  });
+
+  it("counts two recovery attempts as one stalled start", async () => {
+    const trials = matchedTrials();
+    trials[0]!.annotations = metrics("scanner", "starts", "firstStalls", "recoveryResumes",
+      "repeatStalls", "recoveryResumes", "recovered");
+    const { record, outcome } = await compare(trials);
+    expect(outcome).toBeUndefined();
+    expect(record.comparison.scannerFirstStalls).toBe(1);
+    expect(record.rows[0]).toMatchObject({ recoveryResumes: 2, recovered: 1, repeatStalls: 1 });
+  });
+
+  it.each([
+    { repeat: 1 }, { repeat: 100 }, { project: "other" }, { retry: 1 }, { retries: 1 },
+    { status: "skipped" }, { status: "failed" }, { annotations: [] },
+    { annotations: metrics("scanner", "starts", "firstStalls", "exhausted") },
+    { annotations: metrics("scanner", "starts", "firstReady", "starts", "firstReady") },
+    { annotations: metrics("scanner", "starts", "firstStalls", "recovered") },
+    { annotations: [...metrics("scanner", "starts", "firstReady"), ...metrics("worker", "starts", "firstReady")] },
+  ] satisfies Partial<Trial>[])("rejects incomplete or duplicated evidence %j", async (change) => {
+    const trials = matchedTrials();
+    Object.assign(trials[0]!, change);
+    const { outcome, record } = await compare(trials);
+    expect(outcome).toEqual({ status: "failed" });
+    expect(record.comparison).toMatchObject({ completed: 599, rejected: 1 });
+  });
+
+  it("rejects an empty, truncated or parallel run", async () => {
+    for (const result of [await compare([]), await compare(matchedTrials().slice(1)), await compare(matchedTrials(), 2)]) {
+      expect(result.outcome).toEqual({ status: "failed" });
     }
   });
 });

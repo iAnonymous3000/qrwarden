@@ -39,6 +39,7 @@ describe("release command entry points", () => {
     "assemble-release-candidate", "compare-release-candidates", "generate-archive-manifest",
     "generate-archives", "generate-dist-files-manifest", "generate-license-report",
     "generate-sbom", "generate-version-changelog", "verify-cloudflare-live", "verify-attestations",
+    "check-production", "release-evidence",
   ])("runs %s argument validation through a symlinked checkout", async (script) => {
     await expect(invoke(script, "--unexpected")).rejects.toMatchObject({
       code: 1,

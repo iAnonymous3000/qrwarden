@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gzipTar, standardFiles, tarFixture } from "./dist-fixture";
+import { gzipTar, tarFixture } from "./dist-fixture";
+import { readerFiles, readerFixture } from "./reader-fixture";
 
 import { ordinaryArtifactNames } from "../../scripts/release/generate-archive-manifest.mjs";
 import { parseHashManifest, renderHashManifest } from "../../scripts/release/release-contract.mjs";
@@ -18,6 +19,7 @@ import {
 } from "../../scripts/release/verify-signed-set.mjs";
 
 const version = "0.1.0";
+const fixture = readerFixture(version);
 const commit = "0123456789abcdef0123456789abcdef01234567";
 const publicKey = Buffer.concat([Buffer.from("Ed"), Buffer.alloc(40, 0x42)]).toString("base64");
 const directories: string[] = [];
@@ -52,14 +54,9 @@ const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).dig
 
 function artifactContents(name: string) {
   switch (name) {
-    case `${base}-dist.tar.gz`: return gzipTar(tarFixture());
-    case `${base}-dist-files.sha256`: return renderHashManifest([
-      { name: "_headers", digest: sha256(Buffer.from(standardFiles._headers)) },
-      { name: "index.html", digest: sha256(Buffer.from(standardFiles["index.html"])) },
-    ], "dist");
-    case `${base}-sbom.cdx.json`: return JSON.stringify({
-      bomFormat: "CycloneDX", specVersion: "1.6", metadata: { component: { version } },
-    });
+    case `${base}-dist.tar.gz`: return fixture.archive;
+    case `${base}-dist-files.sha256`: return fixture.manifest;
+    case `${base}-sbom.cdx.json`: return fixture.sbom;
     case `${base}-licenses.txt`: return `QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${commit}\n`;
     case `${base}-changelog.md`: return `## [${version}] - 2026-12-27\n`;
     default: return `contents of ${name}\n`;
@@ -174,7 +171,7 @@ describe("before signing", () => {
 
   it("rejects changed distribution members even with a matching outer manifest", async () => {
     const { directory } = await unsignedCandidate({
-      [`${base}-dist.tar.gz`]: gzipTar(tarFixture({ ...standardFiles, "index.html": "changed" })),
+      [`${base}-dist.tar.gz`]: gzipTar(tarFixture({ ...readerFiles, "index.html": "changed" })),
     });
     await expect(verifyUnsignedSet({ directory, ...options })).rejects.toThrow("distribution archive");
   });
@@ -234,8 +231,8 @@ describe("signed release set", () => {
   );
 
   it.each([
-    ["an extra member", { ...standardFiles, "unexpected.js": "extra" }],
-    ["a changed member", { ...standardFiles, "index.html": "stale\n" }],
+    ["an extra member", { ...readerFiles, "unexpected.js": "extra" }],
+    ["a changed member", { ...readerFiles, "index.html": "stale\n" }],
   ] as const)("rejects a consistently rewrapped dist archive with %s", async (_label, files) => {
     const calls = await fixtureTool();
     const directory = await candidate({ [`${base}-dist.tar.gz`]: gzipTar(tarFixture(files)) });
@@ -380,6 +377,7 @@ describe("signed release set", () => {
 
   it.each([
     ["sbom.cdx.json", '{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"version":"9.0.0"}}}', "SBOM identity"],
+    ["sbom.cdx.json", fixture.sbom.replace('"libzueci"', '"other"'), "SBOM reader component differs"],
     ["changelog.md", "## [9.0.0] - 2026-12-27\n", "version changelog identity"],
     ["licenses.txt", `QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${"f".repeat(40)}\n`, "license report identity"],
     ["dist-files.sha256", `${"f".repeat(64)}  dist/index.html\n`, "deployment headers"],
@@ -457,7 +455,7 @@ describe("Minisign executable and process checks", () => {
     await mkdir(scripts, { recursive: true });
     for (const name of [
       "verify-unsigned-set", "verify-signed-set", "compare-release-candidates", "assemble-release-candidate",
-      "generate-archive-manifest", "release-contract", "release-identity", "dist-archive",
+      "generate-archive-manifest", "release-contract", "release-identity", "dist-archive", "reader-inventory",
     ]) {
       await copyFile(new URL(`../../scripts/release/${name}.mjs`, import.meta.url), path.join(scripts, name + ".mjs"));
     }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ordinaryArtifactNames } from "./generate-archive-manifest.mjs";
 import { releaseCandidateNames } from "./assemble-release-candidate.mjs";
 import { readDistFiles, readRegularFile, verifyDistArchive } from "./dist-archive.mjs";
+import { verifyReaderInventory } from "./reader-inventory.mjs";
 import {
   assertCommit,
   assertReleaseVersion,
@@ -84,6 +85,7 @@ export async function verifyCandidateIdentity({ version, commit, readText }) {
   if (sbom?.bomFormat !== "CycloneDX" || sbom.specVersion !== "1.6" || sbom.metadata?.component?.version !== version) {
     throw new Error("SBOM identity differs from the release candidate");
   }
+  verifyReaderInventory(sbom, distEntries);
   const licenses = await readText(`qrwarden-${version}-licenses.txt`);
   if (!licenses.startsWith(`QRWARDEN-LICENSE-REPORT-1\nrelease: v${version}\ncommit: ${commit}\n`)) {
     throw new Error("license report identity differs from the release candidate");

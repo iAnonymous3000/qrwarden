@@ -11,6 +11,7 @@ import {
   loadAnalyzerDataComponents,
   normalizeAnalyzerDataComponents,
 } from "./analyzer-data-components.mjs";
+import { READER_PURL, READER_NOTICE_SHA256 } from "./reader-inventory.mjs";
 import {
   assertCommit,
   assertReleaseVersion,
@@ -28,10 +29,6 @@ const parseSpdx = require("spdx-expression-parse");
 const spdxIds = require("spdx-license-ids");
 const spdxExceptions = require("spdx-exceptions");
 const execFileAsync = promisify(execFile);
-// The npm tarball ships a compiled reader but includes only the wrapper’s
-// MIT license at its root. Keep the additional notices tied to this build.
-const READER_PURL = "pkg:npm/zxing-wasm@3.1.9";
-const READER_NOTICE_SHA256 = "e382e1d12741ed07532173064c7df033528bd240be2ecce169c924cf074727b3";
 const ELIGIBLE_TEXT = /^(?:LICENSE|LICENCE|COPYING|NOTICE)(?:$|[._-])/iu;
 const NOTICE_TEXT = /^NOTICE(?:$|[._-])/iu;
 const ALLOWED_IDS = new Set([

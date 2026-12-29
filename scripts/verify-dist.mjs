@@ -3,6 +3,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
+import { hasDevelopmentIdentity } from "../src/app/deployment.ts";
 import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
 import { runtimeNotices } from "./release/generate-license-report.mjs";
 import {
@@ -77,7 +78,7 @@ if (createHash("sha256").update(notFound).digest("hex") !==
     "9bad4b23dcd4b42b40d931edb2fddf3afade6a3189e2474e1f4045464d10d968") {
   throw new Error("404.html differs from the reviewed inert error document");
 }
-// Only the two Vite fingerprints vary. Match their complete tags against
+// Each reviewed shell varies only by the two Vite fingerprints. Match their tags against
 // actual emitted files and pin everything else, including the insertion
 // point. This avoids having to recognize every HTML spelling of a script,
 // inline handler, style or speculative resource hint.
@@ -91,10 +92,6 @@ const entryTags = [
   `<link rel="stylesheet" crossorigin href="/${styles[0]}">`,
 ].join("\n    ");
 const shell = html.split(entryTags);
-if (shell.length !== 2 || createHash("sha256").update(shell.join("\0")).digest("hex") !==
-    "0f0cd2a765636982788d8a40bcac18b4cbfe215ddb247fa641215b1e6df215ec") {
-  throw new Error("index.html differs from the reviewed application document");
-}
 
 const headers = await readFile(path.join(dist, "_headers"), "utf8");
 const parsedHeaderRules = parseHeaderRules(headers);
@@ -126,6 +123,13 @@ const revision = marker?.split("+")[1];
 if (!/^[0-9a-f]{40}$/u.test(revision ?? "") || marker !== `v${version}+${revision}` ||
     (process.env.QRWARDEN_COMMIT && process.env.QRWARDEN_COMMIT !== revision)) {
   throw new Error("common release marker differs from the application version or build revision");
+}
+const { signing, production } = JSON.parse(await readFile(path.join(sourceRoot, "release/constants.json"), "utf8"));
+const shellDigest = hasDevelopmentIdentity(marker, signing.minisignPublicKey, production.dnsReleaseKeyOwner)
+  ? "e1cc1a8ac36f854eb0fb6e93b7566e31fbf497f1a854e099b4419bc63fff6fe8"
+  : "0f0cd2a765636982788d8a40bcac18b4cbfe215ddb247fa641215b1e6df215ec";
+if (shell.length !== 2 || createHash("sha256").update(shell.join("\0")).digest("hex") !== shellDigest) {
+  throw new Error("index.html differs from the reviewed application document");
 }
 const notices = await readFile(path.join(dist, "notices.txt"));
 if (!notices.equals(Buffer.from(await runtimeNotices(sourceRoot, revision)))) {

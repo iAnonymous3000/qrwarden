@@ -4,6 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { checkProduction } from "../../scripts/release/check-production.mjs";
+import { generateDistFilesManifest } from "../../scripts/release/generate-dist-files-manifest.mjs";
+import { sha256 } from "../../scripts/release/release-contract.mjs";
 import {
   assertExpectedRelease,
   assertOrigin,
@@ -84,6 +87,8 @@ async function fixture(): Promise<{
   await writeFile(
     contract,
     `${JSON.stringify({
+      schemaVersion: 1,
+      unmatchedDistPolicy: "reject",
       unmatchedPublicStatus: 404,
       cacheClasses: {
         revalidate: "no-cache, must-revalidate",
@@ -142,6 +147,7 @@ async function fixture(): Promise<{
         {
           id: "platform-headers",
           kind: "dist-control",
+          canonicalUrlRule: "no-public-body",
           sourcePattern: "^_headers$",
           expectedStatus: 404,
           cacheClass: "infrastructure",
@@ -204,6 +210,44 @@ function responseFor(pathname: string, bodies: Map<string, string>, tamper = fal
 }
 
 describe("Cloudflare live release verifier", () => {
+  it("pins ordinary production to an independent manifest, including the control file", async () => {
+    const { dist, contract, bodies } = await fixture();
+    const files = { distDirectory: dist, contractFile: contract };
+    const expectedManifestSha256 = sha256(await generateDistFilesManifest(files));
+    const fetchImplementation = vi.fn(async (input: URL, init: RequestInit) => {
+      expect(input.origin).toBe("https://qrw-fixture.demo");
+      expect(init.redirect).toBe("manual");
+      const headers = new Headers(init.headers);
+      expect(headers.has("Cloudflare-Workers-Version-Overrides")).toBe(false);
+      expect(headers.has("CF-Access-Client-Id")).toBe(false);
+      expect(headers.has("CF-Access-Client-Secret")).toBe(false);
+      return responseFor(input.pathname + input.search, bodies);
+    });
+    const options = {
+      ...files, expectedRelease: release, canonicalDomain: "qrw-fixture.demo",
+      expectedManifestSha256, fetchImplementation,
+    };
+    for (const change of [
+      { canonicalDomain: "qrwarden.pages.dev" }, { expectedManifestSha256: undefined },
+      { expectedManifestSha256: "0".repeat(64) }, { expectedRelease: release.replace("0123", "aaaa") },
+    ]) await expect(checkProduction({ ...options, ...change })).rejects.toThrow();
+    expect(fetchImplementation).not.toHaveBeenCalled();
+    await expect(checkProduction(options)).resolves.toBe(17);
+    expect(fetchImplementation).toHaveBeenCalledTimes(17);
+    const script = "/assets/app-abcdefgh.js";
+    bodies.set(script, "edited\n");
+    await expect(checkProduction(options)).rejects.toThrow("body differs");
+    fetchImplementation.mockClear();
+    const headers = path.join(dist, "_headers");
+    const original = await readFile(headers, "utf8");
+    await writeFile(headers, original + "\n");
+    await expect(checkProduction(options)).rejects.toThrow("pinned release manifest");
+    await writeFile(headers, original);
+    await writeFile(path.join(dist, script), bodies.get(script)!);
+    await expect(checkProduction(options)).rejects.toThrow("pinned release manifest");
+    expect(fetchImplementation).not.toHaveBeenCalled();
+  });
+
   it("checks every file plus redirects, source maps, control files, and unknown paths", async () => {
     const { dist, contract, bodies } = await fixture();
     const requests: { pathname: string; headers: Headers; redirect?: RequestRedirect }[] = [];
