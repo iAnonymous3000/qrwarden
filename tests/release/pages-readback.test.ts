@@ -9,6 +9,7 @@ import {
 import { digest, jobPath, jobs, ref, refPath, run, runPath, runs, sha } from "./ci-fixture";
 
 const release = `v0.1.0+${"a".repeat(40)}`;
+const previous = `v0.1.0+${"b".repeat(40)}`;
 const html = "text/html; charset=utf-8";
 const missing = Buffer.from("inert 404");
 const document = {
@@ -134,7 +135,7 @@ describe("scheduled Pages evidence", () => {
 describe("development Pages readback", () => {
   it("compares the entire deployment after the previous version retires", async () => {
     const pause = vi.fn();
-    const request = vi.fn(get).mockResolvedValueOnce(app({ "x-qrwarden-release": "previous" }));
+    const request = vi.fn(get).mockResolvedValueOnce(app({ "x-qrwarden-release": previous }));
     await expect(verifyPagesDeployment({
       probes, expectedRelease: release, get: request, pause, attempts: 2,
     })).resolves.toEqual({ routes: probes.length, reportingCount: 1 });
@@ -153,18 +154,81 @@ describe("development Pages readback", () => {
   });
 
   it("limits waiting to previous versions and refuses a mixed deployment", async () => {
-    const stale = () => app({ "x-qrwarden-release": "old" });
+    const stale = () => app({ "x-qrwarden-release": previous });
     const pause = vi.fn();
     await expect(verifyPagesDeployment({
       probes, expectedRelease: release, get: async () => stale(), attempts: 33, pause,
-    })).rejects.toThrow("not serving");
+    })).rejects.toThrow(`not serving ${release} (observed ${previous})`);
     expect(pause).toHaveBeenCalledTimes(32);
     expect(pause).toHaveBeenLastCalledWith(15_000);
     const request = vi.fn(get).mockResolvedValueOnce(app()).mockResolvedValueOnce(stale());
     await expect(verifyPagesDeployment({
-      probes, expectedRelease: release, get: request, attempts: 3,
+      probes, expectedRelease: release, get: request, attempts: 3, afterPush: true,
     })).rejects.toThrow("unexpected x-qrwarden-release");
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  function assetReadback(...responses: Response[]) {
+    const asset = { ...document, id: "asset", pathname: "/asset" };
+    const request = vi.fn(async (route: string) => route === asset.pathname ? responses.shift() ?? app() : get(route));
+    return {
+      probes: [document, asset, ...probes.slice(1)], expectedRelease: release, afterPush: true,
+      get: request, pause: vi.fn(), warn: vi.fn(),
+    };
+  }
+
+  it("repeats the entire publication check once for isolated marker lag and logs both revisions", async () => {
+    const options = assetReadback(app({ "x-qrwarden-release": previous }));
+    const routes = options.probes.map(({ pathname }) => pathname);
+    await expect(verifyPagesDeployment(options)).resolves.toEqual({ routes: routes.length, reportingCount: 1 });
+    expect(options.get.mock.calls.flat()).toEqual(["/", ...routes, ...routes]);
+    expect(options.pause).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(options.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`observed ${previous}, expected ${release}`));
+  });
+
+  it("fails on persistent drift and never retries it outside publication", async () => {
+    for (const afterPush of [true, false]) {
+      const stale = () => app({ "x-qrwarden-release": previous });
+      const options = assetReadback(stale(), stale());
+      await expect(verifyPagesDeployment({ ...options, afterPush })).rejects.toThrow(previous);
+      expect(options.pause).toHaveBeenCalledTimes(afterPush ? 1 : 0);
+    }
+  });
+
+  it("rejects drift on two assets or a simultaneous body or policy error without waiting", async () => {
+    const stale = { "x-qrwarden-release": previous };
+    for (const response of [
+      new Response("old", { headers: app(stale).headers }), app({ ...stale, "content-security-policy": "wrong" }),
+      app({ ...stale, "reporting-endpoints": "unapproved" }),
+    ]) {
+      const options = assetReadback(response);
+      await expect(verifyPagesDeployment(options)).rejects.toThrow(/body differs|content-security-policy|reporting/u);
+      expect(options.pause).not.toHaveBeenCalled();
+    }
+    const options = assetReadback(app(stale), app(stale));
+    options.probes.splice(2, 0, { ...document, pathname: "/other" });
+    const request = async (route: string) => route === "/other" ? app(stale) : options.get(route);
+    await expect(verifyPagesDeployment({ ...options, get: request })).rejects.toThrow("/other");
+    expect(options.pause).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing and untrusted markers immediately without copying arbitrary input into CI output", async () => {
+    for (const root of [true, false]) {
+      const untrusted = "::warning::untrusted";
+      for (const marker of [untrusted, "v0.1.0+" + "a".repeat(41), null]) {
+        const response = app();
+        if (marker === null) response.headers.delete("x-qrwarden-release");
+        else response.headers.set("x-qrwarden-release", marker);
+        const options = assetReadback(response);
+        if (root) options.get.mockResolvedValueOnce(response);
+        const error = await verifyPagesDeployment({ ...options, attempts: 3 }).catch((reason: Error) => reason);
+        expect(error).toBeInstanceOf(Error);
+        expect(String(error)).toContain(marker === null ? "missing" : "unrecognized");
+        if (marker) expect(String(error)).not.toContain(marker);
+        expect(options.pause).not.toHaveBeenCalled();
+        expect(options.warn).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it("allows only the disclosed Cloudflare failure policy on the development site", async () => {

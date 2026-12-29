@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 
-import { REPOSITORY, requireReleaseControls } from "./ci-evidence.mjs";
+import { REPOSITORY, requireMainControls, requireReleaseEnvironment } from "./ci-evidence.mjs";
 import { isReleaseCommand } from "./release-contract.mjs";
 
 const MAIN = "/rules/branches/main";
@@ -60,13 +60,13 @@ export async function verifyRepositoryPolicy() {
     throw new Error("Cannot read effective main rules.");
   }
   checkRulesets(rules, failures);
-  if (!rules.some(({ type, parameters }) => type === "pull_request" &&
-      positiveInteger(parameters?.required_approving_review_count) &&
-      parameters.require_code_owner_review === true && parameters.dismiss_stale_reviews_on_push === true)) {
-    failures.push("Require pull requests on main with at least one approval, code owner review and stale review dismissal.");
+  try {
+    requireMainControls(rules);
+  } catch (error) {
+    failures.push(error.message);
   }
   try {
-    const environment = await requireReleaseControls((path) => path === MAIN ? rules : repository(path));
+    const environment = await requireReleaseEnvironment(repository);
     if (!environment.protection_rules.some((rule) => rule.type === "required_reviewers" &&
         rule.prevent_self_review === true && rule.reviewers.some(({ type, reviewer }) =>
           type === "User" && reviewer?.type === "User" && positiveInteger(reviewer.id) && reviewer.id !== operator.id))) {

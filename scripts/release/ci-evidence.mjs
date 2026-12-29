@@ -106,18 +106,33 @@ export function requireSameEvidence(evidence, { attempt, digest }) {
 // github.ref_protected can be true for unrelated rules. Check the effective
 // main rules and the environment separately, including the allowed ref type.
 export async function requireReleaseControls(read) {
-  const rules = await read("/rules/branches/main");
-  if (!Array.isArray(rules) || !["deletion", "non_fast_forward"].every((type) =>
+  requireMainControls(await read("/rules/branches/main"));
+  return requireReleaseEnvironment(read);
+}
+
+export function requireMainControls(rules) {
+  if (!Array.isArray(rules) || rules.some((rule) => typeof rule?.type !== "string") ||
+      !["deletion", "non_fast_forward"].every((type) =>
     rules.some((rule) => rule.type === type))) {
     throw new Error("main must be protected against deletion and force pushes");
   }
   const checks = rules.filter((rule) => rule.type === "required_status_checks" &&
-    rule.parameters?.strict_required_status_checks_policy === true)
-    .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
+    rule.parameters?.strict_required_status_checks_policy === true &&
+    Array.isArray(rule.parameters.required_status_checks))
+    .flatMap((rule) => rule.parameters.required_status_checks);
   if (!["validate", "browser"].every((name) =>
-    checks.some((check) => check.context === name && check.integration_id === ACTIONS_APP))) {
+    checks.some((check) => check?.context === name && check.integration_id === ACTIONS_APP))) {
     throw new Error("main must require validate and browser from GitHub Actions");
   }
+  if (!rules.some(({ type, parameters }) => type === "pull_request" &&
+      Number.isSafeInteger(parameters?.required_approving_review_count) &&
+      parameters.required_approving_review_count > 0 &&
+      parameters.require_code_owner_review === true && parameters.dismiss_stale_reviews_on_push === true)) {
+    throw new Error("main must require pull requests with at least one approval, code owner review and stale review dismissal.");
+  }
+}
+
+export async function requireReleaseEnvironment(read) {
   const endpoint = "/environments/production-release";
   const env = await read(endpoint);
   if (env?.name !== "production-release" || !Number.isSafeInteger(env.id) || env.id <= 0 ||

@@ -70,8 +70,10 @@ describe("release command entry points", () => {
 
   it.each([
     [], ["files", "a".repeat(40)], ["files", "main", "c".repeat(64)],
-    ["files", "a".repeat(40), "C".repeat(64)], ["files", "a".repeat(40), "c".repeat(64), "--extra"],
-  ])("requires all three exact pre-signing arguments (case %#)", async (...args) => {
+    ["files", "a".repeat(40), "C".repeat(64), "d".repeat(64)], ["files", "a".repeat(40), "c".repeat(64)],
+    ["files", "a".repeat(40), "c".repeat(64), "D".repeat(64)],
+    ["files", "a".repeat(40), "c".repeat(64), "d".repeat(64), "--extra"],
+  ])("requires all four exact pre-signing arguments (case %#)", async (...args) => {
     await expect(invoke("verify-unsigned-set", ...args)).rejects.toMatchObject({
       code: 2, stderr: expect.stringContaining("usage: node scripts/release/verify-unsigned-set.mjs"),
     });

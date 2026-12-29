@@ -72,7 +72,7 @@ when no final JSON exists. A fresh dispatch needs a fresh approval.
 | Candidate | Version, commit, UTC date, exact run URLs and attempts, approved and evidence checksums |
 | Results | Passed, failed, skipped and retried counts by suite, device coverage, first camera starts, stalls, recoveries and exhausted starts |
 | Exceptions | Failed step, sanitized reason, disposition, replacement run and unresolved limits |
-| Independent checks | Environment approval reference, both maintainers’ separate signoffs, offline comparison results, bundle checks and draft download checks |
+| Independent checks | Environment approval reference, both maintainers’ separate signoffs, manifest digest and record from the rebuild outside GitHub, offline comparison results, bundle checks and draft download checks |
 | Retention | Location of both independent copies and date each was read back |
 
 Use role and approval references. Exclude personal identifiers, scan data,
@@ -135,6 +135,22 @@ browsers. Sampled process-tree RSS can miss peaks or count shared pages
 twice. Record unavailable samples as unknown. Neither this benchmark nor
 the synthetic camera stream establishes performance on a phone.
 
+### Resolve accessibility evidence
+
+Collect each `axe-*.json` file in the browser evidence artifacts by run, shard, project and attempt. Each file names the screen and every incomplete rule, impact and affected node in order. A location uses only element positions in the test document. A null location requires reproducing the view. The scans retain no HTML, attribute values, axe messages or page text in these files. Preserve the distinction between an empty list and missing evidence.
+
+Repeat each flagged state on the candidate and record a decision, measurement or manual test, reviewer and any required fix for every item. Check actual foreground and background colors for SVG markers and overlays. Confirm that the camera preview has no audio. Retain results before artifact expiry. Unresolved findings, missing states and untested assistive technologies remain open even if CI passes.
+
+## People and device behavior
+
+Run the [moderated comprehension study](COMPREHENSION_STUDY.md) before signing. Freeze the protocol, sample and scoring thresholds before recruitment. Keep aggregate counts per case, the final first-site definition score and any stop condition with the candidate record. Repeating the scans automatically cannot establish comprehension.
+
+Check the following on each supported physical device in a tab and as an installed app, including VoiceOver and TalkBack where applicable.
+
+- Use Android system Back and browser Back, and iOS navigation gestures where available, from a result, the chooser, confirmation and help. Record whether they dismiss, navigate away, hide or close the app. Verify the on-screen exit is reachable. Returning must never open a destination, restore an approval or reveal a private field. The app adds no per-scan history entries. Treat an accidental loss of a review as a usability finding.
+- Return after hiding a finished result with a field revealed. Interrupt a release query and a reader check separately on a controlled fixture. Verify that an inconclusive check preserves the masked result with actions disabled, retry restores only a verified review, and **Clear result** releases the tab for update. Verify a positive identity mismatch discards the work even when another worker is silent. Background the chooser and verify its explanation on return. Selecting one code must discard the rest.
+- Force an incomplete second image check and a conflicting read. A detected code must remain unconfirmed without exposing content. Check the crop instruction, retry a clear example and check the result. Repeat a legacy submission against a new-origin controlled fixture. Expect a local 410 without file handling or a network POST.
+
 ## Physical photo checks
 
 1. On iPhone, test Safari and Brave tabs and the Home Screen app separately.
@@ -196,6 +212,7 @@ exact environment, observed behavior, evidence location and reviewer.
 | Accessibility | Check keyboard-only navigation and focus after recovery, VoiceOver on Apple platforms, TalkBack on Android and a desktop screen reader. Try zoom, narrow reflow, text spacing, light and dark themes, forced colors and reduced motion. Check announcements, masked fields and cancellation. |
 | Privacy | Independently observe browser, OS resolver and network traffic. First verify that the observer detects a controlled lookup. Inspect synthetic codes through confirmation without opening them. No destination connection or lookup should occur. Check for intermediate live links, clipboard changes and persistent scan data. Record any observer blind spots. |
 | Updates | Delay first claim past 30 seconds during a scan. Check that a matching release preserves work through verification. A mismatched decoder must receive no scan input. Keep a selection, camera or review open in another tab during an interrupted update. Verify deferral, accurate readiness, eventual activation and cold offline recovery. |
+| Incident response | Verify account protections, recovery custody and the independent status channel. Rehearse lost signing media, an urgent fix with an unrelated high-severity advisory, expired data, and alerts for a missed scheduled readback. Record both recipients and test the recovery notice. |
 | Deployment and recovery | Compare both rebuilt sets, signed files, downloaded draft, preview and live responses with the approved manifest. Exercise the documented failure path, worker recovery and watchdog under operator supervision. Record the exact deployment IDs, timings and verified recovery state. |
 | Native reader | Run the [Linux source comparison](../DEPENDENCIES.md#rebuild-the-reader-from-source) on the candidate. Match the output to the WebAssembly hash in the inventory, the installed reader and the extracted distribution. Retain the revisions, tool versions, run URL and digest. |
 

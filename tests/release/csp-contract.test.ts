@@ -154,6 +154,35 @@ describe("exact CSP release contract", () => {
     }
   });
 
+  it("keeps noindex bound to Pages on every build independently of the document identity", async () => {
+    const rules = parseHeaderRules(generatedHeaders);
+    for (const route of ["/", "/sw.js", "/assets/app-abcdefgh.js"]) {
+      expect(expectedHeadersForPath(rules, route, "https://qrwarden.pages.dev").get("x-robots-tag")).toBe("noindex");
+      expect(expectedHeadersForPath(rules, route, "https://signed.example").has("x-robots-tag")).toBe(false);
+      expect(expectedHeadersForPath(rules, route).has("x-robots-tag")).toBe(false);
+    }
+    const root = await createDistFixture();
+    try {
+      await writeFile(path.join(root, "dist/_headers"), generatedHeaders.replace(
+        "https://qrwarden.pages.dev/*\n  X-Robots-Tag: noindex\n", "",
+      ));
+      const result = runVerifyDist(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Pages host must retain its noindex rule");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    "https://other.example/*\n  X-Robots-Tag: noindex", "/*\n  X-Robots-Tag: noindex",
+    "https://qrwarden.pages.dev/*\n  X-Robots-Tag: index", "https://qrwarden.pages.dev/*\n  ! NEL",
+    "https://qrwarden.pages.dev/*\n  X-Robots-Tag: noindex\n  Content-Type: image/png",
+    "https://qrwarden.pages.dev/*\n  X-Robots-Tag: noindex\nhttps://qrwarden.pages.dev/*\n  X-Robots-Tag: noindex",
+  ])("refuses unsupported host-specific rules and ambiguous indexing policy (%#)", (headers) => {
+    expect(() => parseHeaderRules(headers)).toThrow();
+  });
+
   it.each([
     ["an external connection target", "connect-src 'none'", "connect-src https://telemetry.example"],
     ["inline styles", "style-src 'self'", "style-src 'self' 'unsafe-inline'"],

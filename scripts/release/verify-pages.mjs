@@ -10,11 +10,13 @@ import {
   MainPushInProgress, readTestedDistribution, requireMainHead, requireSameEvidence,
 } from "./ci-evidence.mjs";
 import { generateDistFilesManifest } from "./generate-dist-files-manifest.mjs";
+import { PAGES_ORIGIN } from "./header-rules.mjs";
 import { github } from "./pages-ci.mjs";
 import { assertCommit, isReleaseCommand, sha256 } from "./release-contract.mjs";
-import { buildRequestHeaders, loadLiveProbes, verifyProbeResponse } from "./verify-cloudflare-live.mjs";
+import {
+  buildRequestHeaders, describeReleaseMarker, loadLiveProbes, ReleaseMarkerMismatch, verifyProbeResponse,
+} from "./verify-cloudflare-live.mjs";
 
-const ORIGIN = "https://qrwarden.pages.dev";
 const READBACK_EVENTS = ["workflow_run", "schedule"];
 
 // Runs before npm install using only Node built-ins, and again after the
@@ -90,7 +92,7 @@ export function pagesProbes(probes) {
 }
 
 async function request(pathname) {
-  return fetch(ORIGIN + pathname, {
+  return fetch(PAGES_ORIGIN + pathname, {
     headers: buildRequestHeaders(),
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
@@ -98,24 +100,40 @@ async function request(pathname) {
 }
 
 export async function verifyPagesDeployment({
-  probes, expectedRelease, get = request, attempts = 1, pause = delay,
+  probes, expectedRelease, get = request, attempts = 1, pause = delay, afterPush = false,
+  warn = (message) => process.stderr.write(`::warning::${message}\n`),
 }) {
-  // Retry only a previous deployment. Once the target revision is visible a
-  // mixed tree, a fallback document or a wrong header is a hard failure.
   for (let attempt = 1; ; attempt++) {
     const root = await get("/");
     await root.body?.cancel();
     if (root.status !== 200) throw new Error(`Pages root returned ${root.status}`);
-    if (root.headers.get("x-qrwarden-release") === expectedRelease) break;
-    if (attempt >= attempts) throw new Error(`Pages is not serving ${expectedRelease}`);
+    const { valid, observed } = describeReleaseMarker(root.headers.get("x-qrwarden-release"));
+    if (observed === expectedRelease) break;
+    if (!valid || attempt >= attempts) {
+      throw new Error(`Pages is not serving ${expectedRelease} (observed ${observed})`);
+    }
     await pause(15_000);
   }
   const routes = pagesProbes(probes);
-  let reportingCount = 0;
-  for (const probe of routes) {
-    if (await verifyPagesResponse(probe, await get(probe.pathname))) reportingCount++;
+  // During publication one edge may lag on an otherwise identical asset.
+  // Never combine passing routes from different sweeps. A wrong body, a
+  // second mismatch or a problem with the root fails immediately.
+  for (let sweep = 0; ; sweep++) {
+    let drift;
+    let reportingCount = 0;
+    for (const probe of routes) {
+      try {
+        if (await verifyPagesResponse(probe, await get(probe.pathname))) reportingCount++;
+      } catch (error) {
+        if (!afterPush || sweep !== 0 || drift || probe.pathname === "/" || !probe.expectedBody ||
+            !(error instanceof ReleaseMarkerMismatch) || !error.validMarker) throw error;
+        drift = error;
+      }
+    }
+    if (!drift) return { routes: routes.length, reportingCount };
+    warn(`${drift.message}. Rechecking every route in 15 seconds.`);
+    await pause(15_000);
   }
-  return { routes: routes.length, reportingCount };
 }
 
 async function main() {
@@ -133,9 +151,10 @@ async function main() {
   const files = { distDirectory: path.join(root, "dist"), contractFile: path.join(root, "release/artifact-contract.json") };
   const manifest = await generateDistFilesManifest(files);
   if (sha256(manifest) !== evidence.digest) throw new Error("local dist differs from push CI");
-  const probes = await loadLiveProbes({ ...files, expectedRelease, expectedManifestSha256: evidence.digest });
+  const probes = await loadLiveProbes({ ...files, origin: PAGES_ORIGIN, expectedRelease, expectedManifestSha256: evidence.digest });
   const { routes, reportingCount } = await verifyPagesDeployment({
     probes, expectedRelease, attempts: READBACK_EVENTS.includes(process.env.GITHUB_EVENT_NAME) ? 33 : 1,
+    afterPush: process.env.GITHUB_EVENT_NAME === "workflow_run",
   });
   requireSameEvidence(await readTestedDistribution(commit, github), evidence);
   process.stdout.write(`Verified ${routes} development routes at ${expectedRelease}, CI ${evidence.attempt}, ${evidence.digest}\n`);

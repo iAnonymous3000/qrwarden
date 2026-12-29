@@ -134,6 +134,7 @@ export async function loadLiveProbes({
   contractFile,
   expectedRelease,
   expectedManifestSha256,
+  origin = undefined,
 }) {
   const release = assertExpectedRelease(expectedRelease);
   const dist = path.resolve(distDirectory);
@@ -175,7 +176,7 @@ export async function loadLiveProbes({
     if (rule.kind === "dist-control") continue;
     const pathname = publicUrl(relative, rule.canonicalUrlRule);
     if (pathname === null) throw new Error(`missing public route for ${relative}`);
-    const headers = expectedHeadersForPath(headerRules, pathname);
+    const headers = expectedHeadersForPath(headerRules, pathname, origin);
     if (rule.releaseMarker === true && headers.get("x-qrwarden-release") !== release) {
       throw new Error(`release marker for ${pathname} differs from ${release}`);
     }
@@ -306,6 +307,20 @@ function invalidMissingHeaders(probe, headers) {
       .some((name) => permitsCaching(headers.get(name)));
 }
 
+// The marker is remote input. Never echo arbitrary header contents into CI logs.
+export function describeReleaseMarker(value) {
+  const valid = typeof value === "string" && /^v(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}\+[a-f0-9]{40}$/u.test(value);
+  return { valid, observed: valid ? value : value === null ? "missing" : "unrecognized" };
+}
+
+export class ReleaseMarkerMismatch extends Error {
+  constructor(pathname, actual, expected) {
+    const { valid, observed } = describeReleaseMarker(actual);
+    super(`${pathname} returned an unexpected x-qrwarden-release header (observed ${observed}, expected ${expected})`);
+    this.validMarker = valid;
+  }
+}
+
 export async function verifyProbeResponse({ probe, response }) {
   if (response.status !== probe.expectedStatus) {
     throw new Error(`${probe.pathname} returned ${response.status}, expected ${probe.expectedStatus}`);
@@ -325,9 +340,16 @@ export async function verifyProbeResponse({ probe, response }) {
       throw new Error(`${probe.pathname} returned an unexpected Content-Type`);
     }
   }
+  let markerMismatch;
   for (const [name, expected] of probe.expectedHeaders ?? []) {
     const actual = response.headers.get(name);
     if (normalizeHeaderValue(actual ?? "") !== expected) {
+      // Distinguish isolated marker drift only after checking every other
+      // property, including the exact body. Signed verification rejects both.
+      if (name === "x-qrwarden-release") {
+        markerMismatch = new ReleaseMarkerMismatch(probe.pathname, actual, expected);
+        continue;
+      }
       throw new Error(`${probe.pathname} returned an unexpected ${name} header`);
     }
   }
@@ -353,6 +375,7 @@ export async function verifyProbeResponse({ probe, response }) {
   } else {
     await readBoundedBody(response, MAX_FAILURE_BODY_BYTES, probe.pathname);
   }
+  if (markerMismatch) throw markerMismatch;
 }
 
 export async function verifyCloudflareLive({

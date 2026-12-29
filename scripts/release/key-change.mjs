@@ -3,20 +3,21 @@ import path from "node:path";
 import { readKeyInput } from "../validate-key-input.mjs";
 import { readRegularFile } from "./dist-archive.mjs";
 import {
-  assertCommit, assertReleaseVersion, isReleaseCommand, optionsFromArgs, sha256, stableJson,
+  assertCommit, assertReleaseVersion, isReleaseCommand, optionsFromArgs, parseHashManifest, sha256, stableJson,
 } from "./release-contract.mjs";
 import { checkKeyFile, KEY_FILE, releaseKeyOwner, signingFromPublicKey } from "./release-identity.mjs";
 import { bareMinisignKey, parseSignature, verifiedMinisign } from "./verify-signed-set.mjs";
-import { verifyUnsignedSet } from "./verify-unsigned-set.mjs";
+import { requireIndependentRebuild, verifyUnsignedSet } from "./verify-unsigned-set.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const flags = new Set([
   "--input", "--directory", "--commit", "--release-directory", "--archive-sha256", "--prior-public-key",
+  "--rebuilt-dist-sha256",
 ]);
 const usage = "usage: node scripts/release/key-change.mjs generate|verify transition|recovery " +
   "--input <approved.json> --directory <companion> --commit <40hex> --release-directory <ordinary> " +
-  "--archive-sha256 <approved-64hex> --prior-public-key <independent.pub>";
+  "--archive-sha256 <approved-64hex> --rebuilt-dist-sha256 <rebuilt-64hex> --prior-public-key <independent.pub>";
 
 async function readText(file) {
   return utf8.decode(await readRegularFile(file, 64 * 1024));
@@ -61,16 +62,23 @@ async function expectedChange(command, kind, options) {
 
   const manifest = `qrwarden-${version}-archive.sha256`;
   const approved = options["--archive-sha256"];
+  const rebuiltDistSha256 = options["--rebuilt-dist-sha256"];
   const ordinary = path.resolve(options["--release-directory"]);
   if (command === "generate") {
-    await verifyUnsignedSet({ directory: ordinary, version, commit, approvedManifestSha256: approved });
+    await verifyUnsignedSet({ directory: ordinary, version, commit, approvedManifestSha256: approved, rebuiltDistSha256 });
   } else {
     // The ordinary set now has four signatures and its own required verifier.
     // Verify the companion's binding to the same independently approved manifest.
     if (!(await lstat(ordinary)).isDirectory()) throw new Error("expected an ordinary release directory");
-    if (!/^[a-f0-9]{64}$/u.test(approved) ||
-        sha256(await readRegularFile(path.join(ordinary, manifest), 64 * 1024)) !== approved) {
+    const archiveBytes = await readRegularFile(path.join(ordinary, manifest), 64 * 1024);
+    if (!/^[a-f0-9]{64}$/u.test(approved) || sha256(archiveBytes) !== approved) {
       throw new Error("ordinary archive manifest differs from the independently approved SHA-256");
+    }
+    const distName = `qrwarden-${version}-dist-files.sha256`;
+    requireIndependentRebuild(await readRegularFile(path.join(ordinary, distName), 64 * 1024), rebuiltDistSha256);
+    const distEntry = parseHashManifest(utf8.decode(archiveBytes)).find(({ name }) => name === distName);
+    if (distEntry?.digest !== rebuiltDistSha256) {
+      throw new Error("approved archive manifest does not cover the independent rebuild");
     }
   }
   const file = `qrwarden-${version}-key-${kind}.json`;

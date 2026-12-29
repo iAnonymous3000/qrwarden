@@ -13,7 +13,7 @@ import { publicUrl } from "./release/generate-dist-files-manifest.mjs";
 import { runtimeNotices } from "./release/generate-license-report.mjs";
 import { READER_WASM_SHA256 } from "./release/reader-inventory.mjs";
 import { checkKeyFile } from "./release/release-identity.mjs";
-import { documentPolicyMeta, expectedCspForClass } from "./release/header-rules.mjs";
+import { documentPolicyMeta, expectedCspForClass, PAGES_ORIGIN } from "./release/header-rules.mjs";
 
 const DIST = path.resolve("dist");
 const commit = process.env.QRWARDEN_COMMIT ?? "0".repeat(40);
@@ -167,6 +167,9 @@ const headers = `/*
   Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: ${permissions}
   X-QRWarden-Release: ${releaseId}
+
+${PAGES_ORIGIN}/*
+  X-Robots-Tag: noindex
 
 ${documentHeaders}
 

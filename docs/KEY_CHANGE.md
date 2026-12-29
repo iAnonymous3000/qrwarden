@@ -24,6 +24,16 @@ release.
 Resolve any uncertainty about custody, chronology, authority, DNS or the
 incident before proceeding. These tools cannot establish those facts.
 
+## Lost key or unavailable backup
+
+Freeze signing and promotions. Have both maintainers compare the last trusted release, custody log, offline public key and DNS record. Record the loss time, affected media, people who had access and evidence about exposure privately. If any copy is missing from custody or unauthorized access cannot be ruled out, start emergency recovery immediately.
+
+If the original was demonstrably destroyed or unreadable and custody never lapsed, restore only from an authenticated offline backup under two-person supervision. Confirm it matches the pinned public key with a disposable offline signing test on non-release text. Re-establish protected backup custody, document the test and repeat the ordinary ceremony. Never copy a private key into the checkout or a networked recovery machine.
+
+Without a verified recovery copy, treat the old key as permanently unavailable. Use the emergency successor-only procedure above. Identify the retired public fingerprint in the existing `compromised-key-sha256` field. The permanent incident notice must distinguish loss from evidence of misuse, explain the last trusted release and direct readers to an independently confirmed successor. No old-key signature can authorize this change. If a lost copy resurfaces, quarantine it and reassess exposure. Do not return it to service.
+
+Before launch, walk through one destroyed device with a trusted backup and one missing device without a backup. Have the two maintainers independently identify the release freeze, evidence, announcement, allowed signer and DNS outcome. Record the results without real private material.
+
 ## Prepare the approved inputs
 
 Work offline in a clean, independently trusted checkout of the approved
@@ -44,7 +54,7 @@ the SHA-256 of its complete decoded 42-byte blob. The input's absolute
 `dns-owner` ends in a dot. The corresponding release constant omits that dot.
 
 In a dedicated shell set `RELEASE_COMMIT` (40 lowercase hex characters),
-`APPROVED_ARCHIVE_SHA256` and `VERIFIED_MINISIGN_SHA256` (64 lowercase hex
+`APPROVED_ARCHIVE_SHA256`, `REBUILT_DIST_SHA256` from the [separate rebuild](../REPRODUCIBLE_BUILDS.md#independent-rebuild-before-signing) and `VERIFIED_MINISIGN_SHA256` (64 lowercase hex
 characters each) from those independent records. The last digest pins the
 **executable**. Adapt the local paths below. Select `KIND=recovery` only under
 the recovery procedure.
@@ -61,6 +71,7 @@ qrwarden_key_change() {
   node scripts/release/key-change.mjs "$1" "$KIND" \
     --input "$APPROVAL/key-change.json" --prior-public-key "$APPROVAL/prior.pub" \
     --commit "$RELEASE_COMMIT" --archive-sha256 "$APPROVED_ARCHIVE_SHA256" \
+    --rebuilt-dist-sha256 "$REBUILT_DIST_SHA256" \
     --release-directory "$ORDINARY" --directory "$COMPANION"
 }
 
@@ -75,7 +86,7 @@ before either key is used. The parent of `COMPANION` must already exist,
 and the companion directory must be new and outside `ORDINARY`.
 
 ```sh
-node scripts/release/verify-unsigned-set.mjs "$ORDINARY" "$RELEASE_COMMIT" "$APPROVED_ARCHIVE_SHA256"
+node scripts/release/verify-unsigned-set.mjs "$ORDINARY" "$RELEASE_COMMIT" "$APPROVED_ARCHIVE_SHA256" "$REBUILT_DIST_SHA256"
 qrwarden_key_change generate
 ```
 

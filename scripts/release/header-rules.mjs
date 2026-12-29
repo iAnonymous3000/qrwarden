@@ -4,6 +4,11 @@ export const REPORTING_HEADER_NAMES = Object.freeze([
   "reporting-endpoints",
 ]);
 
+// Pages and Workers consume the same distribution. Only this one absolute
+// rule is supported, solely to keep the unsigned origin out of search.
+export const PAGES_ORIGIN = "https://qrwarden.pages.dev";
+const pagesPattern = PAGES_ORIGIN + "/*";
+
 export function normalizeHeaderValue(value) {
   return value.trim().replace(/[\t ]+/gu, " ");
 }
@@ -68,7 +73,7 @@ export function parseHeaderRules(source) {
   for (const [index, line] of source.split("\n").entries()) {
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
     if (!/^\s/u.test(line)) {
-      if (!/^\/(?:[A-Za-z0-9._~-]+\/)*(?:[A-Za-z0-9._~-]+|\*[A-Za-z0-9._~-]*)?$/u.test(line)) {
+      if (line !== pagesPattern && !/^\/(?:[A-Za-z0-9._~-]+\/)*(?:[A-Za-z0-9._~-]+|\*[A-Za-z0-9._~-]*)?$/u.test(line)) {
         throw new Error(`unsupported _headers route at line ${index + 1}`);
       }
       current = { pattern: line, headers: [], detachments: [] };
@@ -117,6 +122,12 @@ export function parseHeaderRules(source) {
   if (rules.length === 0) {
     throw new Error("_headers must contain at least one rule");
   }
+  const scoped = rules.filter((rule) => rule.pattern === pagesPattern);
+  if (scoped.length > 1 || scoped.some(({ headers, detachments }) =>
+    detachments.length || headers.length !== 1 || headers[0][0] !== "x-robots-tag" || headers[0][1] !== "noindex") ||
+    rules.some(({ pattern, headers }) => pattern !== pagesPattern && headers.some(([name]) => name === "x-robots-tag"))) {
+    throw new Error("only a single Pages-specific X-Robots-Tag: noindex rule is supported");
+  }
   return rules;
 }
 
@@ -134,10 +145,10 @@ function routeMatches(pattern, pathname) {
 }
 
 /** Resolves one response's effective headers and rejects ambiguous values. */
-export function expectedHeadersForPath(rules, pathname) {
+export function expectedHeadersForPath(rules, pathname, origin = undefined) {
   const headers = new Map();
   for (const rule of rules) {
-    if (!routeMatches(rule.pattern, pathname)) continue;
+    if (rule.pattern === pagesPattern ? origin !== PAGES_ORIGIN : !routeMatches(rule.pattern, pathname)) continue;
     // A narrower later rule may remove a value inherited from an earlier,
     // more pervasive match, mirroring Pages' documented detach semantics.
     for (const name of rule.detachments) {

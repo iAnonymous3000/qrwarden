@@ -44,13 +44,15 @@ At steady state, publish exactly one TXT value at `_qrwarden-release-key.<canoni
 
 Before using either signing key, both maintainers must independently check the candidate offline. Start in a clean, trusted checkout of the approved commit with the Node.js version pinned in [package.json](package.json). Confirm the version, commit, workflow run and first attempt against the [successful finalizer](RELEASE.md#candidate-gate) through an independent channel. Check the public key and fingerprint against the offline record.
 
+Before connecting the signing media, a second maintainer must build the exact approved commit on a separate system outside GitHub Actions. Follow the [independent rebuild](REPRODUCIBLE_BUILDS.md#independent-rebuild-before-signing) with a clean workspace, empty cache and the pinned tools. Carry its dist manifest digest to the offline ceremony as `REBUILT_DIST_SHA256`. Both maintainers must confirm the builder, source, procedure and recorded digest. Reusing the GitHub digest or hashing the download defeats this check.
+
 Set `RELEASE_COMMIT` to the approved 40-character commit ID and `APPROVED_ARCHIVE_SHA256` to the separately retained 64-character SHA-256 of the exact `qrwarden-X.Y.Z-archive.sha256` bytes. Both values use lowercase hexadecimal. Never derive either value from the download. Set `UNSIGNED_DIRECTORY` to the absolute path of the extracted seven-file candidate.
 
 ```sh
-node scripts/release/verify-unsigned-set.mjs "$UNSIGNED_DIRECTORY" "$RELEASE_COMMIT" "$APPROVED_ARCHIVE_SHA256"
+node scripts/release/verify-unsigned-set.mjs "$UNSIGNED_DIRECTORY" "$RELEASE_COMMIT" "$APPROVED_ARCHIVE_SHA256" "$REBUILT_DIST_SHA256"
 ```
 
-The command checks the seven regular files, the archive manifest against the independent approval and all six file hashes, the candidate identity and the dist archive contents against the dist manifest. It does not authenticate signatures. Stop on any missing evidence, discrepancy or failure. Keep the verified bytes unchanged through signing. Repeat this check if you move or recopy the candidate.
+The command checks the seven regular files, the archive manifest against the independent approval and all six file hashes, the candidate identity and the dist archive contents against the dist manifest. It requires the SHA-256 of that manifest to match the separate rebuild. The command cannot establish where a digest came from or authenticate signatures. Stop on any missing evidence, discrepancy or failure. Keep the verified bytes unchanged through signing. Repeat this check if you move or recopy the candidate.
 
 ## Signature contract
 
@@ -84,4 +86,4 @@ A second person must independently confirm the tool, inputs and result in a clea
 
 Use the [offline key-change guide](docs/KEY_CHANGE.md). The companion binds the successor key to the approved manifest, frozen commit and reviewed operator input. Keep it separate from the ordinary signed directory. Verify both inventories and reject extra or missing assets before upload and after download. Rehearse with two people before changing real keys.
 
-Planned rotation requires signatures from both keys and the 30-day DNS overlap. For emergency recovery, independently establish the last trusted tag and commit, or record `none` for both if no release can be trusted. Require successor-only signatures, a permanent incident advisory, DNSSEC replacement and approval by at least two maintainers with hardware-backed GitHub accounts. A compromised key cannot authenticate its successor. Preserve all historical releases.
+Planned rotation requires signatures from both keys and the 30-day DNS overlap. For a lost or inaccessible key, first follow the [custody check](docs/KEY_CHANGE.md#lost-key-or-unavailable-backup). For emergency recovery, independently establish the last trusted tag and commit, or record `none` for both if no release can be trusted. Require successor-only signatures, a permanent incident advisory, DNSSEC replacement and approval by at least two maintainers with hardware-backed GitHub accounts. A compromised key cannot authenticate its successor. Preserve all historical releases.

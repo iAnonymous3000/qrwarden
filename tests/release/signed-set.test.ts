@@ -139,7 +139,8 @@ const approvedManifestSha256 = sha256(Buffer.from(renderHashManifest(
     name, digest: sha256(Buffer.from(artifactContents(name))),
   })),
 )));
-const options = { version, commit, publicKey, approvedManifestSha256 } as const;
+const rebuiltDistSha256 = sha256(Buffer.from(fixture.manifest));
+const options = { version, commit, publicKey, approvedManifestSha256, rebuiltDistSha256 } as const;
 
 describe("before signing", () => {
   it("checks all seven files without accepting an unsigned set as signed", async () => {
@@ -175,6 +176,15 @@ describe("before signing", () => {
     });
     await expect(verifyUnsignedSet({ directory, ...options })).rejects.toThrow("distribution archive");
   });
+
+  it.each([undefined, "", "B".repeat(64), "1".repeat(64), approvedManifestSha256])(
+    "refuses a missing, malformed or unrelated independent rebuild even with valid GitHub approval (%#)",
+    async (rebuild) => {
+      const { directory } = await unsignedCandidate();
+      await expect(verifyUnsignedSet({ directory, ...options, rebuiltDistSha256: rebuild }))
+        .rejects.toThrow("independent rebuild outside GitHub");
+    },
+  );
 });
 
 describe("signed release set", () => {
@@ -475,11 +485,13 @@ describe("Minisign executable and process checks", () => {
     await symlink(scripts, linkedScripts, "dir");
     const invoke = promisify(execFile);
     const { directory } = await unsignedCandidate();
-    const unsigned = [path.join(linkedScripts, "verify-unsigned-set.mjs"), directory, commit, approvedManifestSha256];
+    const unsigned = [path.join(linkedScripts, "verify-unsigned-set.mjs"), directory, commit, approvedManifestSha256, rebuiltDistSha256];
     await expect(invoke(process.execPath, unsigned, { cwd: checkout })).resolves.toMatchObject({
       stdout: `verified seven unsigned files for v${version} at commit ${commit}\n`,
     });
     await expect(invoke(process.execPath, [...unsigned.slice(0, -1), "0".repeat(64)], { cwd: checkout }))
+      .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("independent rebuild") });
+    await expect(invoke(process.execPath, [...unsigned.slice(0, -2), "0".repeat(64), rebuiltDistSha256], { cwd: checkout }))
       .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("independently approved") });
     expect(await calls()).toEqual([]);
     const args = [path.join(linkedScripts, "verify-signed-set.mjs"), await candidate(), commit, approvedManifestSha256];

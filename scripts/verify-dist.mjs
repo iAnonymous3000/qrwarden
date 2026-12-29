@@ -10,6 +10,7 @@ import {
   assertExactCspForPath,
   documentPolicyMeta,
   expectedHeadersForPath,
+  PAGES_ORIGIN,
   parseHeaderRules,
   REPORTING_HEADER_NAMES,
 } from "./release/header-rules.mjs";
@@ -95,6 +96,9 @@ const shell = html.split(entryTags);
 
 const headers = await readFile(path.join(dist, "_headers"), "utf8");
 const parsedHeaderRules = parseHeaderRules(headers);
+if (expectedHeadersForPath(parsedHeaderRules, "/", PAGES_ORIGIN).get("x-robots-tag") !== "noindex") {
+  throw new Error("the unsigned Pages host must retain its noindex rule");
+}
 for (const { pattern, headers: entries } of parsedHeaderRules) {
   if (entries.some(([name, value]) =>
     name === "content-type" || (name === "cache-control" && value !== contract.cacheClasses.revalidate)

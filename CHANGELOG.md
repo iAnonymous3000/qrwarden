@@ -6,8 +6,14 @@ All notable changes to QRWarden are documented here. Release headings use exact 
 
 ### Added
 
+- Shared publishing hosts now explain who may supply a page. Likely addresses without a protocol can show their host and shortener context while staying private and inspection-only. Unfamiliar links offer a way to check independently.
+- Finished reviews can recover from inconclusive checks with sensitive fields masked and actions locked. Cleared choices and unconfirmed image detections have separate explanations.
+- Browser evidence now retains inconclusive accessibility checks by screen. The release checklist includes a moderated comprehension study and testing of interrupted reviews on real devices.
+- The signing ceremony requires an independently rebuilt distribution digest from outside GitHub. Hosted release checks enforce the required review rule. The security contact has an expiry warning and release gate.
+- Pages readback reports release markers and rechecks an isolated stale marker once after a push. An external check detects missed schedules. The unsigned origin keeps its own noindex header. The legacy share reader is disabled on new public origins.
+
 - About now gives the source revision and an offline file containing the application license, runtime licenses, reader notices and analyzer data terms. Self-hosted development builds with no revision say so.
-- A weekly and manually triggered CI comparison measures 200 WebKit scanner starts alongside 400 player controls. It counts first stalls separately from recovery and refuses incomplete trials or retries. Physical-device checks remain separate.
+- Weekly and on-demand comparisons each run 200 WebKit scanner starts alongside 400 player controls with one worker, then repeat with two workers. They count initial stalls separately from recovery and refuse incomplete trials or retries. Physical-device checks remain separate.
 - The unsigned build identifies itself on the scanner and in About. Builds with a development revision or incomplete signing or DNS identity ask search engines to skip indexing. The installation guide covers a future move to a new hostname.
 - Release verification binds the Git signature to a reviewed maintainer key. The inventory now records the compiled reader and its native inputs. The workflow emits a separate record of both runs and the seven file hashes. A read-only production command checks a verified distribution against the public service.
 - The release workflow checks a recorded independent approval and rejects reruns. It compares both source archives with the approved Git tree and isolates the jobs that attest the files. The unsigned set and signed downloads require the independently retained archive manifest digest. New operator checks cover repository settings and separately verified key changes.

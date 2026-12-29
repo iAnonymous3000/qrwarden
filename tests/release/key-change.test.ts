@@ -179,6 +179,7 @@ else {
   const options = [
     "--directory", directory, "--input", inputFile, "--commit", commit, "--release-directory", ordinary,
     "--archive-sha256", hash(manifest), "--prior-public-key", priorFile,
+    "--rebuilt-dist-sha256", hash(reader.manifest),
   ];
   const cli = (command: string, flags = options, env: Record<string, string> = {}) =>
     run(process.execPath, [path.join(scripts, "key-change.mjs"), command, kind, ...flags], {
@@ -204,7 +205,26 @@ async function rejects(command: Promise<unknown>, reason: string) {
   await expect(command).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(reason) });
 }
 
+it.each(["transition", "recovery"] as const)("requires matching independent dist evidence through %s", async (kind) => {
+  const { cli, options, stage, calls } = await fixture(kind);
+  const wrong = options.map((value) => value === hash(reader.manifest) ? hash("different") : value);
+  await rejects(cli("generate", wrong), "independent rebuild");
+  await stage();
+  await rejects(cli("verify", wrong), "independent rebuild");
+  expect(await calls()).toEqual([]);
+});
+
 describe("offline key change companion CLI", () => {
+  it.each(["transition", "recovery"] as const)("rejects a matching rebuild from a different %s candidate", async (kind) => {
+    const { cli, options, stage, ordinary, calls } = await fixture(kind);
+    await stage();
+    const other = reader.manifest.replace(/^[a-f0-9]{64}/u, hash("different headers"));
+    await writeFile(path.join(ordinary, "qrwarden-2.0.0-dist-files.sha256"), other);
+    const mixed = options.map((value) => value === hash(reader.manifest) ? hash(other) : value);
+    await rejects(cli("verify", mixed), "approved archive manifest does not cover the independent rebuild");
+    expect(await calls()).toEqual([]);
+  });
+
   it.each(["transition", "recovery"] as const)("checks the unsigned set before generating a %s", async (kind) => {
     const { cli, ordinary, directory, calls } = await fixture(kind);
     const name = "qrwarden-2.0.0-source.tar.gz";

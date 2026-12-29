@@ -21,12 +21,15 @@ vi.mock("node:child_process", () => ({
 
 function fixture() {
   const checks = ["validate", "browser"].map((context) => ({ context, integration_id: 15368 }));
+  const status = { required_status_checks: checks, strict_required_status_checks_policy: true };
+  const review = {
+    required_approving_review_count: 1, require_code_owner_review: true, dismiss_stale_reviews_on_push: true,
+  };
   const rules = [
     { type: "deletion" },
     { type: "non_fast_forward" },
-    { type: "required_status_checks", parameters: {
-      required_status_checks: checks, strict_required_status_checks_policy: true,
-    } },
+    { type: "required_status_checks", parameters: status },
+    { type: "pull_request", parameters: review },
   ];
   const reviewer = {
     type: "required_reviewers",
@@ -48,7 +51,7 @@ function fixture() {
     ["/environments/production-release/deployment-branch-policies?per_page=100", policies],
   ]);
   return {
-    rules, checks, environment, reviewer, policies, branch, data,
+    rules, status, review, checks, environment, reviewer, policies, branch, data,
     check: () => requireReleaseControls(async (endpoint: string) => data.get(endpoint)),
   };
 }
@@ -210,16 +213,33 @@ describe("effective GitHub release controls", () => {
     await expect(fixture().check()).resolves.toMatchObject({ id: 1234, name: "production-release" });
   });
 
-  it.each(["deletion", "non_fast_forward", "required_status_checks"])("requires the %s rule", async (type) => {
+  it.each(["deletion", "non_fast_forward", "required_status_checks", "pull_request"])("requires the %s rule", async (type) => {
     const { rules, check } = fixture();
     rules.splice(rules.findIndex((rule) => rule.type === type), 1);
     await expect(check()).rejects.toThrow("main must");
   });
 
   it("requires strict CI checks", async () => {
-    const { rules, check } = fixture();
-    rules[2]!.parameters!.strict_required_status_checks_policy = false;
+    const { status, check } = fixture();
+    status.strict_required_status_checks_policy = false;
     await expect(check()).rejects.toThrow("GitHub Actions");
+  });
+
+  it.each([
+    { required_approving_review_count: 0 }, { required_approving_review_count: "1" },
+    { required_approving_review_count: 1.5 }, { required_approving_review_count: null },
+    { require_code_owner_review: false }, { dismiss_stale_reviews_on_push: false },
+  ])("checks the effective main review policy on the runner (%j)", async (change) => {
+    const { review, check } = fixture();
+    Object.assign(review, change);
+    await expect(check()).rejects.toThrow("pull requests");
+  });
+
+  it("requires one complete review rule even when other partial rules exist", async () => {
+    const { rules, review, check } = fixture();
+    rules.push({ type: "pull_request", parameters: { ...review, require_code_owner_review: false } });
+    review.dismiss_stale_reviews_on_push = false;
+    await expect(check()).rejects.toThrow("pull requests");
   });
 
   it.each(["validate", "browser"])("requires the GitHub Actions identity for %s", async (context) => {

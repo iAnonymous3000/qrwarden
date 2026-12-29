@@ -9,7 +9,17 @@ A push to `main` starts GitHub Actions and a Pages build. The public development
 3. Missing evidence, skipped or failed jobs, a superseded revision, a changed attempt or a digest mismatch blocks publication. Both the shipped tree and toolchain must pass the high-severity advisory checks.
 4. [Development readback](../.github/workflows/pages-readback.yml) runs after successful push CI. It rebuilds the exact main revision with the Pages install policy, compares the digest with all four [browser jobs](../CONTRIBUTING.md#reproduce-a-ci-browser-job) and waits up to eight minutes for the new release header. It checks every public file, the HTML redirects, `/_headers`, absent source maps, missing scripts, styles, WASM and nested routes. A missing asset must return the verified inert 404 document with `Cache-Control: no-store`. This is a check after publication. A failure requires investigation and, if needed, rollback. For a local recheck on the current clean `main`, export `QRWARDEN_COMMIT="$(git rev-parse HEAD)"`, run `npm run build` and then `npm run verify:pages`.
 
+Pages serves one [host-specific header](https://developers.cloudflare.com/pages/configuration/headers/) on `https://qrwarden.pages.dev/*`. The build and readback require `X-Robots-Tag: noindex` there even after release identity is configured. [Workers supports the same host syntax](https://developers.cloudflare.com/workers/static-assets/headers/). The files stay identical across hosts. This is a request to crawlers, never an access restriction.
+
+The initial root poll waits only for a well-formed prior release ID. If the post-push sweep then finds a single different, well-formed release header on a non-root file with otherwise exact bytes and policy, it warns with the two release IDs, waits 15 seconds and repeats **all** routes once. A second discrepancy, drift at the root, a bad body or policy, a network error or an invalid marker fails. Scheduled, manual and signed checks never retry a mixed sweep. Unknown header contents are withheld from logs. Investigate repeated transient warnings even when the second sweep passes.
+
 The same readback runs at 00:17, 06:17, 12:17 and 18:17 UTC. Checks for one commit run in sequence. Before installing dependencies, a scheduled run can wait through 16 one-minute polls for that exact push to finish CI. Both triggers require the same CI attempt and digest before and after the rebuild and after the live checks. Missing or failed CI, a stale deployment or a mismatch fails the check. Monitor [the workflow history](https://github.com/iAnonymous3000/qrwarden/actions/workflows/pages-readback.yml) for failures and missed runs. [GitHub can delay or drop schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) and disables them after 60 days of inactivity in a public repository. Investigate a gap, recheck locally and re-enable the workflow if needed. This samples the development site from one runner. Signed deployments require the separate watchdog below.
+
+### Detect a missing schedule
+
+From a separate provider, use a reviewed checkout and the pinned Node.js runtime to run `node scripts/release/check-pages-monitor.mjs` every 30 minutes. It needs no credentials or dependencies. Allow public GitHub API reads. Set a two-minute timeout. Route a nonzero exit or 65 minutes without a completed invocation to both operators through an independently administered alert channel. Configure the scheduler and recipients outside this repository. This command does not send alerts by itself.
+
+The monitor requires an active workflow, a successful scheduled main run created within eight hours and the matching readback job, attempt and all required steps. While the newest run is pending, the preceding success must still be fresh. A rerun cannot refresh an old creation time. A new installation stays unverified until its first scheduled success. To commission it, exercise a stale run, a failed job and a stopped external scheduler. Confirm both recipients see each failure and the recovery. A recent GitHub run alone cannot establish the current state of the live files.
 
 The unsigned host uses permanent HTML redirects. Its observed Cloudflare failure-reporting policy is [disclosed](../PRIVACY.md#network-traffic) and checked separately. The signed Workers verifier still rejects any reporting endpoint. Before relying on the deployment gate, confirm the build command, branch controls, project access, deployment permissions and pin in the account. Public responses alone cannot prove those settings.
 
@@ -23,6 +33,10 @@ The unsigned host uses permanent HTML redirects. Its observed Cloudflare failure
 echo '<digest>  scripts/release/pages-ci.mjs' | sha256sum -c - && node scripts/release/pages-ci.mjs
 ```
 
+### Changes to the pinned build command
+
+The checked-in gate currently stops on the first unavailable GitHub response. Keep the deployed build command and the exact bytes of `scripts/release/pages-ci.mjs` in sync. For the proposed one-retry change, independently test a transient error, two failures, rate limits, redirects and bad evidence on the reviewed revision. During a short deployment freeze, record the previous command, confirm no build is in flight, set the reviewed new digest and merge only that revision. Check the build log, revision and every served file. On failure restore a matched script and command pair under review. Never drop the digest check to get a build through.
+
 ### If an update is blocked
 
 Check the Pages log and the matching GitHub push run. The script polls once a minute for up to 16 minutes to leave time for the build within the [Pages time limit](https://developers.cloudflare.com/pages/platform/limits/). If GitHub is unavailable or rate-limited, or CI finishes too late, retry the Pages build for the current `main` commit once the checks are green. If a CI attempt was incomplete, re-run **all jobs** to provide a complete attempt. Check any digest mismatch before retrying.
@@ -34,6 +48,10 @@ See Cloudflare’s [branch build controls](https://developers.cloudflare.com/pag
 ## Planned canonical service
 
 The remaining procedures cover a future signed release using Cloudflare Workers Static Assets. The unsigned Pages build cannot serve as a signed rollback baseline.
+
+### Account custody and incidents
+
+Before accepting public traffic, two people must check the repository, hosting, registrar, authoritative DNS, alerting and recovery email accounts. Enroll hardware security keys, keep a separate backup under controlled custody and test sign-in and recovery without disclosing secrets. Review [GitHub authentication methods](https://docs.github.com/en/authentication/securing-your-account-with-two-factor-authentication-2fa/configuring-two-factor-authentication), [Cloudflare account protection](https://developers.cloudflare.com/fundamentals/account/account-security/2fa/), delegated roles, active sessions, tokens, recovery paths, DNSSEC status and change alerts. Record the coverage, exceptions, verifier and date. An unverified account or a recovery path controlled solely by the primary operator leaves this gate open. Repeat at handover and before promotion.
 
 ### Installed development copies
 
@@ -47,7 +65,7 @@ An offline copy can keep running a previously installed build.
    Never show an unverified destination as the new installation.
 2. After both maintainers verify the canonical deployment, publish the exact
    hostname and the matching release notes through the reviewed project
-   channels. Ship the same plain-text instruction in a reviewed update on
+   channels listed under [urgent updates](#urgent-updates). Ship the same plain-text instruction in a reviewed update on
    the old origin. Do not forward shares, URL parameters, clipboard data,
    scan contents, credentials or permissions. Retain the local recovery path.
 3. Ask visitors to finish their scans, open the independently confirmed
@@ -457,7 +475,8 @@ digest from an alert or roll back automatically on a single network failure.
   [repeat-release rollback](#repeat-release-rollback) to a verified safe
   OLD. With no known safe baseline, use the captured domain ID and the
   emergency unpublish procedure. Check the resulting public state.
-- Warn users through separate trusted project channels to stop scanning,
+- Publish a dated **Important update** in [GitHub Security Advisories](https://github.com/iAnonymous3000/qrwarden/security/advisories) and link it from the [release notes](https://github.com/iAnonymous3000/qrwarden/releases) when a fix exists. Before launch, establish and publish a separate status page under independent administration with its own authenticated recovery path. Record its exact URL in the public security policy and rehearse an outage of either provider. Two GitHub pages share one trust boundary. If GitHub is suspect, warn through the independent page first.
+- Give the affected versions, last known good revision if any, UTC time of the next update and safe recovery steps. Omit private reports and unpatched technical details. Ask users to stop scanning,
   close every QRWarden tab and installed window, and wait for clearance.
   Closing can discard a review. Never ask users to send a scan for diagnosis.
 - A server rollback cannot recall a service worker. Deliver a reviewed
@@ -467,6 +486,8 @@ digest from an alert or roll back automatically on a single network failure.
   online, verify the expected revision in **About** against the independent
   announcement and wait for **Ready offline**. If compromise is suspected,
   use a clean browser profile and independently authenticated distribution.
+- If an unrelated high-severity advisory or stale data blocks the fix, keep the build blocked. In parallel, one maintainer coordinates containment and notices while the other prepares the smallest reviewed dependency repair or data refresh. Verify provenance, retain evidence of the original failure and rerun the whole pipeline on the combined revision. If a safe passing build is unavailable, keep serving a verified safe earlier version or keep service withdrawn. Never weaken a gate or advertise an unverified fix.
+- Practice the blocked path in isolation with a synthetic failing audit and an expired data snapshot. Confirm the release stops, the status page remains reachable and both responders get the test warning. Require a fresh, complete passing candidate before issuing clearance. Check the external alarm by stopping its test heartbeat and record the restoration.
 - Rehearse a tab that never acknowledges the update. Verify its review
   remains intact after deferral, then close all copies, reopen online,
   check the corrected version and cold-launch offline. Record elapsed

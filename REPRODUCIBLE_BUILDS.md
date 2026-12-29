@@ -9,7 +9,7 @@ export QRWARDEN_COMMIT="$(git rev-parse HEAD)"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
 export TZ=UTC LC_ALL=C LANG=C
 umask 022
-npm ci --ignore-scripts=false --strict-allow-scripts --cache <empty-job-local-directory>
+npm ci --ignore-scripts=false --strict-allow-scripts --cache "$(mktemp -d)"
 npm run build
 ```
 
@@ -17,12 +17,18 @@ The committed `.npmrc` defaults to `ignore-scripts=true` and `strict-allow-scrip
 
 In ordinary CI, validation and [four browser jobs](CONTRIBUTING.md#reproduce-a-ci-browser-job) each build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. Each browser job regenerates that manifest after its tests and requires an identical digest. The [Pages build](docs/DEPLOY_CLOUDFLARE.md#current-pages-project) requires all jobs to pass and compares its own output with the digest in the final `browser` job’s successful **Verify Pages manifest** step.
 
-To compare your own clean build of the same commit with the **Record the verified distribution** step, run the following commands.
+## Independent rebuild before signing
+
+Use a machine outside GitHub Actions controlled by the second maintainer, separate from signing media and from both hosted builders. Start from a fresh checkout of the independently authenticated, signed commit. Use the pinned environment and clean build above. Never import a hosted distribution, its build cache or a candidate tool into this workspace. Generate the file manifest from your own verified output and hash its exact bytes.
 
 ```sh
 node scripts/release/generate-dist-files-manifest.mjs --output release-output/dist.sha256
 shasum -a 256 release-output/dist.sha256
 ```
+
+Record the 64 lowercase hexadecimal characters from `shasum` as `REBUILT_DIST_SHA256` before comparing with CI. Keep the manifest, commit, tool versions, UTC time, builder identity and environment record separately. Require a match with **Record the verified distribution**, all browser jobs and the assembled candidate. Both maintainers check the record before [offline signing](SIGNING.md#check-the-unsigned-candidate-before-signing). Stop on missing evidence or any difference, even if the two GitHub jobs agree. This additional check covers the deployed files. The source archive and remaining release artifacts retain their separate checks.
+
+## Hosted checks and artifacts
 
 Every CI browser job runs on `linux/amd64` in the Playwright v1.66.1 Noble image pinned to manifest digest `sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`. Before tests start, repository checks verify the image reference and platform, the installed package graph and browser registry, and the expected browser artifact directories. The runner host, kernel, hypervisor and hardware can vary. Local developers can install the exact package-selected revisions with `npx playwright install chromium firefox webkit`.
 
