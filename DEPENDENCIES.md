@@ -52,6 +52,33 @@ Keep decoder upgrades in isolated, security-reviewed changes. Verify the registr
 
 The metadata gate pins the npm tarball URL, version and SHA-512. The build verifies both input and emitted WASM bytes. Screening and offline signature checks require the reviewed graph and exactly one matching WASM file in the archive manifest. Verify a retained earlier release with its own trusted source revision so the expected reader pins match that release.
 
+### Rebuild the reader from source
+
+The [reader comparison](.github/workflows/reader.yml) runs on pull requests
+that change its inputs and can be dispatched manually. Before signing,
+run it on the exact candidate and retain the run link, commit, tool versions
+and output digest. It has no publishing role. Normal app builds still use
+the checked npm binary.
+
+To repeat the comparison on an isolated Linux x86-64 machine without
+credentials, use the project's Node version, Git, curl, tar with xz,
+Python 3.10 or newer, CMake 3.19 or newer and Make. From the reviewed
+checkout run `node scripts/release/rebuild-reader.mjs`. It fetches three
+pinned Git revisions and about 308 MB for the compiler. It verifies the
+[SDK archive digest](https://github.com/emscripten-core/emsdk/blob/99d0465494c73df3359db63d2205aefadf8eccfd/bazel/revisions.bzl#L5-L12),
+checks the submodule and compiler revisions, builds only the reader with
+the upstream CMake configuration and compares its SHA-256 with the same
+pin used by the app. It removes the temporary checkout on exit.
+
+Use Linux for the byte comparison. On macOS arm64 the same source and SDK
+release produced one different byte in a floating-point constant. The
+[detector's lower angle threshold](https://github.com/zxing-cpp/zxing-cpp/blob/16f1d281f280700abb73ea14b16f6af197a98a09/core/src/qrcode/QRDetector.cpp#L131-L132)
+compiled to `0xbfdffffffffffffd` there, while the published binary contains
+`0xbfdffffffffffffc`. The SDK is labeled 7.0.4 even though its pinned
+[compiler source](https://github.com/emscripten-core/emscripten/blob/77bd61788958e87dc61248b1b6675294bcc46290/emscripten-version.txt)
+reports `7.0.2-git`. Keep the hash check exact. Investigate any difference
+on the reference platform before accepting a new binary.
+
 The root `allowScripts` policy permits installation hooks only for the locked esbuild and workerd binaries. It denies the optional `fsevents@2.3.3` hook. Our SBOM uses CycloneDX 1.6 JSON. We install the three Ajv peers explicitly for validation and omit the unused XML tools and their native build hook. Every registry package in `package-lock.json` carries its resolved URL and integrity digest, and CI/release installation enables strict script enforcement so a newly introduced or upgraded lifecycle-script package fails before dependency installation until it is reviewed and explicitly classified. `npm run validate:install-policy` uses a packed local marker fixture to prove that unreviewed hooks fail before installation, approved hooks run, and denied hooks remain skipped under the pinned runtime.
 
 Some exact npm artifacts, especially platform-native optional packages, declare a valid SPDX license but publish no package-root `LICENSE*`, `COPYING*`, or `NOTICE*` file. `release/license-overrides.json` enumerates those exact purls and uses empty selected-text lists only for that verified absence. The release generator still rejects an unlisted omission, a stale non-optional override, a checker/package identity mismatch, and any incompatible or unreviewed SPDX expression; optional platform overrides must resolve to an exact package-lock entry.

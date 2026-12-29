@@ -61,6 +61,13 @@ describe("release command entry points", () => {
     expect(stdout.match(/npm run release:prepare/g)).toHaveLength(1);
   });
 
+  it("rejects reader rebuild overrides before fetching anything", async () => {
+    await expect(invoke("rebuild-reader", "--skip-verification")).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("usage: node scripts/release/rebuild-reader.mjs"),
+    });
+  });
+
   it.each([
     [], ["files", "a".repeat(40)], ["files", "main", "c".repeat(64)],
     ["files", "a".repeat(40), "C".repeat(64)], ["files", "a".repeat(40), "c".repeat(64), "--extra"],

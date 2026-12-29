@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { validateCycloneDxJson } from "../../scripts/release/generate-sbom.mjs";
 import { addReaderInventory, verifyReaderInventory } from "../../scripts/release/reader-inventory.mjs";
+import { rebuildReader } from "../../scripts/release/rebuild-reader.mjs";
 import { parseHashManifest, sha256 } from "../../scripts/release/release-contract.mjs";
 import { readerFiles, readerFixture, readerInput, readerPath } from "./reader-fixture";
 
@@ -26,6 +28,40 @@ interface Inventory {
 }
 
 describe("native reader inventory", () => {
+  it.each([true, false])("stops before extracting an untrusted toolchain (changed submodule: %s)", async (changed) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "qrwarden native test "));
+    const commands: string[] = [];
+    const observed: string[] = [];
+    let revision = "";
+    const execute = (file: string, args: string[], { env }: { env: NodeJS.ProcessEnv }) => {
+      expect(env.HOME).toBe(root);
+      expect(env.GIT_TERMINAL_PROMPT).toBe("0");
+      expect(env).not.toHaveProperty("GITHUB_TOKEN");
+      commands.push(file);
+      if (file === "git") {
+        if (args[0] === "fetch") revision = args.at(-1)!;
+        if (args[0] === "rev-parse") {
+          return args[1] === "HEAD:zxing-cpp" ? (changed ? "a".repeat(40) : cppRevision) : revision;
+        }
+      } else if (file === "curl") {
+        expect(args.at(-1)).toBe("https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/" +
+          "ab1a3ed05d0a9121828449ac081d2b918b96756b/wasm-binaries.tar.xz");
+        writeFileSync(path.join(root, "wasm-binaries.tar.xz"), "invalid fixture");
+      } else throw new Error("unexpected tool " + file);
+      return "";
+    };
+    try {
+      await expect(rebuildReader(root, { execute, log: (line: string) => observed.push(line) })).rejects.toThrow(
+        changed ? "reader submodule changed" : "826d71f43a2ed9fcd304d2ee6167c489716933556a72e4302b62c84b64068786",
+      );
+      expect(commands).not.toContain("tar");
+      expect(commands.includes("curl")).toBe(!changed);
+      expect(observed[0]).toBe("Sec-ant/zxing-wasm 2c002980a06a7159f30965837ad8fe91ce060101");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("ties the published bytes and supplemental notices to the reviewed build inputs", async () => {
     const sbom: Inventory = JSON.parse(fixture.sbom);
     await validateCycloneDxJson(fixture.sbom);

@@ -197,6 +197,7 @@ exact environment, observed behavior, evidence location and reviewer.
 | Privacy | Independently observe browser, OS resolver and network traffic. First verify that the observer detects a controlled lookup. Inspect synthetic codes through confirmation without opening them. No destination connection or lookup should occur. Check for intermediate live links, clipboard changes and persistent scan data. Record any observer blind spots. |
 | Updates | Delay first claim past 30 seconds during a scan. Check that a matching release preserves work through verification. A mismatched decoder must receive no scan input. Keep a selection, camera or review open in another tab during an interrupted update. Verify deferral, accurate readiness, eventual activation and cold offline recovery. |
 | Deployment and recovery | Compare both rebuilt sets, signed files, downloaded draft, preview and live responses with the approved manifest. Exercise the documented failure path, worker recovery and watchdog under operator supervision. Record the exact deployment IDs, timings and verified recovery state. |
+| Native reader | Run the [Linux source comparison](../DEPENDENCIES.md#rebuild-the-reader-from-source) on the candidate. Match the output to the WebAssembly hash in the inventory, the installed reader and the extracted distribution. Retain the revisions, tool versions, run URL and digest. |
 
 Before signing, independently review the code and confirm domain clearance,
 operator notice, private contacts, DNS, key custody, effective repository

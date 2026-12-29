@@ -16,6 +16,7 @@ const binding = "2c002980a06a7159f30965837ad8fe91ce060101";
 const zxing = "16f1d281f280700abb73ea14b16f6af197a98a09";
 const stb = "9f755b604db3492df2cbeb39bf84b81e3e3932e3";
 const emscripten = "77bd61788958e87dc61248b1b6675294bcc46290";
+export const READER_SOURCES = Object.freeze({ binding, zxing, stb, emscripten });
 const cppSource = `https://github.com/zxing-cpp/zxing-cpp/tree/${zxing}`;
 const sdkSource = `https://github.com/emscripten-core/emscripten/tree/${emscripten}`;
 const wasm = "zxing_reader.wasm";
