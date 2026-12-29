@@ -6,4 +6,5 @@ export const IANA_SPECIAL_USE_DOMAINS = Object.freeze({
 });
 
 // QRWarden project policy, data-src/qrwarden/provenance.json
-export const LINK_SHORTENERS = Object.freeze(["bit.do","bit.ly","buff.ly","cutt.ly","dlvr.it","goo.gl","is.gd","j.mp","lnkd.in","me-qr.com","ow.ly","qrco.de","rb.gy","rebrand.ly","s.id","shorturl.at","t.co","t.ly","tiny.cc","tinyurl.com","trib.al","v.gd"]);
+export const LINK_SHORTENERS = Object.freeze(["bit.do","bit.ly","buff.ly","cutt.ly","dlvr.it","forms.gle","goo.gl","is.gd","j.mp","lnkd.in","me-qr.com","ow.ly","qrco.de","rb.gy","rebrand.ly","s.id","shorturl.at","t.co","t.ly","tiny.cc","tinyurl.com","trib.al","v.gd"]);
+export const SHARED_PUBLISHING_HOSTS = Object.freeze(["docs.google.com","linktr.ee","sharepoint.com","sites.google.com"]);

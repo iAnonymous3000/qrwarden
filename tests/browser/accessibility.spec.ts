@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 
 import { COPY } from "../../src/copy";
 import { gotoControlled, installCanvasStream } from "./support";
@@ -32,7 +33,41 @@ function describe(
   );
 }
 
-async function expectNoWcagViolations(page: Page): Promise<void> {
+async function saveReview(
+  page: Page, view: string, incomplete: Awaited<ReturnType<AxeBuilder["analyze"]>>["incomplete"],
+): Promise<void> {
+  // Keep a reviewable location without serializing HTML, text, attributes,
+  // selectors or axe diagnostics that might include the decoded contents.
+  const targets = incomplete.map(({ nodes }) => nodes.map(({ target }) =>
+    target.length === 1 && typeof target[0] === "string" ? target[0] : null));
+  const locations = await page.evaluate((groups) => groups.map((group) => group.map((selector) => {
+    if (!selector) return null;
+    let node: Element | null;
+    try {
+      node = document.querySelector(selector);
+    } catch {
+      return null;
+    }
+    if (!node) return null;
+    const path: number[] = [];
+    while (node.parentElement) {
+      path.unshift(Array.prototype.indexOf.call(node.parentElement.children, node) + 1);
+      node = node.parentElement;
+    }
+    return ":root" + path.map((index) => " > :nth-child(" + index + ")").join("");
+  })), targets);
+  const info = test.info();
+  const review = {
+    view, project: info.project.name, attempt: info.retry + 1,
+    incomplete: incomplete.map(({ id, impact, nodes }, rule) => ({
+      id, impact, blocking: DEFINITE_INCOMPLETE_RULES.has(id),
+      nodes: nodes.map((_, index) => ({ ordinal: index + 1, location: locations[rule]?.[index] ?? null })),
+    })),
+  };
+  await writeFile(info.outputPath("axe-" + view + ".json"), JSON.stringify(review, null, 2) + "\n", { flag: "wx" });
+}
+
+async function expectNoWcagViolations(page: Page, view: string): Promise<void> {
   // Axe does not test reflow. Check the page and any open modal separately
   // since a modal can clip its controls without making the document wider.
   const overflow = await page.evaluate(() => [
@@ -46,6 +81,7 @@ async function expectNoWcagViolations(page: Page): Promise<void> {
     })));
   expect(overflow, "Horizontal overflow").toEqual([]);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  await saveReview(page, view, results.incomplete);
   // The dist ships default-src 'none'; script-src 'self'. An injection that the
   // page rejected would report an empty violation list exactly like a clean
   // state, so a non-empty pass list is what proves axe actually ran.
@@ -70,13 +106,13 @@ test("home view carries no WCAG violations", async ({ page }) => {
   await gotoControlled(page);
   await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeVisible();
 
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "home");
 });
 
 test("decoded URL review carries no WCAG violations", async ({ page }) => {
   await openReview(page);
 
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "link");
 });
 
 test("open confirmation dialog carries no WCAG violations", async ({ page }) => {
@@ -88,7 +124,7 @@ test("open confirmation dialog carries no WCAG violations", async ({ page }) => 
   // dialog is actually modal would grade a different tree.
   expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
 
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "confirmation");
 });
 
 test("unsupported image recovery carries no WCAG violations", async ({ page }) => {
@@ -105,7 +141,7 @@ test("unsupported image recovery carries no WCAG violations", async ({ page }) =
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
 
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "image-error");
 });
 
 test("privacy view carries no WCAG violations", async ({ page }) => {
@@ -113,7 +149,7 @@ test("privacy view carries no WCAG violations", async ({ page }) => {
   await page.getByRole("button", { name: COPY.navPrivacy }).click();
   await expect(page.getByRole("heading", { name: COPY.privacyTitle })).toBeVisible();
 
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "privacy");
 });
 
 test("checks the numbered picker, sensitive fields and expanded help in dark mode", async ({ page }) => {
@@ -134,19 +170,19 @@ test("checks the numbered picker, sensitive fields and expanded help in dark mod
     await expect(page.getByText(COPY.testBuild, { exact: true })).toBeVisible();
     await expect(home).toHaveAccessibleDescription(COPY.developmentBuild);
   }
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "picker-dark");
   await choice.press("Enter");
   await expect(page.locator("#result-title")).toBeFocused();
   await page.getByRole("button", { name: "Reveal password" }).click();
   await expect(page.locator("#field-value-password")).toContainText("correct horse");
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "revealed-wifi-dark");
   await page.getByRole("button", { name: COPY.navAbout }).click();
   await page.getByText(COPY.technicalDetails).click();
   await expect(page.locator(".about-grid")).toBeVisible();
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "about-expanded-dark");
   await page.getByRole("button", { name: COPY.glossaryLink }).press("Enter");
   await expect(page.getByRole("heading", { name: COPY.glossaryTitle })).toBeFocused();
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "glossary-dark");
 });
 
 test("dark link review, confirmation and text reflow at 200% text size", async ({ page }) => {
@@ -157,13 +193,13 @@ test("dark link review, confirmation and text reflow at 200% text size", async (
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await page.getByText(COPY.signalGlossary.http.title, { exact: true }).click();
   await expect(page.getByText(COPY.signalGlossary.http.explanation, { exact: true })).toBeVisible();
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "link-zoom-dark");
 
   const review = page.getByRole("button", { name: COPY.continueToLink });
   await review.press("Enter");
   const dialog = page.getByRole("dialog", { name: COPY.confirmHeading });
   await expect(dialog.getByRole("region")).toHaveAccessibleDescription(COPY.scrollAddress);
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "confirmation-zoom-dark");
   await page.keyboard.press("Escape");
   await expect(review).toBeFocused();
   await page.getByRole("button", { name: COPY.scanAnother }).press("Enter");
@@ -172,7 +208,7 @@ test("dark link review, confirmation and text reflow at 200% text size", async (
   );
   await page.getByRole("button", { name: /^Reveal possible Japanese text/iu }).press("Enter");
   await expect(page.locator("#field-value-possible-shift-jis")).toHaveText("東京");
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "possible-japanese-zoom-dark");
 });
 
 for (const controlled of [false, true]) {
@@ -194,7 +230,7 @@ for (const controlled of [false, true]) {
     await expect(page.getByRole("button", { name: COPY.reloadApp })).toBeEnabled();
     await expect(page.getByRole("button", { name: COPY.sourceCameraTitle })).toBeEnabled({ enabled: !controlled });
     await expect(page.locator('input[type="file"]')).toBeEnabled({ enabled: !controlled });
-    await expectNoWcagViolations(page);
+    await expectNoWcagViolations(page, controlled ? "offline-locked" : "offline-usable");
   });
 }
 
@@ -235,13 +271,16 @@ test("camera permission, recovery and live controls support keyboard navigation"
   await expect(page.getByRole("heading", { name: COPY.cameraHeading })).toBeFocused();
   const status = page.locator(".camera-search-status[role=status]");
   await expect(status).toHaveText(COPY.startingCamera);
+  const prompt = page.getByText(COPY.awaitingCamera, { exact: true });
+  await expect(prompt).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(prompt).toHaveCSS("background-color", "rgb(12, 10, 9)");
   await expect(page.getByRole("button", { name: COPY.cancel })).toBeEnabled();
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "camera-start");
 
   await page.evaluate(() => window.dispatchEvent(new Event("deny-camera")));
   await expect(page.getByRole("heading", { name: COPY.cameraAccessHeading })).toBeFocused();
   await expect(page.getByRole("button", { name: COPY.chooseImage })).toBeEnabled();
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "camera-access");
 
   await page.getByRole("button", { name: COPY.retryCamera }).press("Enter");
   await expect(status).toHaveText(COPY.lookingForCode);
@@ -252,7 +291,7 @@ test("camera permission, recovery and live controls support keyboard navigation"
   await expect(status).toHaveText(COPY.torchUnavailableBody);
   await expect(torch).toBeFocused();
   await expect(torch).toHaveAttribute("aria-pressed", "false");
-  await expectNoWcagViolations(page);
+  await expectNoWcagViolations(page, "camera-live");
   await page.getByRole("button", { name: COPY.cancel }).press("Enter");
   await expect(page.getByRole("heading", { name: COPY.primaryMessage })).toBeFocused();
   await expect(page.locator("body")).toHaveAttribute("data-camera", "stopped");

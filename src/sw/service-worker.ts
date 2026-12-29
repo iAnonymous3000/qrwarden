@@ -18,6 +18,7 @@ import {
   type WorkerTransactionState,
 } from "./protocol";
 import {
+  acceptsLegacyShares,
   shareRejectionLocation,
   sharePendingLocation,
 } from "./shareToken";
@@ -1033,6 +1034,12 @@ self.addEventListener("fetch", (event) => {
     url.origin === self.location.origin &&
     url.pathname === SHARE_TARGET_PATH
   ) {
+    // Keep a local tombstone. Falling through would send a form, including
+    // its file, to the network even though this origin never accepted shares.
+    if (!acceptsLegacyShares(url.origin)) {
+      event.respondWith(new Response(null, { status: 410, headers: { "Cache-Control": "no-store" } }));
+      return;
+    }
     if (event.request.method === "POST") {
       if (foreignShareSender(event.request)) {
         event.respondWith(new Response(null, {
@@ -1134,6 +1141,7 @@ self.addEventListener("message", (event) => {
 
   if (
     data.type === "PULL_SHARED_IMAGE" &&
+    acceptsLegacyShares(self.location.origin) &&
     event.source !== null
   ) {
     const payload = takePendingShare(data.token);

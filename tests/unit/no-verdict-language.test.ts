@@ -32,6 +32,9 @@ function emittedSignals() {
     analyzeText("https://example.com./"),
     analyzeText("http://127.0.0.1:8080/"),
     analyzeText("https://bit.ly/example"),
+    analyzeText("https://sites.google.com/view/example"),
+    analyzeText("bit.ly/example"),
+    analyzeText("https://ordinary-site.org/reading list"),
     analyzeText(`https://pay.north-lot.pages.dev/?t=${"x".repeat(2048)}`),
     analyzeText("Book club https://example.org"),
     analyzeText("tg://login"),
@@ -67,7 +70,7 @@ function emittedSignals() {
 describe("signals-only product language", () => {
   it("keeps authored copy free of destination verdict labels", () => {
     expect(COPY.aboutLead).toBe(
-      "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
+      "QRWarden reads codes on this device and shows which site a web link names first. It can’t tell you if a site is safe.",
     );
 
     for (const [path, value] of authoredStrings(COPY)) {

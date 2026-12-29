@@ -3,6 +3,7 @@ bit.ly
 buff.ly
 cutt.ly
 dlvr.it
+forms.gle
 goo.gl
 is.gd
 j.mp

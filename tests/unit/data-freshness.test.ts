@@ -19,7 +19,7 @@ describe("analyzer snapshot freshness", () => {
     expect(freshnessReport(data, now + 1)[0]).toMatchObject({ state: "expired" });
   });
 
-  it("tracks the domain registry and shortener evidence independently of the IP registry", () => {
+  it("tracks the domain registry and joint link service review independently of the IP registry", () => {
     const data = {
       ianaSpecialPurpose: { captured: "2026-03-31" },
       ianaSpecialUseDomains: { captured: "2025-12-31" },
@@ -29,7 +29,7 @@ describe("analyzer snapshot freshness", () => {
     expect(entries).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: "IANA special-purpose IP registries", state: "fresh" }),
       expect.objectContaining({ label: "IANA special-use domains", state: "expired" }),
-      expect.objectContaining({ label: "Link-shortener list", basis: "review", state: "expiring", remainingDays: 21 }),
+      expect.objectContaining({ label: "Shorteners and publishing hosts", basis: "review", state: "expiring", remainingDays: 21 }),
     ]));
     const overdue = freshnessReport({ linkShorteners: { reviewed: "2025-12-31" } }, now);
     expect(overdue.find((entry) => entry.basis === "review")?.state).toBe("expired");

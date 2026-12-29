@@ -46,6 +46,7 @@ describe("decoder worker client startup deadline", () => {
     worker.emit({ type: "ready", identity });
     await Promise.all(requests.map((request) =>
       expect(request).rejects.toMatchObject({ code: "reader-stopped" })));
+    expect(client.identityMismatch).toBe(true);
     expect(worker.postMessage).not.toHaveBeenCalled();
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
@@ -74,6 +75,7 @@ describe("decoder worker client startup deadline", () => {
     await vi.advanceTimersByTimeAsync(1);
     await started;
     await decode;
+    expect(client.identityMismatch).toBe(false);
     expect(startFailure).toBeInstanceOf(DecoderFailure);
     expect((startFailure as DecoderFailure).code).toBe("reader-stopped");
     expect(decodeFailure).toBeInstanceOf(DecoderFailure);
@@ -242,7 +244,7 @@ describe("decoder worker client request deadline", () => {
   ])("only extends once at %d ms, up to %d ms total", async (firstMs, deadline) => {
     expect(MAX_IMAGE_TIMEOUT_MS).toBe(8_000);
     const { worker, request } = await start();
-    const failure = expect(request).rejects.toMatchObject({ code: "took-too-long" });
+    const failure = expect(request).rejects.toMatchObject({ code: "took-too-long", unconfirmedImage: true });
     await vi.advanceTimersByTimeAsync(firstMs);
     worker.emit(checking);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -255,10 +257,25 @@ describe("decoder worker client request deadline", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    ["image-unreadable", true, true],
+    ["took-too-long", true, true],
+    ["reader-stopped", true, false],
+    ["image-unreadable", false, false],
+    ["took-too-long", false, false],
+  ] as const)("reports %s after detection=%s without disclosing the interim read", async (code, detected, unconfirmedImage) => {
+    const { worker, request, client } = await start();
+    if (detected) worker.emit(checking);
+    worker.emit({ type: "failure", jobId: 1, epoch: 7, code });
+    await expect(request).rejects.toMatchObject({ code, unconfirmedImage });
+    expect(vi.getTimerCount()).toBe(0);
+    client.dispose();
+  });
+
   it.each(["camera", "smoke", "image"] as const)(
     "ignores progress for another job, epoch or request type (%s)", async (source) => {
       const { worker, request } = await start(source);
-      const failure = expect(request).rejects.toMatchObject({ code: "took-too-long" });
+      const failure = expect(request).rejects.toMatchObject({ code: "took-too-long", unconfirmedImage: false });
       await vi.advanceTimersByTimeAsync(3_000);
       worker.emit({ ...checking, jobId: 2 });
       worker.emit({ ...checking, epoch: 6 });
@@ -282,7 +299,7 @@ describe("decoder worker client request deadline", () => {
     const { worker, request } = await start();
     vi.spyOn(performance, "now").mockReturnValue(5_000);
     worker.emit(message);
-    await expect(request).rejects.toMatchObject({ code: "took-too-long" });
+    await expect(request).rejects.toMatchObject({ code: "took-too-long", unconfirmedImage: false });
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });

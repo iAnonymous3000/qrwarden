@@ -2,7 +2,7 @@ import { forbiddenCharacters, hasAsciiConfusableLabel, isForbiddenCharacter, wri
 import { classifyIp, classifyLocalHostname } from "./ip";
 import { toAsciiDomain, toUnicodeDomain } from "./idna";
 import { ANALYZER_LIMITS, type FieldOptions, ReportFields } from "./limits";
-import { matchLinkShortener } from "./linkShorteners";
+import { isSharedPublishingHost, matchLinkShortener } from "./linkServices";
 import { registrableDomain } from "./publicSuffix";
 import { createReport, signal } from "./report";
 import type { AnalysisReport, AnalysisSignal } from "./types";
@@ -83,6 +83,15 @@ function normalizePercentHex(value: string): string {
 // Some graphic code points are invisible (e.g. variation selectors and the
 // braille blank). Keep warning on these and on replacement characters.
 function encodeGraphicText(suffix: string): string {
+  // Allow a single ASCII space between words in the same path segment.
+  // Leave segment edges, repeated spaces, queries and fragments untouched.
+  // Non-ASCII neighbors still have to pass the graphic checks below.
+  if (suffix.includes(" ") && !/ https?:\/\//iu.test(suffix)) {
+    const boundary = suffix.search(/[?#]/u);
+    const path = boundary < 0 ? suffix : suffix.slice(0, boundary);
+    const escaped = path.replace(/([a-zA-Z0-9]|[^\x00-\x7f]) (?=[a-zA-Z0-9]|[^\x00-\x7f])/gu, "$1%20");
+    suffix = escaped + suffix.slice(path.length);
+  }
   return suffix.replace(/[^\x00-\x7f]/gu, (character) => {
     const point = character.codePointAt(0)!;
     if (isForbiddenCharacter(character) || !isGraphic(point) ||
@@ -544,6 +553,13 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
         `The domain ${shortener} has been used for short links. QRWarden cannot tell whether this address redirects or where it may lead.`,
       ),
     );
+  } else if (ip === null && hostFormVerified && isSharedPublishingHost(asciiHostname)) {
+    signals.push(signal(
+      "shared-platform",
+      "context",
+      "Shared publishing platform",
+      "Different people can publish on this service. The site name alone can’t tell you who created this page.",
+    ));
   }
   if (!hostFormVerified) {
     signals.push(
@@ -602,6 +618,13 @@ export function analyzeHttpUrl(original: string): AnalysisReport | null {
         "The browser's parsed address differs in a way beyond the allowed serialization-only normalizations.",
       ),
     );
+  } else if (lexical?.suffix.includes(" ")) {
+    signals.push(signal(
+      "escaped-path-space",
+      "context",
+      "Space in the path",
+      "The browser writes a space between words in the path as %20.",
+    ));
   }
 
   if (!complete) {

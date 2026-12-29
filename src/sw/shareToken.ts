@@ -1,6 +1,12 @@
 export const SHARE_PENDING_PARAMETER = "share-pending";
 export const SHARE_REJECTED_PARAMETER = "share-rejected";
 
+// Only this exact public origin ever advertised a share target. The
+// loopback test server exercises the old installed-app upgrade path.
+export function acceptsLegacyShares(origin: string): boolean {
+  return origin === "https://qrwarden.pages.dev" || /^http:\/\/127\.0\.0\.1:\d{1,5}$/u.test(origin);
+}
+
 const SHARE_PENDING_TOKEN_PATTERN = /^[0-9a-f]{32}$/;
 type ShareAdmissionFailure = "busy" | "unreadable";
 

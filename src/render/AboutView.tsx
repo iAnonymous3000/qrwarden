@@ -85,6 +85,7 @@ export function AboutView({
       <p>{COPY.releaseVerification}</p>
       <p>{COPY.aboutFormats}</p>
       <p>{COPY.aboutPayments}</p>
+      <p>{COPY.aboutLanguage}</p>
       <p>
         <button type="button" class="text-button" onClick={onOpenGlossary}>
           {COPY.glossaryLink}
@@ -128,6 +129,7 @@ export function AboutView({
             {COPY.aboutNotices}
           </a>
         )}
+        <p>{COPY.aboutTrademark}</p>
       </section>
       <details class="technical-details">
         <summary>{COPY.technicalDetails}</summary>

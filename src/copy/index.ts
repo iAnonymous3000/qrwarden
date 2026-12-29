@@ -13,7 +13,7 @@ export const COPY = Object.freeze({
   privacyStatement: "Scans stay in this browser. The camera and image picker work without uploading your images.",
   noReviewHeading: "Check the address.",
   noReviewBody: "Match the full site name to an address you already trust.",
-  subdomainNote: "Familiar words at the start can be misleading. Check the main domain too.",
+  subdomainNote: "Familiar words at the start can be misleading. Check the full site name.",
   openingDisabledHeading: "Opening is disabled.",
   userInfoBody:
     "The site starts after @. Login text before the @ sign can look like a site you know.",
@@ -22,7 +22,7 @@ export const COPY = Object.freeze({
   reviewBody: (count: number): string =>
     `${count} ${count === 1 ? "detail" : "details"} to review`,
   sharedSuffixNote: (suffix: string) =>
-    `Match the full name to one you trust. Sites under ${suffix} can have different owners.`,
+    `Sites under ${suffix} may be managed separately. Check the full name.`,
   exampleNote: "This site name is reserved for examples. Check why it’s here.",
   loopbackNote: "This link points back to this device. It could reach a service running here.",
   reviewReasons: Object.freeze({
@@ -68,7 +68,7 @@ export const COPY = Object.freeze({
   openLink: "Open link",
   continueToLink: "Review link…",
   confirmHeading: "Open this link?",
-  confirmBody: "It may redirect you to another site.",
+  confirmBody: "We can’t tell who runs it. It may redirect you to another site.",
   confirmFullUrlLabel: "Complete address",
   scrollAddress: "Scroll to read",
   cancel: "Cancel",
@@ -101,8 +101,12 @@ export const COPY = Object.freeze({
     return `Some codes can’t be read. Choose code\u00a0${choices}. No links will open.`;
   },
   chooseCodeBody: "Choose a number on the map or list. No links will open.",
+  choiceClearedBody: "Your code choices were cleared when you left. Scan again to choose a code.",
   timeoutHeading: "Took too long.",
   timeoutBody: "QRWarden couldn’t finish checking this image. Crop around one code, leave a clear border and try again.",
+  imageUnconfirmedHeading: "Couldn’t confirm the code.",
+  imageUnconfirmedBody:
+    "QRWarden detected a code but couldn’t confirm the result. Crop around one code, leave a clear border and try again.",
   imageTooLargeHeading: "Image too large.",
   imageTooLargeBody:
     "Try a smaller image. For a 24 MP photo, crop around one code or zoom in and take a screenshot. Keep a clear border. Limits are 25 MB, 16,777,216 pixels total and 8,192 pixels per side.",
@@ -153,6 +157,9 @@ export const COPY = Object.freeze({
   updateFailedHeading: "Update or verification failed.",
   updateFailedBody:
     "QRWarden could not finish an update or verify the app files. Reload while online if scanning remains unavailable.",
+  reviewPausedBody: "Your result is still here. Check again to unlock it, or clear the result before reloading.",
+  retryVerification: "Check again",
+  clearResult: "Clear result",
   reloadApp: "Reload app",
   installUpdate: "Install update",
   updateBusyBody: "Finish or leave this screen, then choose Install update.",
@@ -304,7 +311,7 @@ export const COPY = Object.freeze({
   addressPreview: "address preview",
   loginWarning: "May show a username or password.",
   addressSummaryLabel: "Address summary",
-  redirectCaution: "We can’t tell who runs this site or where it may send you.",
+  redirectCaution: "Unsure? Don’t open it. Find the official site or app another way.",
   signalsHeading: "Details to notice",
   selectedFieldsOnly: "Only selected fields are listed. Reveal the original to check other details.",
   embeddedNotice: "This code may also contain a web address.",
@@ -350,15 +357,17 @@ export const COPY = Object.freeze({
     "On qrwarden.pages.dev, your browser may report any failed request to Cloudflare, including the requested URL. The site asks for reports on all eligible failures and no successful requests. QRWarden doesn’t put scans in app URLs.",
   privacyActionsHeading: "Actions you control",
   privacyActionsBody:
-    "Opening a link sends the full address to your browser or another app. The site can then receive information about you. Copied text goes to the system clipboard and may sync to other devices.",
+    "Opening a link sends the full address to your browser or another app. Your browser may save it in your browsing history. The site can then receive information about you. Copied text goes to the system clipboard and may sync to other devices.",
   aboutEyebrow: "About",
   aboutTitle: "How QRWarden works",
   aboutLead:
-    "QRWarden reads codes on this device and explains what opening a link would do. It can’t tell you if a site is safe.",
+    "QRWarden reads codes on this device and shows which site a web link names first. It can’t tell you if a site is safe.",
   aboutFormats:
     "You can also inspect Micro QR, rMQR, Data Matrix and Aztec codes. QRWarden can miss small or damaged codes. If you see more than one, crop around the code you want and leave a clear border.",
   aboutPayments:
     "Some payment codes, including EMV and SEPA transfer details, can appear as text. QRWarden can’t verify amounts or recipients. Check both in your payment app before paying.",
+  aboutLanguage: "The interface is currently available in English only.",
+  aboutTrademark: "QR Code is a registered trademark of DENSO WAVE INCORPORATED.",
   glossaryLink: "What each review signal means",
   appearanceHeading: "Appearance",
   appearanceFollowing: (theme: string): string =>
@@ -372,7 +381,7 @@ export const COPY = Object.freeze({
   aboutPslSnapshotLabel: "PSL snapshot",
   aboutIanaSnapshotLabel: "IANA IP snapshot",
   aboutSpecialUseSnapshotLabel: "IANA special-use domains",
-  aboutShortenerReviewLabel: "Shortener list reviewed",
+  aboutShortenerReviewLabel: "Oldest link service review",
   aboutUnicodeLabel: "Unicode",
   aboutCodeLicenseLabel: "First-party code license",
   aboutDataLicensesLabel: "Bundled data licenses",
@@ -458,6 +467,21 @@ export const COPY = Object.freeze({
       title: "Web address inside the code",
       explanation: "An address in a message, contact, event or link can point to a different site. QRWarden can show up to three possible site names. If the name is unclear, QRWarden leaves it out.",
     },
+    "possible-web-address": {
+      title: "Possible web address",
+      explanation:
+        "Some text resembles a web address without a protocol. It can also mean something else. You can reveal the possible site name. It stays out of the copied summary.",
+    },
+    "shared-platform": {
+      title: "Shared publishing platform",
+      explanation:
+        "Some services let customers publish a page, form or file under the same site name or on separate subdomains. QRWarden recognizes a few of these services offline. Check who shared the link with you.",
+    },
+    "escaped-path-space": {
+      title: "Space in the path",
+      explanation:
+        "Browsers can use percent codes for characters in a web address. A space between words in a path may appear this way without changing the site name.",
+    },
     "possible-sign-in": {
       title: "Possible sign-in request",
       explanation: "The beginning resembles a Telegram sign-in link. QRWarden cannot tell whether it is valid or who started it. Use the app you already have to check.",
@@ -509,7 +533,7 @@ export const COPY = Object.freeze({
     "unverifiable-host-form": {
       title: "Host form could not be checked",
       explanation:
-        "The browser accepts this host, but at least one label breaks the naming rules QRWarden pins, so its international form and the look-alike checks that depend on it are unavailable. The host and registrable domain shown come straight from the browser's own parse; opening stays disabled.",
+        "Your browser accepts this site name, but QRWarden can’t check its international spelling for look-alikes. Opening stays disabled. The browser identifies the host. QRWarden uses its offline Public Suffix List to find the main domain when available.",
     },
     "partial-address": {
       title: "Shortened address preview",

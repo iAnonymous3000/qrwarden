@@ -13,12 +13,31 @@ import { fileURLToPath } from "node:url";
 const WINDOW_DAYS = 90;
 const WARN_WITHIN_DAYS = 21;
 
+// Keep the project's single canonical UTC timestamp. RFC 9116 permits
+// other spellings but an ambiguous, duplicate or impossible date is unsafe.
+export function securityContactStatus(content, now) {
+  const fields = content.split(/\r?\n/u).filter((line) => /^\s*expires\s*:/iu.test(line));
+  const expires = fields.length === 1
+    ? /^Expires: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/u.exec(fields[0])?.[1] : undefined;
+  const time = Date.parse(expires ?? "");
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== expires || !Number.isFinite(now)) {
+    return { state: "invalid", message: "security.txt needs one valid Expires field in canonical UTC format." };
+  }
+  const state = time <= now ? "expired" : time - now <= 60 * 86_400_000 ? "expiring" : "fresh";
+  const message = `security.txt ${state === "expired" ? "expired" : "expires"} on ${expires}. Verify the contact and policy before renewal.`;
+  return { state, message };
+}
+
+export async function checkSecurityContact(now) {
+  return securityContactStatus(await readFile(new URL("../public/.well-known/security.txt", import.meta.url), "utf8"), now);
+}
+
 export function freshnessReport(data, now) {
   const sources = [
     ["Public Suffix List", data.publicSuffix?.captured],
     ["IANA special-purpose IP registries", data.ianaSpecialPurpose?.captured],
     ["IANA special-use domains", data.ianaSpecialUseDomains?.captured],
-    ["Link-shortener list", data.linkShorteners?.reviewed, "review"],
+    ["Shorteners and publishing hosts", data.linkShorteners?.reviewed, "review"],
     ["Unicode security data", data.unicodeSecurity?.captured],
   ];
   return sources.map(([label, date, basis = "capture"]) => {
@@ -42,7 +61,13 @@ export function freshnessReport(data, now) {
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const data = JSON.parse(await readFile(path.join(root, "release/data-status.json"), "utf8"));
-  const report = freshnessReport(data, Date.now());
+  const now = Date.now();
+  const report = freshnessReport(data, now);
+  const contact = await checkSecurityContact(now);
+  if (contact.state !== "fresh") {
+    const prefix = process.env.GITHUB_ACTIONS === "true" ? "::warning file=public/.well-known/security.txt::" : "warning: ";
+    process.stderr.write(prefix + contact.message + "\n");
+  }
 
   for (const entry of report) {
     if (entry.state === "invalid") {
@@ -71,4 +96,4 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (import.meta.main) await main();

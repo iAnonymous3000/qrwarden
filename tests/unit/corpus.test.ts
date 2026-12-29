@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
 
 import { makeReaderOptions } from "../../decoder-worker/readerOptions";
+import { analyzeText } from "../../src/analyzer";
+import { reviewFor } from "../../src/render/review";
 
 const corpus = resolve(process.cwd(), "tests/corpus");
 
@@ -29,6 +31,26 @@ beforeAll(async () => {
 });
 
 describe("normative QR image corpus", () => {
+  // The moderator's answer key depends on both the source bytes and the
+  // actual first-site decision. Passing this check says nothing about users.
+  it.each([
+    ["ordinary-site", "https://www.iana.org/", "www.iana.org", undefined, "neutral"],
+    ["lookalike", "https://xn--bc-6kc.example/", "xn--bc-6kc.example", "confusable-label", "review"],
+    ["shared-platform", "https://sites.google.com/view/qrwarden-fixture", "sites.google.com", "shared-platform", "neutral"],
+    ["short-link", "https://forms.gle/QRWARDEN-FIXTURE", "forms.gle", "link-shortener", "review"],
+    ["before-at", "https://catalogue.example.com@books.example.org/", "books.example.org", "userinfo", "unavailable"],
+    ["possible-short-link", "bit.ly/QRWARDEN-FIXTURE-PRIVATE", null, "possible-web-address", "unavailable"],
+  ] as const)("matches the comprehension study key for %s", async (name, source, host, reason, tone) => {
+    const path = name === "before-at" ? "before-at.png" : `../browser/fixtures/${name}.png`;
+    await expect(decode(path)).resolves.toEqual([Buffer.from(source).toString("hex")]);
+    const decision = reviewFor(analyzeText(source));
+    expect(decision.site?.host ?? null).toBe(host);
+    expect(decision.status.primary).toBe(reason);
+    expect(decision.status.tone).toBe(tone);
+    expect(decision.policy).toBe(tone === "unavailable" ? "inspect-only" : "confirm-web");
+    if (host === null) expect(decision.signals[0]?.privateHosts).toEqual(["bit.ly"]);
+  });
+
   it("recovers the exact bytes of a steeply tilted payment sign", async () => {
     await expect(decode("../browser/fixtures/steep-angle.png")).resolves.toEqual([
       Buffer.from("https://meter-23.example.org/p/2").toString("hex"),

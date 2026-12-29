@@ -185,6 +185,9 @@ button svg, .source-icon svg { fill: none; stroke: currentColor; stroke-width: 1
 .version-lock-banner { display: flex; align-items: center; gap: 1rem; margin: .75rem auto; background: var(--info-surface); }
 .version-lock-banner > div { min-width: 0; flex: 1; }
 .version-lock-banner p { margin: .15rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.45; }
+.report-recovery { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
+.report-recovery .secondary-button { border-color: var(--muted); }
+#choice-cleared { margin: 0 auto 1rem; }
 .version-lock-region:not(:empty) ~ .offline-strip:not([data-recovery]) { display: none; }
 
 .hero { width: min(100%, 48rem); margin-inline: auto; text-align: center; }
@@ -472,7 +475,13 @@ footer p { margin: 0; }
 .source-repository a { display: inline-flex; align-items: center; margin-top: .55rem; }
 
 
-.camera-prompt { z-index: 1; position: absolute; inset: 20%; display: grid; place-items: center; color: white; text-align: center; }
+/* The first live frame can arrive before the camera finishes starting. */
+.camera-prompt {
+  z-index: 1; position: absolute; inset: 0; margin: auto;
+  width: fit-content; max-width: 92%; height: fit-content;
+  padding: .35rem .6rem; border-radius: .5rem;
+  color: white; background: #0c0a09; text-align: center;
+}
 .camera-controls label, .camera-controls select, .camera-controls input { min-width: 0; max-width: 100%; }
 @media (max-width: 42rem) {
   .about-grid, .recovery-actions { grid-template-columns: minmax(0, 1fr); }

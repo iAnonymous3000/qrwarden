@@ -50,11 +50,38 @@ describe("the decision shown before acting", () => {
   });
 
   it.each([
-    "/café/../book", "/café/%2e%2E/book", "/café\\book", "/café book", "/café\u00a0",
+    "/café/../book", "/café/%2e%2E/book", "/café\\book", "/café\u00a0",
+    "/café  book", "/café /book", "/café/ book", "/café book ", "/café book/../other",
+    "/café https://other.org/",
+    "/café?reading list", "/café#reading list", "/café book\u200b", "/café book\t", "/café book\n",
     "/café\u0600", "/café\u{13430}", "/café\ue000", "/café\u2800", "/café\ufffd", "/café\ud800",
   ])("continues to flag a material or unclear change to %s", (suffix) => {
     const report = analyzeText("https://ordinary-site.org" + suffix);
     expect(report.signals.map(({ code }) => code)).toContain("material-browser-rewrite");
+    expect(report.signals.map(({ code }) => code)).not.toContain("escaped-path-space");
+  });
+
+  it.each(["/reading list", "/café book", "/日 本", "/a b c/file name.pdf?x=%20#part"])(
+    "explains routine path escaping without changing the review or exact source for %s", (path) => {
+      const source = "https://ordinary-site.org" + path;
+      const report = analyzeText(source);
+      const decision = reviewFor(report);
+      expect(report.displayFields.find((field) => field.id === "original")?.actionValue).toBe(source);
+      expect(report.signals).toMatchObject([{ code: "escaped-path-space", level: "context" }]);
+      expect(decision.status.tone).toBe("neutral");
+      expect(decision.policy).toBe("confirm-web");
+      expect(decision.address?.href).toBe(new URL(source).href);
+      expect(decision.address?.pathname).toContain("%20");
+      expect(redactedSummary(report)).not.toContain(path);
+    },
+  );
+
+  it("keeps other warnings and opening restrictions when a path also contains a space", () => {
+    expect(reviewFor(analyzeText("https://forms.gle/a b")).status.primary).toBe("link-shortener");
+    for (const host of ["user@ordinary-site.org", "ord\tinary-site.org", "_name.ordinary-site.org",
+      "ord inary-site.org", "ordinary-site.org\n"]) {
+      expect(reviewFor(analyzeText("https://" + host + "/a b")).policy).toBe("inspect-only");
+    }
   });
 
   it.each(["\u200b", "\u202e", "\u2066", "\ufe0f", "\u{e0100}"])(
@@ -266,11 +293,70 @@ describe("the decision shown before acting", () => {
     const other = reviewFor(analyzeText("https://parking.pages.dev.other-site.org"));
     expect(other.status.body).not.toContain("pages.dev");
     expect(other.site?.parent).toBe("other-site.org");
-    expect(other.status.body).toContain("main domain");
+    expect(other.status.body).toBe(COPY.subdomainNote);
     const bare = reviewFor(analyzeText("https://other-site.org"));
     expect(bare.status.body).toContain("address you already trust");
     expect(bare.status.body).not.toContain("main domain");
   });
+
+  it("skips routine www advice while keeping the actual site, parent and platform context", () => {
+    for (const host of ["www.ordinary-site.org", "www.ordinary-site.org."]) {
+      const plain = reviewFor(analyzeText("https://" + host));
+      expect(plain.site).toMatchObject({ host, parent: "ordinary-site.org" });
+      expect(plain.status.body).toBe(COPY.noReviewBody);
+    }
+    expect(reviewFor(analyzeText("https://www.other.ordinary-site.org")).status.body).toBe(COPY.subdomainNote);
+    expect(reviewFor(analyzeText("https://www.sample.pages.dev")).status.body).toBe(COPY.sharedSuffixNote("pages.dev"));
+    expect(reviewFor(analyzeText("https://www.linktr.ee")).status.primary).toBe("shared-platform");
+  });
+
+  it.each(["sites.google.com", "docs.google.com", "sharepoint.com", "linktr.ee"])(
+    "explains shared publishing only at complete label boundaries for %s", (host) => {
+      for (const name of [host, "tenant." + host, "sub.tenant." + host.toUpperCase() + "."]) {
+        const source = "https://" + name + "/view/PRIVATE";
+        const report = analyzeText(source);
+        const decision = reviewFor(report);
+        expect(decision.site?.host).toBe(name.toLowerCase());
+        expect(decision.status).toMatchObject({ tone: "neutral", primary: "shared-platform" });
+        expect(decision.status.body).toContain("Different people can publish");
+        expect(decision.address?.href).toBe(new URL(source).href);
+        expect(decision.policy).toBe("confirm-web");
+        expect(redactedSummary(report)).not.toContain("PRIVATE");
+      }
+      for (const name of ["other" + host, host + ".ordinary-site.org", "google.com"]) {
+        const report = analyzeText("https://" + name + "/?" + host);
+        expect(report.signals.some(({ code }) => code === "shared-platform")).toBe(false);
+      }
+    },
+  );
+
+  it("keeps domain boundaries and more consequential reasons on shared platforms", () => {
+    const link = reviewFor(analyzeText("http://sites.google.com/view/test"));
+    expect(link.site).toMatchObject({ host: "sites.google.com", parent: "google.com" });
+    expect(link.status.primary).toBe("http");
+    expect(link.signals.some(({ code }) => code === "shared-platform")).toBe(true);
+    const login = reviewFor(analyzeText("https://other.org@sites.google.com/view/test"));
+    expect(login.status.primary).toBe("userinfo");
+    expect(login.policy).toBe("inspect-only");
+    for (const host of ["forms.gle", "s.forms.gle"]) {
+      const form = reviewFor(analyzeText("https://" + host + "/example"));
+      expect(form.status.primary).toBe("link-shortener");
+      expect(form.signals.some(({ code }) => code === "shared-platform")).toBe(false);
+    }
+  });
+
+  it.each(["www.example.org", "bit.ly/PRIVATE", "example.com:8080/PRIVATE"])(
+    "presents %s as a possible address without a web action or copied site", (source) => {
+      const report = analyzeText(source);
+      expect(kindLabel(report)).toBe("Possible web address");
+      const decision = reviewFor(report);
+      expect(decision).toMatchObject({ policy: "inspect-only", site: null, parts: null, address: null });
+      expect(decision.status).toMatchObject({ tone: "unavailable", primary: "possible-web-address" });
+      expect(decision.status.body).toContain("HTTP or HTTPS");
+      expect(decision.status.body.includes("short links")).toBe(source.startsWith("bit.ly"));
+      expect(redactedSummary(report)).not.toMatch(/example|bit\.|8080|PRIVATE/u);
+    },
+  );
 
   it("only shows a shorter parent that matches whole labels in the first site", () => {
     const report = analyzeText("https://leaf.site-test.org/");

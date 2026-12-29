@@ -21,7 +21,7 @@ const SHARE = `/?share-pending=${TOKEN}`;
 
 function startup(path: string) {
   vi.resetModules();
-  const location = new URL(path, "https://qrwarden.test/");
+  const location = new URL(path, "https://qrwarden.pages.dev/");
   const history = {
     state: null,
     replaceState: vi.fn((_state: unknown, _title: string, url: URL) => {
@@ -124,6 +124,22 @@ describe("document startup and recovery", () => {
 });
 
 describe("pending share ownership", () => {
+  it.each([SHARE, "/?share-rejected=busy", "/", "/?unrelated"])("ignores legacy deliveries on a new origin at %s", async (path) => {
+    vi.useFakeTimers();
+    const { location, workers, controller, deliver } = startup("https://new.example" + path + "#keep");
+    const publish = vi.fn();
+    const delivery = startShareDelivery(RELEASE, publish);
+    expect(delivery.pending).toBe(false);
+    expect(location.href).toBe("https://new.example" + (path === "/?unrelated" ? path : "/") + "#keep");
+    expect(workers.startMessages).toHaveBeenCalledOnce();
+    workers.dispatchEvent(new Event("controllerchange"));
+    deliver({ type: "SHARED_IMAGE", release: RELEASE, file: new File(["a"], "ignored.png") });
+    deliver({ type: "SHARE_REJECTED", release: RELEASE, reason: "busy" });
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect(controller.postMessage).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("offers immediate recovery when this browser cannot receive a share", () => {
     const { location } = startup(SHARE);
     vi.stubGlobal("navigator", {});

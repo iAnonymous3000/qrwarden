@@ -43,13 +43,13 @@ interface WorkerHarness {
 const RELEASE = `v0.1.0+${"2".repeat(40)}`;
 const SHARE_TTL_MS = 120_000;
 
-async function loadWorker(): Promise<WorkerHarness> {
+async function loadWorker(origin = "https://qrwarden.pages.dev"): Promise<WorkerHarness> {
   vi.resetModules();
   const handlers = new Map<string, WorkerHandler>();
   const backgroundClient = {
     id: "background-tab",
     type: "window" as const,
-    url: "https://qrwarden.test/",
+    url: origin + "/",
     postMessage: vi.fn(),
   };
   const clientsGet = vi.fn(
@@ -60,7 +60,7 @@ async function loadWorker(): Promise<WorkerHarness> {
     __WB_MANIFEST: [
       { url: "/", revision: "0".repeat(64), integrity: "sha384-unused" },
     ],
-    location: { origin: "https://qrwarden.test" },
+    location: { origin },
     registration: { active: null, installing: null, waiting: null },
     clients: {
       get: clientsGet,
@@ -114,7 +114,7 @@ function dispatchShareFormRequest(
 } {
   const lifetime: Promise<unknown>[] = [];
   const respondWith = vi.fn();
-  const request = form instanceof Request ? form : new Request("https://qrwarden.test/share-target", {
+  const request = form instanceof Request ? form : new Request("https://qrwarden.pages.dev/share-target", {
     method: "POST",
     body: form,
   });
@@ -160,7 +160,7 @@ function dispatchShareForm(
     ids,
     readForm,
   );
-  const token = new URL(location, "https://qrwarden.test").searchParams.get(
+  const token = new URL(location, "https://qrwarden.pages.dev").searchParams.get(
     "share-pending",
   );
   if (token === null) throw new TypeError("Missing share-pending token");
@@ -265,6 +265,26 @@ afterEach(() => {
 });
 
 describe("service-worker share-target delivery", () => {
+  it.each([
+    "https://qrwarden.test", "https://preview.qrwarden.pages.dev", "https://qrwarden.pages.dev:444",
+    "https://qrwarden.pages.dev.example", "http://qrwarden.pages.dev", "http://127.0.0.1.example:4173",
+  ])("retires the route on %s without reading or forwarding the body", async (origin) => {
+    const harness = await loadWorker(origin);
+    const request = new Request(origin + "/share-target?test", { method: "POST", body: new FormData() });
+    const body = vi.spyOn(request, "body", "get");
+    const { lifetime, respondWith } = dispatchShareFormRequest(harness.handlers.get("fetch")!, request);
+    expect(respondWith).toHaveBeenCalledOnce();
+    const response = await respondWith.mock.calls[0]?.[0] as Response;
+    expect(response.status).toBe(410);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.has("Location")).toBe(false);
+    expect(response.body).toBeNull();
+    expect(lifetime).toHaveLength(0);
+    expect(body).not.toHaveBeenCalled();
+    expect(request.bodyUsed).toBe(false);
+    expect(harness.clientsGet).not.toHaveBeenCalled();
+  });
+
   it("redirects the share POST to a strict per-share pending token", async () => {
     const harness = await loadWorker();
     const fetchHandler = harness.handlers.get("fetch");
@@ -657,14 +677,14 @@ describe("service-worker share-target delivery", () => {
 
   it.each([
     ["Origin", "https://other.example"],
-    ["referrer", "https://qrwarden.test:444/sender"],
+    ["referrer", "https://qrwarden.pages.dev:444/sender"],
     ["Sec-Fetch-Site", "same-site"], ["Sec-Fetch-Site", "cross-site"],
   ])("declines a foreign initiator before parsing or reserving a share (%s %s)", async (name, value) => {
     const { handlers } = await loadWorker();
     const form = imageForm("unrequested.png");
     const read = vi.fn(() => Promise.resolve(form));
     for (let i = 0; i < 5; i++) {
-      const request = new Request("https://qrwarden.test/share-target", {
+      const request = new Request("https://qrwarden.pages.dev/share-target", {
         method: "POST", body: form, ...(name === "referrer" ? { referrer: value } : { headers: { [name]: value } }),
       });
       const refused = dispatchShareFormRequest(handlers.get("fetch")!, request, {}, read);
@@ -899,7 +919,7 @@ describe("service-worker share-target delivery", () => {
       cancel,
     });
     const init = { method: "POST", body: stream, headers: encoded.headers, duplex: "half" };
-    const request = new Request("https://qrwarden.test/share-target", init);
+    const request = new Request("https://qrwarden.pages.dev/share-target", init);
     expect(request.headers.has("Content-Length")).toBe(false);
     const { lifetime, token } = dispatchShareForm(handler, request);
     await Promise.all(lifetime);
@@ -997,28 +1017,28 @@ describe("service-worker share-target delivery", () => {
 
     const navigation = { method: "GET", mode: "navigate" };
     expect(
-      matches({ request: navigation, url: new URL("https://qrwarden.test/") }),
+      matches({ request: navigation, url: new URL("https://qrwarden.pages.dev/") }),
     ).toBe(true);
     expect(
       matches({
         request: navigation,
-        url: new URL(`https://qrwarden.test/?share-pending=${"a".repeat(32)}`),
+        url: new URL(`https://qrwarden.pages.dev/?share-pending=${"a".repeat(32)}`),
       }),
     ).toBe(true);
     for (const url of [
-      "https://qrwarden.test/?share-pending",
-      `https://qrwarden.test/?share-pending=${"A".repeat(32)}`,
-      `https://qrwarden.test/?share-pending=${"a".repeat(32)}&extra=1`,
-      `https://qrwarden.test/?share-pending=${"a".repeat(32)}&share-pending=${"b".repeat(32)}`,
-      "https://qrwarden.test/?unrelated",
-      "https://qrwarden.test/?utm_source=installed-app",
+      "https://qrwarden.pages.dev/?share-pending",
+      `https://qrwarden.pages.dev/?share-pending=${"A".repeat(32)}`,
+      `https://qrwarden.pages.dev/?share-pending=${"a".repeat(32)}&extra=1`,
+      `https://qrwarden.pages.dev/?share-pending=${"a".repeat(32)}&share-pending=${"b".repeat(32)}`,
+      "https://qrwarden.pages.dev/?unrelated",
+      "https://qrwarden.pages.dev/?utm_source=installed-app",
     ]) {
       expect(matches({ request: navigation, url: new URL(url) })).toBe(true);
     }
     expect(
       matches({
         request: navigation,
-        url: new URL("https://qrwarden.test/not-root?unrelated"),
+        url: new URL("https://qrwarden.pages.dev/not-root?unrelated"),
       }),
     ).toBe(false);
     expect(
@@ -1030,7 +1050,7 @@ describe("service-worker share-target delivery", () => {
     expect(
       matches({
         request: { method: "POST", mode: "navigate" },
-        url: new URL("https://qrwarden.test/?unrelated"),
+        url: new URL("https://qrwarden.pages.dev/?unrelated"),
       }),
     ).toBe(false);
   });

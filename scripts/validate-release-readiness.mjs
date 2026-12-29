@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import process from "node:process";
 
-import { freshnessReport } from "./check-data-freshness.mjs";
+import { checkSecurityContact, freshnessReport } from "./check-data-freshness.mjs";
 import { checkKeyFile, KEY_FILE, PENDING_KEY, validatePrivacyNotice } from "./release/release-identity.mjs";
 import { extractVersionChangelog } from "./release/generate-version-changelog.mjs";
 
@@ -67,9 +67,12 @@ try {
 }
 
 const data = await readJson("release/data-status.json");
+const now = Date.now();
+const contact = await checkSecurityContact(now);
+if (contact.state === "invalid" || contact.state === "expired") errors.push(contact.message);
 if (data.releaseReady !== true) errors.push("analyzer data status is not release-ready");
 if (data.schemaVersion !== 3) errors.push("unsupported analyzer data schema");
-for (const { label, basis, state } of freshnessReport(data, Date.now())) {
+for (const { label, basis, state } of freshnessReport(data, now)) {
   if (state === "invalid") {
     errors.push(`${label} ${basis} date is missing, invalid or in the future`);
   } else if (state === "expired") {

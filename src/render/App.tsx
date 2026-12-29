@@ -69,6 +69,7 @@ function reviewReport(result: DecodeResult, frame?: { width: number; height: num
 
 export interface RuntimeBridge {
   isIdle: () => boolean;
+  hasReport: () => boolean;
   dropReport: () => void;
 }
 
@@ -103,7 +104,7 @@ type PickerState =
   | { readonly kind: "returned"; readonly selection: readonly [File] | "multiple" };
 
 type View =
-  | { readonly kind: "home" }
+  | { readonly kind: "home"; readonly choiceCleared?: boolean }
   | { readonly kind: "camera" }
   | { readonly kind: "reading" }
   | { readonly kind: "share"; readonly file: File }
@@ -188,6 +189,7 @@ function problemFromImage(problem: ImageIntakeProblem): ProblemCode | null {
   return problem === "image-too-large" ||
     problem === "unsupported-image-type" ||
     problem === "image-unreadable" ||
+    problem === "image-unconfirmed" ||
     problem === "took-too-long" ||
     problem === "reader-stopped" ||
     problem === "choose-one-image"
@@ -237,6 +239,10 @@ export function App(props: AppProps) {
   const pointer = useMemo(() => new PointerSequence(), []);
   useLayoutEffect(() => pointer.retire(), [pointer, view, confirmation, pendingInfo]);
   const installRef = useRef<HTMLButtonElement>(null);
+  const retryReportRef = useRef<HTMLButtonElement>(null);
+  const retryingReport = useRef(false);
+  const reportPaused = locked && offlineState === "update-failed" &&
+    reports.active !== null && props.serviceWorker !== null;
   const [cameraUi, setCameraUi] = useState<CameraUi>(EMPTY_CAMERA_UI);
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraPickerRef = useRef<HTMLSelectElement>(null);
@@ -296,6 +302,18 @@ export function App(props: AppProps) {
       installRef.current?.focus({ preventScroll: true });
     }
   }, [locked, canInstallWhileLocked, updateActivationFeedback, view.kind]);
+
+  useLayoutEffect(() => {
+    // Disabled controls and a disappearing retry button can leave keyboard
+    // focus on the document. Avoid moving it if the user has moved on.
+    if (reportPaused && document.activeElement === document.body) {
+      retryReportRef.current?.focus();
+    }
+    if (retryingReport.current && (!locked || reports.active === null)) {
+      retryingReport.current = false;
+      if (!locked && document.activeElement === document.body) viewHeadingRef.current?.focus();
+    }
+  }, [reportPaused, locked, reports, view]);
 
   const resetCameraTasks = (): void => {
     cameraTaskGeneration.current += 1;
@@ -576,13 +594,16 @@ export function App(props: AppProps) {
         hasPendingShare: pendingShareRef.current.length > 0,
       });
     const dropReport = (): void => resetToHome(true);
+    const hasReport = (): boolean => reports.active !== null;
     props.bridge.isIdle = isIdle;
+    props.bridge.hasReport = hasReport;
     props.bridge.dropReport = dropReport;
 
     return () => {
       // An unmounted App cannot authoritatively declare the document idle or
       // mutate its former report state. Do not overwrite a newer App's bridge.
       if (props.bridge.isIdle === isIdle) props.bridge.isIdle = () => false;
+      if (props.bridge.hasReport === hasReport) props.bridge.hasReport = () => false;
       if (props.bridge.dropReport === dropReport) {
         props.bridge.dropReport = () => undefined;
       }
@@ -615,8 +636,8 @@ export function App(props: AppProps) {
           // A lifecycle re-gate briefly locks controls even when the active
           // release has not changed. Cancel capabilities and any confirmation,
           // but preserve an already-reviewed report and parked share delivery.
-          // If verification later fails, bridge.dropReport() takes the
-          // destructive path. In-progress camera/image/selection views cannot
+          // If releases disagree, bridge.dropReport() takes the destructive
+          // path. In-progress camera/image/selection views cannot
           // be resumed safely after cancellation, so return only those home.
           cancelActiveWork();
           const currentKind = viewRef.current.kind;
@@ -852,7 +873,8 @@ export function App(props: AppProps) {
       if (currentKind === "reading") {
         transitionView({ kind: "error", problem: "image-stopped" });
       } else if (currentKind === "selection") {
-        transitionView({ kind: "home" });
+        // Leave only a notice, never a second copy of candidate reports.
+        transitionView({ kind: "home", choiceCleared: true });
       }
     };
     const visibilitySuspend = (): void => suspendWork(true);
@@ -1071,12 +1093,29 @@ export function App(props: AppProps) {
                 <strong>
                   {offlineState === "update-failed" ? COPY.updateFailedHeading : COPY.checkingVersionHeading}
                 </strong>
-                <p>
+                <p id="version-lock-body">
                   {offlineState === "preparing" && <span>{COPY.preparingOfflineHeading} </span>}
-                  {offlineState === "update-failed" ? COPY.versionFailed : COPY.checkingVersionBody}
+                  {reportPaused ? COPY.reviewPausedBody :
+                    offlineState === "update-failed" ? COPY.versionFailed : COPY.checkingVersionBody}
                 </p>
+                {reportPaused && (
+                  <div class="report-recovery">
+                    <button type="button" class="primary-button" ref={retryReportRef}
+                      aria-describedby="version-lock-body" onClick={(event) => {
+                        if (viewRef.current !== view || !lockedRef.current ||
+                            !event.currentTarget.isConnected || document.visibilityState !== "visible") return;
+                        retryingReport.current = true;
+                        props.serviceWorker?.retryReportVerification();
+                      }}>
+                      {COPY.retryVerification}
+                    </button>
+                    <button type="button" class="secondary-button" data-dismiss="" onClick={goHome}>
+                      {COPY.clearResult}
+                    </button>
+                  </div>
+                )}
               </div>
-              {offlineState === "update-failed" ? (
+              {offlineState === "update-failed" && !reportPaused ? (
                 <button
                   type="button"
                   class="compact-button"
@@ -1089,6 +1128,9 @@ export function App(props: AppProps) {
           ) : null}
         </div>
 
+        {view.kind === "home" && view.choiceCleared && (
+          <p class="strip-feedback" id="choice-cleared" role="status">{COPY.choiceClearedBody}</p>
+        )}
         {view.kind === "home" ? (
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-intro">
@@ -1098,7 +1140,8 @@ export function App(props: AppProps) {
                 <path d="M43 28h4v4h-4zm30 0h4v4h-4zM43 58h4v4h-4zM60 50h10v5h-5v10h-5zm15 0h10v10h-5v-5h-5zm-5 10h5v10H65v-5h5zm10 5h5v5h-5z"/>
                 <path class="scan-line" d="M12 45h96" />
               </svg>
-              <h1 id="hero-title" ref={viewHeadingRef} tabIndex={-1}>
+              <h1 id="hero-title" ref={viewHeadingRef} tabIndex={-1}
+                aria-describedby={view.choiceCleared ? "choice-cleared" : undefined}>
                 {COPY.primaryMessage}
               </h1>
               <p class="hero-copy">{COPY.heroCopy}</p>

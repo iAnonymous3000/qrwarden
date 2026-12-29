@@ -631,6 +631,9 @@ test("keeps information views in-memory and exposes privacy limits", async ({
   await expect(page.getByText(COPY.releaseVerification)).toBeVisible();
   await expect(page.getByText(COPY.aboutFormats, { exact: true })).toBeVisible();
   await expect(page.getByText(COPY.aboutPayments, { exact: true })).toBeVisible();
+  await expect(page.getByText(COPY.aboutLanguage, { exact: true })).toBeVisible();
+  await expect(page.getByText("QR Code is a registered trademark of DENSO WAVE INCORPORATED.", { exact: true }))
+    .toBeVisible();
   await page.getByText("Technical and release details", { exact: true }).click();
   await expect(page.getByText("AGPL-3.0-or-later").first()).toBeVisible();
   await expect(page.getByText("MPL-2.0 · CC0-1.0 · Unicode-3.0", { exact: true })).toBeVisible();
@@ -1201,6 +1204,14 @@ test("labels code positions and discards the map and choices when hidden", async
   await expect(page.getByRole("heading", { name: "Choose a code" })).toHaveCount(0);
   await expect(map).toHaveCount(0);
   await expect(page.locator(".selection-list")).toHaveCount(0);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator('input[type="file"]')).toBeEnabled();
+  await expect(page.getByText(COPY.choiceClearedBody)).toBeVisible();
+  await expect(page.getByRole("heading", { name: COPY.primaryMessage }))
+    .toHaveAccessibleDescription(COPY.choiceClearedBody);
 });
 
 test("uses field-specific controls for sensitive multi-code contents", async ({ page }) => {

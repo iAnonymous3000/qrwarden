@@ -5,6 +5,9 @@ import { COPY } from "../copy";
 import { reportAsText, reviewedUrlParts } from "./reportText";
 
 export function kindLabel(report: AnalysisReport): string {
+  if (report.kind === "text" && report.signals.some(({ code }) => code === "possible-web-address")) {
+    return COPY.signalGlossary["possible-web-address"].title;
+  }
   return tentativeFormat(report)?.label ?? COPY.kindLabels[report.kind];
 }
 
@@ -70,7 +73,7 @@ function webReason(report: AnalysisReport): { body: string; primary?: AnalysisSi
   return reason ? { body: COPY.reviewReasons[reason], primary: reason } : { body: COPY.noReviewBody };
 }
 
-function statusForReport(report: ReviewReport, hasParent: boolean): {
+function statusForReport(report: ReviewReport, explainSubdomain: boolean): {
   heading: string;
   body: string;
   tone: "neutral" | "review" | "unavailable";
@@ -99,7 +102,7 @@ function statusForReport(report: ReviewReport, hasParent: boolean): {
       };
     }
     const request = report.signals.find(({ code }) =>
-      code === "possible-sign-in" || code === "possible-device-link",
+      code === "possible-sign-in" || code === "possible-device-link" || code === "possible-web-address",
     );
     if (request) {
       return {
@@ -125,11 +128,15 @@ function statusForReport(report: ReviewReport, hasParent: boolean): {
       tone: "review",
     };
   }
+  const platform = report.signals.find(({ code }) => code === "shared-platform");
+  if (platform) {
+    return { heading: COPY.noReviewHeading, body: platform.detail, primary: platform.code, tone: "neutral" };
+  }
   const suffix = typeof report.hostContext === "object" ? report.hostContext.privateSuffix : null;
   return {
     heading: COPY.noReviewHeading,
     body: suffix && suffix.length <= 40
-      ? COPY.sharedSuffixNote(suffix) : hasParent ? COPY.subdomainNote : COPY.noReviewBody,
+      ? COPY.sharedSuffixNote(suffix) : explainSubdomain ? COPY.subdomainNote : COPY.noReviewBody,
     tone: "neutral",
   };
 }
@@ -166,7 +173,7 @@ export function reviewFor(report: ReviewReport) {
   const policy = canReview && report.actionPolicy === "confirm-web" ? "confirm-web" : "inspect-only";
   const status = statusForReport(
     policy === report.actionPolicy ? report : { ...report, actionPolicy: policy },
-    Boolean(site?.parent),
+    Boolean(site?.parent && site.host.replace(/\.$/u, "") !== `www.${site.parent}`),
   );
   // The first explanation in the details should match the decision above it.
   const rank = (item: AnalysisReport["signals"][number]) =>

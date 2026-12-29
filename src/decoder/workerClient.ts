@@ -124,6 +124,7 @@ export class DecoderWorkerClient {
   #resolveReady!: () => void;
   #rejectReady!: (reason: unknown) => void;
   #isReady = false;
+  #identityMismatch = false;
   #disposed = false;
   #nextJobId = 1;
   #pending: PendingJob | null = null;
@@ -156,6 +157,11 @@ export class DecoderWorkerClient {
 
   start(): Promise<void> {
     return this.#ready;
+  }
+
+  /** Distinguish an incompatible worker from a timeout or a failed start. */
+  get identityMismatch(): boolean {
+    return this.#identityMismatch;
   }
 
   decodeImage(file: File, epoch: number): Promise<DecoderOutcome> {
@@ -230,7 +236,7 @@ export class DecoderWorkerClient {
 
   #expire(jobId: number): void {
     if (this.#pending?.jobId !== jobId) return;
-    this.#rejectPending(new DecoderFailure("took-too-long"));
+    this.#rejectPending(new DecoderFailure("took-too-long", { checkingImage: this.#pending.checkingImage }));
     this.dispose("cancelled");
   }
 
@@ -310,6 +316,7 @@ export class DecoderWorkerClient {
       // No request (including a camera bitmap transfer) may precede this
       // check. An older worker can still send an unversioned ready message.
       if (message.identity !== decoderWorkerIdentity()) {
+        this.#identityMismatch = true;
         this.dispose("reader-stopped");
         return;
       }
@@ -365,7 +372,7 @@ export class DecoderWorkerClient {
     this.#pending = null;
     clearTimeout(pending.timer);
     if (message.type === "failure") {
-      pending.reject(new DecoderFailure(message.code));
+      pending.reject(new DecoderFailure(message.code, { checkingImage: pending.checkingImage }));
       return;
     }
 

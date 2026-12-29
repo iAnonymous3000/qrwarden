@@ -1,9 +1,16 @@
-import { LINK_SHORTENERS } from "../data/domainNamesSnapshot";
+import { LINK_SHORTENERS, SHARED_PUBLISHING_HOSTS } from "../data/domainNamesSnapshot";
 import { registrableDomain } from "./publicSuffix";
 
 // Includes legacy shorteners used by printed codes. The review record
 // explains each entry, without claiming a particular URL still redirects.
 const LINK_SHORTENER_DOMAINS: ReadonlySet<string> = new Set(LINK_SHORTENERS);
+
+// A publishing service can occupy just one host under a large domain.
+// A match supplies context without changing the public suffix or recipient.
+export function isSharedPublishingHost(asciiHostname: string): boolean {
+  const host = asciiHostname.toLowerCase().replace(/\.$/u, "");
+  return SHARED_PUBLISHING_HOSTS.some((name) => host === name || host.endsWith(`.${name}`));
+}
 
 /**
  * Returns the matched shortener domain for an ASCII hostname, or null. The

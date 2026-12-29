@@ -39,11 +39,11 @@ export function parseSpecialUseDomains(text) {
   return { suffixes, deprecated: deprecated.sort() };
 }
 
-export function parseLinkShorteners(text) {
-  invariant(text.endsWith("\n") && !text.includes("\r"), "Shortener list must use LF line endings");
+export function parseProjectDomains(text) {
+  invariant(text.endsWith("\n") && !text.includes("\r"), "Domain list must use LF line endings");
   const domains = text.slice(0, -1).split("\n");
   for (const [index, name] of domains.entries()) {
-    const label = `Shortener row ${index + 1}`;
+    const label = `Domain row ${index + 1}`;
     verifyDomain(name, label);
     invariant(name.includes("."), `${label} must not be a top-level label`);
     invariant(index === 0 || domains[index - 1] < name, `${label} is duplicated or out of order`);
@@ -58,11 +58,18 @@ function verifyDay(day, label) {
 
 // A metadata-only date bump or changed list must not silently reuse the
 // previous review. Each row links to the evidence behind one retained name.
-export function verifyShortenerReview(text, reviewed, domains) {
+export function verifyDomainReview(text, reviewed, shorteners, publishingHosts) {
   const dates = [...text.matchAll(/^Reviewed (\d{4}-\d\d-\d\d) UTC\./gmu)];
-  invariant(dates.length === 1 && dates[0][1] === reviewed, "Shortener review date differs from provenance");
-  const names = [...text.matchAll(/^\| `([a-z0-9.-]+)` \| .*\]\(https:\/\/[^)\s]+\)/gmu)].map((match) => match[1]);
-  invariant(JSON.stringify(names) === JSON.stringify(domains), "Shortener evidence must cover the exact sorted list");
+  invariant(dates.length === 1 && dates[0][1] === reviewed, "Domain review date differs from provenance");
+  const sections = text.split(/^## Shared publishing hosts$/mu);
+  invariant(sections.length === 2, "Domain review needs separate publishing evidence");
+  const evidence = (section) => [...section.matchAll(/^\| `([a-z0-9.-]+)` \| .*\]\(https:\/\/[^)\s]+\)/gmu)]
+    .map((match) => match[1]);
+  invariant(JSON.stringify(evidence(sections[0])) === JSON.stringify(shorteners),
+    "Shortener evidence must cover the exact sorted list");
+  invariant(JSON.stringify(evidence(sections[1])) === JSON.stringify(publishingHosts),
+    "Publishing evidence must cover the exact sorted list");
+  invariant(!publishingHosts.some((host) => shorteners.includes(host)), "Domain appears on both lists");
 }
 
 export function verifyDomainStatus(status, { iana, project }) {
@@ -73,6 +80,8 @@ export function verifyDomainStatus(status, { iana, project }) {
       names.sourceSha256 === iana.sha256 && names.completeness === "complete",
     "release IANA domain status does not match provenance",
   );
+  // The existing release review hash binds both sorted evidence sections.
+  // Advance the shared freshness date only after reviewing both lists.
   const links = status.linkShorteners;
   assertExactKeys(links, ["reviewed", "sourceSha256", "reviewSha256"], "Shortener status");
   invariant(
@@ -99,21 +108,24 @@ export async function buildDomainNamesSnapshot({ check = false } = {}) {
   const { suffixes, deprecated } = parseSpecialUseDomains(await readVerifiedUtf8(IANA, iana, "IANA domains"));
   invariant(suffixes.length >= 43, "IANA special-use registry is unexpectedly small");
 
-  const project = await readJsonFile(new URL("provenance.json", PROJECT), "Shortener provenance");
+  const project = await readJsonFile(new URL("provenance.json", PROJECT), "Link services provenance");
   assertExactKeys(project, [
-    "schemaVersion", "dataset", "reviewed", "review", "file", "byteLength", "sha256",
-  ], "Shortener provenance");
+    "schemaVersion", "dataset", "reviewed", "review", "file", "byteLength", "sha256", "publishingHosts",
+  ], "Link services provenance");
   invariant(
-    project.schemaVersion === 1 && project.dataset === "QRWarden link shorteners" &&
+    project.schemaVersion === 2 && project.dataset === "QRWarden link services" &&
       project.file === "link-shorteners.txt",
-    "Shortener provenance identity is invalid",
+    "Link services provenance identity is invalid",
   );
-  verifyDay(project.reviewed, "Shortener review date");
-  const shorteners = parseLinkShorteners(await readVerifiedUtf8(PROJECT, project, "Shortener list"));
-  assertExactKeys(project.review, ["file", "byteLength", "sha256"], "Shortener review");
-  invariant(project.review.file === "REVIEW.md", "Shortener review path is invalid");
-  const review = await readVerifiedUtf8(PROJECT, project.review, "Shortener review");
-  verifyShortenerReview(review, project.reviewed, shorteners);
+  verifyDay(project.reviewed, "Link services review date");
+  const shorteners = parseProjectDomains(await readVerifiedUtf8(PROJECT, project, "Shortener list"));
+  assertExactKeys(project.publishingHosts, ["file", "byteLength", "sha256"], "Publishing hosts");
+  invariant(project.publishingHosts.file === "publishing-hosts.txt", "Publishing hosts path is invalid");
+  const publishingHosts = parseProjectDomains(await readVerifiedUtf8(PROJECT, project.publishingHosts, "Publishing hosts"));
+  assertExactKeys(project.review, ["file", "byteLength", "sha256"], "Link services review");
+  invariant(project.review.file === "REVIEW.md", "Link services review path is invalid");
+  const review = await readVerifiedUtf8(PROJECT, project.review, "Link services review");
+  verifyDomainReview(review, project.reviewed, shorteners, publishingHosts);
 
   const generated = `// Generated by scripts/build-data/domain-names.mjs. Do not edit manually.
 // IANA Special-Use Domain Names (CC0-1.0), data-src/iana/special-use-provenance.json
@@ -124,7 +136,8 @@ export const IANA_SPECIAL_USE_DOMAINS = Object.freeze({
 
 // QRWarden project policy, data-src/qrwarden/provenance.json
 export const LINK_SHORTENERS = Object.freeze(${JSON.stringify(shorteners)});
+export const SHARED_PUBLISHING_HOSTS = Object.freeze(${JSON.stringify(publishingHosts)});
 `;
   await writeGeneratedFile(OUTPUT, generated, check);
-  return { iana, suffixes, deprecated, project, shorteners };
+  return { iana, suffixes, deprecated, project, shorteners, publishingHosts };
 }

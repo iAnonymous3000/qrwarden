@@ -117,4 +117,18 @@ FN;LANGUAGE=fr:Alicia
 END:VCARD
 ```
 
+## Address decisions
+
+These synthetic images use the pinned `zxing-wasm` writer 3.1.9 with
+`QRCode`, error correction M, scale 8 and quiet zones enabled.
+
+* `ordinary-site.png` contains `https://www.iana.org/`.
+* `lookalike.png` contains `https://xn--bc-6kc.example/`.
+* `shared-platform.png` contains `https://sites.google.com/view/qrwarden-fixture`.
+* `short-link.png` contains `https://forms.gle/QRWARDEN-FIXTURE`.
+* `possible-short-link.png` contains `bit.ly/QRWARDEN-FIXTURE-PRIVATE`.
+
+See [the comprehension study](../../../docs/COMPREHENSION_STUDY.md) for
+the case order, the sixth symbol and the facilitator's answer key.
+
 The link target tests stop at the navigation boundary. Never follow the links.

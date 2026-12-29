@@ -159,6 +159,7 @@ function createClient(overrides: Partial<Omit<ServiceWorkerClientOptions, "scrip
     loadedRelease: overrides.loadedRelease ?? RELEASE,
     scriptURL: "/sw.js",
     isIdle: overrides.isIdle ?? (() => true),
+    hasReport: overrides.hasReport ?? (() => false),
     onLockChange: overrides.onLockChange ?? (() => undefined),
     onState: overrides.onState ?? (() => undefined),
     dropReport: overrides.dropReport ?? (() => undefined),
@@ -2172,6 +2173,236 @@ it("does not cancel a busy scanner when another tab abandons its prepare", async
   await vi.waitFor(() => expect(locks.at(-1)).toEqual([false, false]));
 });
 
+describe("foreground verification with a finished result", () => {
+  async function reviewedTab() {
+    vi.useFakeTimers();
+    const active = new FakeWorker(readyState());
+    const harness = installHarness(active);
+    let reviewing = false;
+    const dropReport = vi.fn(() => { reviewing = false; });
+    const onLockChange = vi.fn();
+    const onState = vi.fn();
+    const reload = vi.fn();
+    const decoderSmoke = vi.fn<ServiceWorkerClientOptions["decoderSmoke"]>().mockResolvedValue(true);
+    const client = createClient({
+      isIdle: () => !reviewing,
+      hasReport: () => reviewing,
+      dropReport, onLockChange, onState, reload, decoderSmoke,
+    });
+    await client.gate();
+    reviewing = true;
+    decoderSmoke.mockClear();
+    onLockChange.mockClear();
+    onState.mockClear();
+    const foreground = () => harness.documentHandlers.get("visibilitychange")!({});
+    return { client, harness, active, foreground, decoderSmoke, onLockChange, onState, dropReport, reload };
+  }
+
+  it("retries one transient reader failure under the same uninterrupted lock", async () => {
+    const { foreground, decoderSmoke, onLockChange, onState, dropReport } = await reviewedTab();
+    decoderSmoke.mockResolvedValueOnce(false);
+    foreground();
+    expect(onLockChange).toHaveBeenCalledExactlyOnceWith(true, false, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledTimes(2);
+    expect(onLockChange.mock.calls).toEqual([[true, false, false], [false, false, false]]);
+    expect(onState).toHaveBeenCalledExactlyOnceWith("ready", false);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("parks a result after three silent queries and restarts a fresh gate only on request", async () => {
+    const { client, harness, active, foreground, decoderSmoke, onLockChange, onState, dropReport } = await reviewedTab();
+    active.response = null;
+    foreground();
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    expect(harness.serviceWorkers.getRegistration).toHaveBeenCalledTimes(4); // startup + three attempts
+    active.response = readyState();
+    foreground();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(decoderSmoke).not.toHaveBeenCalled();
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    client.retryReportVerification();
+    client.retryReportVerification();
+    expect(onState).toHaveBeenLastCalledWith("preparing", false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it.each(["timeout", "rejection"])("keeps the result locked through a registration %s", async (failure) => {
+    const { client, harness, foreground, onState, onLockChange, dropReport } = await reviewedTab();
+    if (failure === "timeout") harness.serviceWorkers.getRegistration.mockReturnValueOnce(new Promise(() => {}));
+    else harness.serviceWorkers.getRegistration.mockRejectedValueOnce(new Error("lookup unavailable"));
+    foreground();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("does not let a controller-free fallback or incomplete cache bypass a failed reader", async () => {
+    const { client, harness, active, foreground, decoderSmoke, onState, onLockChange, dropReport } = await reviewedTab();
+    decoderSmoke.mockResolvedValue(false);
+    foreground();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(decoderSmoke).toHaveBeenCalledTimes(2);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    harness.serviceWorkers.controller = null;
+    harness.serviceWorkers.getRegistration.mockRejectedValueOnce(new Error("lookup unavailable"));
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    harness.serviceWorkers.controller = active;
+    active.response = failedCacheState();
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledTimes(4);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    decoderSmoke.mockResolvedValue(true);
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(onState).toHaveBeenLastCalledWith("incomplete", false);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("vetoes an update while paused and allows recovery installation after explicit clearing", async () => {
+    const { client, harness, foreground, decoderSmoke, dropReport, onLockChange } = await reviewedTab();
+    const waiting = new FakeWorker(waitingState());
+    harness.registration.waiting = waiting;
+    decoderSmoke.mockResolvedValue(false);
+    foreground();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLockChange).toHaveBeenLastCalledWith(true, false, true);
+    expect(dropReport).not.toHaveBeenCalled();
+    const nonce = "a".repeat(32);
+    const release = waitingState().releaseId;
+    harness.workerHandlers.get("message")!({ data: { type: "PREPARE_UPDATE", nonce, release }, source: waiting });
+    expect(waiting.messages).toContainEqual({ type: "BUSY", nonce, release });
+    expect(client.activateWaitingUpdate()).toEqual({ status: "busy" });
+    dropReport();
+    client.retryReportVerification();
+    expect(client.activateWaitingUpdate()).toEqual({ status: "started" });
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+  });
+
+  it.each(["initial", "retry"])("discards an incompatible decoder on the %s attempt", async (attempt) => {
+    const { client, foreground, decoderSmoke, dropReport, onLockChange } = await reviewedTab();
+    if (attempt === "retry") decoderSmoke.mockResolvedValueOnce(false);
+    decoderSmoke.mockResolvedValueOnce("identity-mismatch");
+    foreground();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dropReport).toHaveBeenCalledOnce();
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledTimes(attempt === "retry" ? 2 : 1);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+  });
+
+  it("discards a result if either worker proves a different release while its peer stays silent", async () => {
+    const { harness, foreground, dropReport, decoderSmoke, onLockChange } = await reviewedTab();
+    harness.registration.active = new FakeWorker(waitingState());
+    harness.serviceWorkers.controller = new FakeWorker(null);
+    foreground();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(dropReport).toHaveBeenCalledOnce();
+    expect(decoderSmoke).not.toHaveBeenCalled();
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+  });
+
+  it.each(["active", "controller"] as const)(
+    "keeps the report locked when the %s slot disappears and recovers when it returns", async (slot) => {
+      const { client, harness, active, foreground, decoderSmoke, dropReport, reload, onState, onLockChange } = await reviewedTab();
+      if (slot === "active") harness.registration.active = null;
+      else harness.serviceWorkers.controller = null;
+      foreground();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+      expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+      expect(decoderSmoke).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      harness.registration.active = active;
+      harness.serviceWorkers.controller = active;
+      client.retryReportVerification();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+      expect(decoderSmoke).toHaveBeenCalledOnce();
+      expect(dropReport).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires serving worker identifiers but ignores an unidentified waiting worker", async () => {
+    const { client, harness, active, foreground, decoderSmoke, dropReport, reload, onState, onLockChange } = await reviewedTab();
+    active.response = { ...readyState(), releaseId: "" };
+    harness.registration.waiting = new FakeWorker({ ...waitingState(), releaseId: "" });
+    foreground();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(onState).toHaveBeenLastCalledWith("update-failed", false);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+    expect(decoderSmoke).not.toHaveBeenCalled();
+    active.response = readyState();
+    client.retryReportVerification();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
+    expect(onState).toHaveBeenLastCalledWith("ready", false);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale retry when another release takes control, even if the reader passes", async () => {
+    const { harness, foreground, decoderSmoke, dropReport, reload, onLockChange } = await reviewedTab();
+    const other = new FakeWorker(waitingState());
+    decoderSmoke.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+      harness.serviceWorkers.controller = other;
+      harness.registration.active = other;
+      return true;
+    });
+    foreground();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dropReport).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(harness.storage.get("qrwarden-update-check")).toBe(waitingState().releaseId);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+  });
+
+  it("still requires a successful reader if a waiting worker appears during a failed check", async () => {
+    const { harness, active, foreground, decoderSmoke, onState, dropReport, onLockChange } = await reviewedTab();
+    decoderSmoke.mockImplementationOnce(async () => {
+      harness.registration.waiting = new FakeWorker(waitingState());
+      active.response = failedCacheState();
+      return false;
+    });
+    foreground();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledTimes(2);
+    expect(onLockChange.mock.calls.slice(0, -1).every(([locked]) => locked)).toBe(true);
+    expect(onLockChange).toHaveBeenLastCalledWith(false, false, false);
+    expect(onState).toHaveBeenLastCalledWith("incomplete", true);
+    expect(dropReport).not.toHaveBeenCalled();
+  });
+
+  it("never retains a result or retries a failed reader during post-update verification", async () => {
+    const { harness, foreground, decoderSmoke, dropReport, onLockChange } = await reviewedTab();
+    harness.storage.set("qrwarden-update-check", RELEASE);
+    decoderSmoke.mockResolvedValue(false);
+    foreground();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoderSmoke).toHaveBeenCalledOnce();
+    expect(dropReport).toHaveBeenCalledOnce();
+    expect(harness.storage.get("qrwarden-update-check")).toBe(RELEASE);
+    expect(onLockChange.mock.calls.every(([locked]) => locked)).toBe(true);
+  });
+});
+
 describe("cache verification while a scanner is busy", () => {
   function busyTab() {
     const active = new FakeWorker(readyState());
@@ -2285,6 +2516,41 @@ describe("cache verification while a scanner is busy", () => {
     expect(locks.slice(1, -1).every(([locked, keep]) => locked && !keep)).toBe(true);
   });
 
+  it.each(["active", "controller"] as const)(
+    "retires an unfinished scan or chooser when only the %s worker proves a release mismatch",
+    async (mismatch) => {
+      vi.useFakeTimers();
+      const { active: controller, client, locks, harness, dropReport } = busyTab();
+      // A pending cache check already has a scan-preserving retry scheduled.
+      controller.response = readyState(false);
+      await client.gate();
+      locks.length = 0;
+      const active = new FakeWorker(waitingState());
+      harness.registration.active = active;
+      controller.response = waitingState();
+      const unavailable = mismatch === "active" ? controller : active;
+      unavailable.throwsOnPost = true;
+      harness.workerHandlers.get("message")!({
+        data: { type: "NO_ACTIVE_PREPARE", release: waitingState().releaseId },
+        source: new FakeWorker(waitingState()),
+      });
+      expect(locks).toEqual([[true, true]]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dropReport).toHaveBeenCalledOnce();
+      expect(locks.at(-1)).toEqual([true, false]);
+
+      // The retry may unlock the scanner, never resume the retired work.
+      harness.registration.active = controller;
+      controller.throwsOnPost = false;
+      controller.response = readyState();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(locks.slice(1, -1).every(([locked, keep]) => locked && !keep)).toBe(true);
+      expect(locks.at(-1)).toEqual([false, false]);
+      expect(dropReport).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it.each(["success", "controller change", "exhaustion"] as const)(
     "keeps a busy scan during bounded query retries until %s",
     async (outcome) => {
@@ -2327,7 +2593,7 @@ describe("cache verification while a scanner is busy", () => {
     expect(dropReport).not.toHaveBeenCalled();
   });
 
-  it("still drops the review when the reader check fails", async () => {
+  it("still cancels unfinished work when the reader check fails", async () => {
     const active = new FakeWorker(readyState());
     const harness = installHarness(active);
     const dropReport = vi.fn();

@@ -7,6 +7,54 @@ function summary(report: AnalysisReport): string {
 }
 
 const address = "https://books.example.org/reading?title=PRIVATE#chapter";
+describe("a possible address without a scheme", () => {
+  it.each([
+    ["www.example.com", "www.example.com"],
+    ["WWW.EXAMPLE.ORG", "www.example.org"],
+    ["bit.ly/x", "bit.ly"],
+    ["forms.gle", "forms.gle"],
+    ["tenant.sharepoint.com/sites/PRIVATE", "tenant.sharepoint.com"],
+    ["example.com:8080/x", "example.com"],
+    ["EXAMPLE.co.uk:65535", "example.co.uk"],
+    ["3.example.org:1/a?ticket=PRIVATE#part", "3.example.org"],
+    ["example.org?q=PRIVATE", "example.org"],
+  ])("keeps the exact original and only offers a private, inert host for %s", (source, host) => {
+    const report = analyzeText(source);
+    expect(report.kind).toBe("text");
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(report.canonicalHref).toBeUndefined();
+    expect(report.hostContext).toBeUndefined();
+    expect(report.signals).toMatchObject([{ code: "possible-web-address", privateHosts: [host] }]);
+    expect(Object.isFrozen(report.signals[0]?.privateHosts)).toBe(true);
+    expect(report.displayFields).toMatchObject([{
+      actionValue: source, masked: true, sensitive: true, collapsed: true, reportPolicy: "hidden",
+    }]);
+    expect(summary(report)).not.toContain(host);
+    expect(summary(report)).not.toMatch(/PRIVATE|8080|65535|ticket|https?:\/\//iu);
+  });
+
+  it.each([
+    "report.pdf", "notes.md", "photos.zip", "film.mov", "version-2.4.1", "1.2.3", "192.0.2.1:80",
+    "alice@example.com", "alice@bit.ly/x", "www.example.org@other.org", "www.example.org:80@other.org",
+    "See www.example.org", "example.org/with space", "bit.ly/x\n", " bit.ly/x", "bit.ly/x\u200b",
+    "//bit.ly/x", "www.example.org\\other", "www.example.org../x", "www..org/x", "-bad.org/x",
+    "www.example.invalid/x", "www.co.uk", "www._name.org/x", "xn--bcher-kva.org/x", "bücher.org/x",
+    "example.org:0", "example.org:123456", "example.org:65536", "example.org:abc", "example.org:/x",
+    "my.app:open", "app://bit.ly/x", "URL:bit.ly/x", "WIFI:S:books;T:WPA;P:bit.ly/x;;",
+    "sms:+15551234?body=bit.ly/x", "DPP:K:bit.ly/x;;", "mailto:private@bit.ly",
+    "a".repeat(64) + ".org/x", "bit.ly/" + "x".repeat(8192),
+  ])("avoids guessing inside files, prose, private fields and ambiguous text (%#)", (text) => {
+    expect(analyzeText(text).signals.some((item) => item.code === "possible-web-address")).toBe(false);
+  });
+
+  it("keeps an explicit embedded link when the surrounding text fails the whole-address check", () => {
+    const report = analyzeText("example.org/?next=https://books.example.org/PRIVATE");
+    expect(report.signals[0]).toMatchObject({ code: "embedded-address", privateHosts: ["books.example.org"] });
+    expect(report.actionPolicy).toBe("inspect-only");
+    expect(summary(report)).not.toMatch(/books|PRIVATE/u);
+  });
+});
+
 describe("context without implicit actions", () => {
   it.each([
     "Book club " + address,

@@ -74,6 +74,7 @@ Decoding has no server-side fallback.
   browser has cleared the worker and site data, a cold offline launch
   can only show the browser’s own network error. Open QRWarden online
   again and wait for **Ready offline** in the window you plan to use.
+- **Safari storage.** [WebKit describes a seven-day limit](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) on script-writable storage, including service worker registrations and caches. Count days of Safari use without interaction with the site. [Home Screen web apps](https://webkit.org/tracking-prevention/) have separate storage and are exempt from this particular Safari timer. Storage pressure, removal and manual clearing can still erase offline files. Check the actual installed window online before depending on it offline.
 - **Private browsing.** Offline readiness applies to the open tab or
   installed instance. [Safari isolates private tabs](https://webkit.org/tracking-prevention/).
   Reloading the same private tab can work after going offline while a new

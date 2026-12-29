@@ -1,8 +1,42 @@
-import { ANALYZER_LIMITS } from "./limits";
+import { toUnicodeDomain } from "./idna";
+import { ANALYZER_LIMITS, ReportFields } from "./limits";
+import { isSharedPublishingHost, matchLinkShortener } from "./linkServices";
+import { registrableDomain } from "./publicSuffix";
 import { createReport, signal } from "./report";
 import type { AnalysisReport, AnalysisSignal } from "./types";
 
 const MAX_SHOWN_HOSTS = 3;
+
+// A whole, simple domain and optional decimal port can resemble a URI scheme
+// (example.org:8080). Keep the same privacy as an unknown app link. Never
+// supply a protocol, parse the text as a URL or search inside other payloads.
+export function possibleWebAddress(text: string): AnalysisReport | null {
+  if (text.length > ANALYZER_LIMITS.expandedBytes) return null;
+  const match = /^([A-Za-z0-9.-]{3,253})(?::([1-9]\d{0,4}))?([/?#][A-Za-z0-9._~/?#&=+%-]*)?$/u.exec(text);
+  if (!match?.[1]) return null;
+  const host = match[1].toLowerCase();
+  const [, , port, tail] = match;
+  if (port && Number(port) > 65535) return null;
+  if (!host.includes(".") || host.endsWith(".") || toUnicodeDomain(host) !== host) return null;
+  const domain = registrableDomain(host);
+  if (domain.section === "default" || !domain.registrableDomain) return null;
+
+  // Real suffixes also occur in filenames (report.zip, notes.md). Require a
+  // more specific cue than the suffix alone, even in a single line of text.
+  const short = matchLinkShortener(host) !== null;
+  const shared = isSharedPublishingHost(host);
+  const www = host.startsWith("www.") && host !== domain.registrableDomain;
+  if (!port && !tail && !www && !short && !shared) return null;
+
+  const note = short
+    ? " This name has been used for short links. The final destination is unknown."
+    : shared ? " Different people can publish on this service." : "";
+  const hint = signal("possible-web-address", "context", "Possible web address",
+    "There’s no HTTP or HTTPS prefix. QRWarden won’t add one or open this text." + note);
+  const fields = new ReportFields();
+  fields.add("text", "Text", text, { sensitive: true, masked: true, collapsed: true });
+  return createReport({ kind: "text", fields: fields.value, signals: [{ ...hint, privateHosts: [host] }] });
+}
 
 // A literal inner URL can contain escaped separators in its login text.
 // Decoding those before parsing the authority can invent a different host.

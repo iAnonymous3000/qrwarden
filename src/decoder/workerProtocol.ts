@@ -153,11 +153,16 @@ export type DecoderOutcome =
 
 export class DecoderFailure extends Error {
   readonly code: DecoderFailureCode;
+  readonly unconfirmedImage: boolean;
 
-  constructor(code: DecoderFailureCode, options?: ErrorOptions) {
+  constructor(code: DecoderFailureCode, options?: ErrorOptions & { checkingImage?: boolean }) {
     super(code, options);
     this.name = "DecoderFailure";
     this.code = code;
+    // Keep the original failure reason. Only a validated progress message
+    // for this image can distinguish an unfinished check from an initial miss.
+    this.unconfirmedImage = options?.checkingImage === true &&
+      (code === "took-too-long" || code === "image-unreadable");
   }
 }
 

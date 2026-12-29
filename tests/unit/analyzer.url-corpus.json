@@ -513,8 +513,52 @@
     "displayFields": {
       "text": "example.com/path"
     },
-    "signals": [],
+    "signals": [
+      "possible-web-address"
+    ],
     "actionPolicy": "inspect-only"
+  },
+  {
+    "id": "schemeless-short-link-with-port",
+    "original": "bit.ly:8080/abc",
+    "parseOutcome": false,
+    "kind": "text",
+    "displayFields": {
+      "text": "bit.ly:8080/abc"
+    },
+    "signals": [
+      "possible-web-address"
+    ],
+    "actionPolicy": "inspect-only"
+  },
+  {
+    "id": "shared-publishing-host",
+    "original": "https://sites.google.com/view/team",
+    "parseOutcome": true,
+    "canonicalHref": "https://sites.google.com/view/team",
+    "kind": "web-url",
+    "displayFields": {
+      "ascii-hostname": "sites.google.com",
+      "registrable-domain": "google.com"
+    },
+    "signals": [
+      "shared-platform"
+    ],
+    "actionPolicy": "confirm-web"
+  },
+  {
+    "id": "internal-path-space",
+    "original": "https://ordinary-site.org/reading list",
+    "parseOutcome": true,
+    "canonicalHref": "https://ordinary-site.org/reading%20list",
+    "kind": "web-url",
+    "displayFields": {
+      "original": "https://ordinary-site.org/reading list"
+    },
+    "signals": [
+      "escaped-path-space"
+    ],
+    "actionPolicy": "confirm-web"
   },
   {
     "id": "blocked-scheme",

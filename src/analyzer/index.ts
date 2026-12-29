@@ -1,6 +1,6 @@
 import dataStatus from "../../release/data-status.json";
 import { hasValidFrozenBytes, ReportFields } from "./limits";
-import { addLinkContext } from "./linkContext";
+import { addLinkContext, possibleWebAddress } from "./linkContext";
 import { createReport, signal } from "./report";
 import { analyzeStructuredText, maskedUnparsedSensitiveReport } from "./structured";
 import type {
@@ -209,6 +209,8 @@ function reportForDecodedText(
 
   const url = analyzeHttpUrl(text);
   if (url !== null) return addLinkContext(url, text);
+  const possible = possibleWebAddress(text);
+  if (possible !== null) return possible;
   const structured = analyzeStructuredText(text);
   if (structured !== null) {
     const report = ensureExactStructuredSource(structured.report, text);

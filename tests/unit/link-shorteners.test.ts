@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { analyzeText } from "../../src/analyzer";
-import { matchLinkShortener } from "../../src/analyzer/linkShorteners";
+import { matchLinkShortener } from "../../src/analyzer/linkServices";
 import { LINK_SHORTENERS } from "../../src/data/domainNamesSnapshot";
 
 describe("link shortener matching", () => {

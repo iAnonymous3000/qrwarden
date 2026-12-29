@@ -110,10 +110,11 @@ export interface ServiceWorkerClientOptions {
   readonly loadedRelease: string;
   readonly scriptURL: string | URL | QrwardenTrustedScriptURL;
   readonly isIdle: () => boolean;
+  readonly hasReport: () => boolean;
   readonly onLockChange: (locked: boolean, keepScan: boolean, canInstallWhileLocked: boolean) => void;
   readonly onState: (state: OfflineState, updateAvailable: boolean) => void;
   readonly dropReport: () => void;
-  readonly decoderSmoke: () => Promise<boolean>;
+  readonly decoderSmoke: () => Promise<boolean | "identity-mismatch">;
   readonly reload?: () => void;
 }
 
@@ -259,6 +260,7 @@ export class ServiceWorkerClient {
   #queryRetryTimer: number | null = null;
   #requiredQueryAttempts = 0;
   #terminalGateResult: ReleaseGateResult | null = null;
+  #reportNeedsVerification = false;
 
   constructor(options: ServiceWorkerClientOptions) {
     this.#options = options;
@@ -266,6 +268,17 @@ export class ServiceWorkerClient {
 
   gate(): Promise<ReleaseGateResult> {
     return this.#gate(false);
+  }
+
+  /** Only a retained result can retry a terminal check without a reload. */
+  retryReportVerification(): void {
+    if (
+      !this.#reportNeedsVerification || !this.#options.hasReport() ||
+      this.#offlineState !== "update-failed" || this.#gateInFlight !== null ||
+      this.#lease !== null || this.#reloadStarted
+    ) return;
+    this.#resetRequiredQueryFailures();
+    this.#regateFromLifecycle();
   }
 
   async #gate(keepScan: boolean): Promise<ReleaseGateResult> {
@@ -282,6 +295,7 @@ export class ServiceWorkerClient {
     if (this.#gateInFlight !== null) {
       return this.#gateInFlight.result;
     }
+    if (this.#reportNeedsVerification) this.#setState("preparing", null);
     const gate: PendingGate = { result: this.#runGate(), replay: false, keepScan, cacheLost: false };
     this.#gateInFlight = gate;
     try {
@@ -299,6 +313,7 @@ export class ServiceWorkerClient {
       return this.#applyGateResult(true, "incomplete");
     }
     const expectedAfterReload = readUpdateMarker();
+    const controlledReview = this.#registration !== null && !this.#firstInstall && this.#options.hasReport();
 
     let registration: ServiceWorkerRegistration;
     try {
@@ -342,14 +357,12 @@ export class ServiceWorkerClient {
         error instanceof DOMException && error.name === "TimeoutError";
       if (
         expectedAfterReload !== null ||
+        controlledReview ||
         navigator.serviceWorker.controller !== null ||
         this.#lease !== null ||
         this.#reloadStarted
       ) {
-        this.#options.dropReport();
-        return timedOut
-          ? this.#latchGateResult(false, "update-failed")
-          : this.#applyGateResult(false, "update-failed");
+        return this.#failVerification(expectedAfterReload !== null, { latch: timedOut });
       }
       return timedOut
         ? this.#latchGateResult(true, "incomplete")
@@ -380,10 +393,22 @@ export class ServiceWorkerClient {
       queryWorker(waitingSnapshot),
     ]);
     if (stale()) return recheck();
+    const active = queriedState(activeQuery);
+    const controller = queriedState(controllerQuery);
+    const mismatch = [active, controller].some(
+      (state) => state !== null && state.releaseId !== this.#options.loadedRelease,
+    );
     if (
       activeQuery.kind === "unavailable" ||
       controllerQuery.kind === "unavailable"
     ) {
+      // A single disagreement invalidates unfinished scans and choices too.
+      // Replace any scan-preserving retry while the reload target is unknown.
+      if (mismatch) {
+        this.#options.dropReport();
+        if (this.#gateInFlight !== null) this.#gateInFlight.keepScan = false;
+        this.#clearQueryRetry();
+      }
       return this.#handleRequiredQueryFailure(
         expectedAfterReload,
         controllerSnapshot,
@@ -391,8 +416,6 @@ export class ServiceWorkerClient {
     }
     this.#resetRequiredQueryFailures();
     this.#clearQueryRetry();
-    const active = queriedState(activeQuery);
-    const controller = queriedState(controllerQuery);
     const waiting = queriedState(waitingQuery);
 
     if (
@@ -427,9 +450,33 @@ export class ServiceWorkerClient {
       }
       // A parked update says nothing about the currently serving cache or
       // decoder. Validate those exactly as if there were no update.
-      const state = await this.#readinessState(active, controller);
+      const afterReload = expectedAfterReload !== null;
+      let state = await this.#readinessState(active, controller);
+      // A fresh worker can fail to start on foregrounding. Retry once with
+      // a new reader while the same release still owns the locked report.
+      if (state === "update-failed" && this.#canKeepReport(afterReload)) {
+        // A changed worker slot may force a new gate instead. The new pass
+        // still owes this report a successful reader check.
+        this.#reportNeedsVerification = true;
+        if (!this.#gateInFlight?.replay && !stale()) {
+          state = await this.#readinessState(active, controller);
+        }
+      }
+      // Decoder identity is relative to this document even if worker slots
+      // changed during the smoke check. Never retry an incompatibility.
+      if (state === "identity-mismatch") this.#options.dropReport();
       if (stale()) return recheck();
-      return this.#completeReadiness(state, update, expectedAfterReload !== null);
+      if (state === "identity-mismatch") {
+        return this.#applyGateResult(false, "update-failed", { update });
+      }
+      return this.#completeReadiness(state, update, afterReload);
+    }
+
+    // A disappearing controller or active slot is not proof of another
+    // release. Do not reload an already-controlled review on that evidence.
+    if (!mismatch && (controlledReview || this.#reportNeedsVerification) &&
+        this.#canKeepReport(expectedAfterReload !== null)) {
+      return this.#failVerification(false);
     }
 
     if (
@@ -562,12 +609,31 @@ export class ServiceWorkerClient {
     });
   }
 
-  async #readinessState(active: WorkerState, controller: WorkerState): Promise<OfflineState> {
+  #canKeepReport(afterReload: boolean): boolean {
+    return !afterReload && !this.#reloadStarted && this.#lease === null && this.#options.hasReport();
+  }
+
+  #failVerification(
+    afterReload: boolean,
+    options: { readonly latch?: boolean; readonly update?: ServiceWorker | null } = {},
+  ): ReleaseGateResult {
+    // The client never owns scanned content. App has already revoked actions
+    // and masked fields. Keep only an existing completed report in its store.
+    this.#reportNeedsVerification = this.#canKeepReport(afterReload);
+    if (!this.#reportNeedsVerification) this.#options.dropReport();
+    return options.latch
+      ? this.#latchGateResult(false, "update-failed")
+      : this.#applyGateResult(false, "update-failed", { update: options.update ?? null });
+  }
+
+  async #readinessState(active: WorkerState, controller: WorkerState): Promise<OfflineState | "identity-mismatch"> {
     const checks = [active.cacheVerification, controller.cacheVerification];
-    if (checks.includes("failed")) return "incomplete";
-    if (checks.includes("pending")) return "preparing";
-    const smokePassed = await this.#options.decoderSmoke();
-    return smokePassed ? "ready" : "update-failed";
+    const cache = checks.includes("failed") ? "incomplete" : checks.includes("pending") ? "preparing" : "ready";
+    // A cache transition must not bypass a previous reader failure.
+    if (cache !== "ready" && !this.#reportNeedsVerification) return cache;
+    const smoke = await this.#options.decoderSmoke();
+    if (smoke === "identity-mismatch") return smoke;
+    return smoke === true ? cache : "update-failed";
   }
 
   #completeReadiness(
@@ -580,15 +646,15 @@ export class ServiceWorkerClient {
     const state = this.#gateInFlight?.cacheLost && readiness !== "update-failed"
       ? "incomplete"
       : readiness;
+    if (state === "update-failed" || (afterReload && state === "incomplete")) {
+      return this.#failVerification(afterReload, { update });
+    }
+    this.#reportNeedsVerification = false;
     if (state === "preparing") {
       // A just-installed release must finish verification before first use.
       // A matching existing release can keep scanning during the cache check.
       this.#scheduleQueryRetry(QUERY_TIMEOUT_MS, !afterReload);
       return this.#applyGateResult(!afterReload, state, { update });
-    }
-    if (state === "update-failed" || (afterReload && state !== "ready")) {
-      this.#options.dropReport();
-      return this.#applyGateResult(false, "update-failed", { update });
     }
     if (afterReload) removeUpdateMarker();
     return this.#applyGateResult(true, state, { update });
@@ -1115,6 +1181,7 @@ export class ServiceWorkerClient {
     const canDegrade =
       expectedAfterReload === null &&
       controllerSnapshot === null &&
+      !this.#options.hasReport() &&
       this.#lease === null &&
       !this.#reloadStarted;
     if (canDegrade) {
@@ -1122,8 +1189,7 @@ export class ServiceWorkerClient {
       return this.#latchGateResult(true, "incomplete");
     }
 
-    this.#options.dropReport();
-    return this.#latchGateResult(false, "update-failed");
+    return this.#failVerification(expectedAfterReload !== null, { latch: true });
   }
 
   #latchGateResult(
@@ -1160,6 +1226,16 @@ export class ServiceWorkerClient {
     if (this.#lease !== null && this.#terminalGateResult?.offlineState === "update-failed") {
       return this.#terminalGateResult;
     }
+    // An uncontrolled first-install fallback may allow scanning, but cannot
+    // authorize a paused report. Only matched workers and a successful reader
+    // check above (or clearing the result) can retire this requirement.
+    if (this.#reportNeedsVerification && !this.#options.hasReport()) {
+      this.#reportNeedsVerification = false;
+    }
+    if (this.#reportNeedsVerification && controlsEnabled) {
+      controlsEnabled = false;
+      offlineState = "update-failed";
+    }
     this.#gateAllowsControls = controlsEnabled;
     const effectiveControlsEnabled =
       controlsEnabled && this.#lease === null && !this.#reloadStarted;
@@ -1192,8 +1268,7 @@ export class ServiceWorkerClient {
       return;
     }
     void this.#gate(keepScan).catch(() => {
-      this.#options.dropReport();
-      this.#applyGateResult(false, "update-failed");
+      this.#failVerification(readUpdateMarker() !== null);
     });
   }
 }

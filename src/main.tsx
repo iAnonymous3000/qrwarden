@@ -42,6 +42,7 @@ const bridge: RuntimeBridge = {
   // The update coordinator must not enroll this document before App has
   // mounted and installed its authoritative idle predicate.
   isIdle: () => false,
+  hasReport: () => false,
   dropReport: () => undefined,
 };
 const emit = (detail: AppStatusDetail): void => {
@@ -55,7 +56,7 @@ let canInstallWhileLocked = false;
 let serviceWorker: ServiceWorkerClient | null = null;
 let shareDelivery: ShareDelivery | null = null;
 
-const smokeDecoder = async (): Promise<boolean> => {
+const smokeDecoder = async (): Promise<boolean | "identity-mismatch"> => {
   let client: DecoderWorkerClient | null = null;
   try {
     client = new DecoderWorkerClient(workerFactory);
@@ -63,7 +64,7 @@ const smokeDecoder = async (): Promise<boolean> => {
     await client.smoke(0);
     return true;
   } catch {
-    return false;
+    return client?.identityMismatch ? "identity-mismatch" : false;
   } finally {
     client?.dispose("cancelled");
   }
@@ -78,6 +79,7 @@ if (import.meta.env.DEV) {
     scriptURL: trustedScripts.serviceWorker,
     // A posted pull has not yet transferred ownership to App's intake queue.
     isIdle: () => shareDelivery?.pending === false && bridge.isIdle(),
+    hasReport: () => bridge.hasReport(),
     onLockChange: (next, keepScan, recovery) => {
       locked = next;
       canInstallWhileLocked = recovery;

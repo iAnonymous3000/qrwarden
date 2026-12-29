@@ -8,6 +8,7 @@ import { imageFileProblem } from "./policy";
 
 export type ImageIntakeProblem =
   | DecoderFailureCode
+  | "image-unconfirmed"
   | "choose-one-image"
   | "image-too-large"
   | "unsupported-image-type";
@@ -148,7 +149,7 @@ export class ImageController {
       ) {
         const code = error instanceof DecoderFailure ? error.code : "reader-stopped";
         if (code !== "cancelled") {
-          this.#onProblem(code);
+          this.#onProblem(error instanceof DecoderFailure && error.unconfirmedImage ? "image-unconfirmed" : code);
         }
       }
     } finally {

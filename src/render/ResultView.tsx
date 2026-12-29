@@ -355,10 +355,10 @@ export function ResultView(props: ResultProps) {
   fields.sort((a, b) => Number(a.id === "summary") - Number(b.id === "summary"));
   const controls = { locked, revealed, onToggle, feedback, onCopy: props.onCopy };
   const login = site !== null && orderedSignals.some((item) => item.code === "userinfo");
-  const hint = orderedSignals.find((item) => item.code === "embedded-address");
+  const hint = orderedSignals.find((item) => item.code === "embedded-address" || item.code === "possible-web-address");
   const otherSites = hint?.privateHosts;
-  const embedded = !web && hint !== undefined;
-  const sitesByReason = status.primary === "embedded-address";
+  const embedded = !web && hint?.code === "embedded-address";
+  const sitesByReason = status.primary === "embedded-address" || status.primary === "possible-web-address";
   const description = site ? "result-kind recipient result-reason caution"
     : embedded ? "result-kind result-reason embedded-notice" : "result-kind result-reason";
   const scanNote = report.source === "image" ? COPY.missedCodes

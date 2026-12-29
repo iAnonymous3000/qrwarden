@@ -10,8 +10,8 @@ delay timers or finish a native operation after the app has given up.
 | `App.tsx` | Claim the input synchronously in `viewRef`. Preact renders the corresponding view. A handler from a retired view cannot act on a later one. | A new view object replaces it, even when the screen looks the same. |
 | Native image picker | The connected input holds a place until change or cancel. Clear its value so the same image works twice. | A file returned during a foreground check keeps its place ahead of incoming shares until it is processed. Leaving the view or failing the release check discards the choice. |
 | Image and camera controllers | Image requests own a generation and worker. A camera session owns its track, frame loop, matcher and pending device operations. Check ownership again after awaits. | Cancel work before replacing it. Stop late streams, close bitmaps and ignore stale callbacks. |
-| Selection | The worker returns detections and the dimensions of the raster it read. A map uses the same order as the list. Neither receives a copy of the image. | The worker clears the raster after decoding. Leaving selection releases the map and the unchosen reports. A visible choice keeps the tab busy during updates. |
-| `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, terminal release check failure or non-persisted page exit drops it. |
+| Selection | The worker returns detections and the dimensions of the raster it read. A map uses the same order as the list. Neither receives a copy of the image. | The worker clears the raster after decoding. Leaving selection releases the map and the unchosen reports. Returning after backgrounding the chooser explains that the choices were cleared. A visible choice keeps the tab busy during updates. |
+| `ReportStore` | Hold one active report by identity and generation. The same review can survive a visit to Privacy or About. | A replacement, dismissal, confirmed incompatible release or non-persisted page exit drops it. Inconclusive checks keep a masked result locked until recovery or explicit clearing. |
 | Action controllers | Bind a confirmation to one review. Associate a clipboard receipt with the initiating work, report and field. | Leaving the review ends the interaction. A browser write already in progress can still finish. Block overlapping writes within this page and require a new tap to retry. |
 
 ## Repeated input
@@ -158,7 +158,9 @@ starts again with the latest sample. Overflow stops immediately.
 
 ## Shares from older installations
 
-The current manifest omits the system share target. A legacy POST
+The current manifest omits the system share target. The worker accepts legacy forms only on `https://qrwarden.pages.dev` and the HTTP loopback test server on `127.0.0.1`. A controlled request to that exact path on a new public origin gets an empty, non-cacheable 410 without a body read, redirect or network request. Its page ignores share messages, skips token pulls and clears recognized markers. Keeping one build preserves the verified bytes across hosts.
+
+**Retirement target — 2027-06-30 UTC.** Review older Android installations on that date or before the first domain migration, whichever comes first. Publish the end of support and direct users to **Choose an image**. Test an old installed manifest offline and online, remove the legacy parser, token queue and prompts together, and retain the local rejection while any old manifest could send a file. Until clients update, earlier copies may still process shares. This is a reviewed removal, independent of the device clock. A legacy POST
 [can reach the host](../PRIVACY.md#sharing-from-another-app) without interception.
 
 - Before admission, reject evidence of a foreign origin from `Origin`,
@@ -202,7 +204,7 @@ an unfinished scan or choice asks before discarding it.
 | --- | --- |
 | Registration and release | Lookup and registration get 10 seconds each. Parallel state queries get 2 seconds per worker. Missing active or controller replies get up to three attempts with 500 ms between attempts. A waiting worker's reply is optional. An unverified controller blocks scanning. An uncontrolled page can continue with incomplete offline setup. |
 | First install | Scanning can start during the 30-second activation wait. A timeout leaves offline setup incomplete. Even a late first claim locks actions and preserves the local scan while the release is checked. A mismatch or subsequent controller change can discard it. If activation is observed without a claim, the fallback reload waits for idle, checking every 500 ms. |
-| Offline readiness | A matching existing release can scan during a pending cache check, retried after 2 seconds, or with incomplete files. **Ready offline** requires verified files and a decoder smoke test even with a waiting update. Reader failure drops the report and locks scanning. A waiting update can still offer recovery. |
+| Offline readiness | A matching existing release can scan during a pending cache check, retried after 2 seconds, or with incomplete files. **Ready offline** requires verified files and a decoder smoke test even with a waiting update. A reader failure locks actions. A retained result gets one automatic reader retry. If rechecking remains inconclusive, offer **Check again** and **Clear result**. A proven incompatible release or reader still invalidates the result. A locked report remains busy and the user can clear it to allow an update. |
 
 ## Updating across tabs
 

@@ -8,10 +8,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import status from "../../release/data-status.json";
 import {
   buildDomainNamesSnapshot,
-  parseLinkShorteners,
+  parseProjectDomains,
   parseSpecialUseDomains,
+  verifyDomainReview,
   verifyDomainStatus,
-  verifyShortenerReview,
 } from "../../scripts/build-data/domain-names.mjs";
 import {
   buildIanaSpecialPurposeSnapshot,
@@ -111,9 +111,11 @@ describe("pinned data generation", () => {
     expect(domains.deprecated).toEqual(["eap-noob.arpa"]);
     expect(domains.project).toMatchObject({
       reviewed: "2026-12-27",
-      sha256: "521f1936b70f490142d72428e57494f6def4bbf0c0220370595f7b4bc0f999b9",
+      sha256: "3f068603627576763183dd74b6ded214cb0e8ef8a2ec7fff36ba0a2bb32b262b",
+      publishingHosts: { sha256: "0bc29152bdb8944387c290d51330d3b48af636765daaf4706ac0b9375ab3b831" },
     });
-    expect(domains.shorteners).toHaveLength(22);
+    expect(domains.shorteners).toHaveLength(23);
+    expect(domains.publishingHosts).toEqual(["docs.google.com", "linktr.ee", "sharepoint.com", "sites.google.com"]);
     expect(unicode).toMatchObject({
       sourceSetSha256: "0b98ba743b2ad8b628ca0366802653154ecd7f528125641dadec73f6b0b4aa35",
       packedByteLength: 146_647,
@@ -269,18 +271,22 @@ describe("IANA registry parser", () => {
   });
 });
 
-describe("project link-shortener list", () => {
+describe("project link service lists", () => {
   it.each(["example.org\nexample.org\n", "z.org\na.org\n", "https://example.org/\n",
     "org\n", ".example.org\n", "Example.org\n", "example.org\r\n", "example.org"])(
     "requires a canonical sorted set of domain names in %s",
-    (text) => expect(() => parseLinkShorteners(text)).toThrow(),
+    (text) => expect(() => parseProjectDomains(text)).toThrow(),
   );
 
-  it("rejects a changed date, missing source or missing domain in the review", () => {
-    const review = "Reviewed 2026-12-27 UTC.\n| `a.org` | [Source](https://a.org/) |\n";
-    expect(() => verifyShortenerReview(review, "2026-12-27", ["a.org"])).not.toThrow();
-    expect(() => verifyShortenerReview(review, "2026-12-28", ["a.org"])).toThrow("date");
-    expect(() => verifyShortenerReview(review, "2026-12-27", ["a.org", "b.org"])).toThrow("evidence");
-    expect(() => verifyShortenerReview(review.replace("https://", ""), "2026-12-27", ["a.org"])).toThrow("evidence");
+  it("requires the review date and separate, complete evidence for both sets", () => {
+    const review = "Reviewed 2026-12-27 UTC.\n| `a.org` | [Source](https://a.org/) |\n" +
+      "## Shared publishing hosts\n| `b.org` | [Source](https://b.org/) |\n";
+    const date = "2026-12-27";
+    expect(() => verifyDomainReview(review, date, ["a.org"], ["b.org"])).not.toThrow();
+    expect(() => verifyDomainReview(review, "2026-12-28", ["a.org"], ["b.org"])).toThrow("date");
+    expect(() => verifyDomainReview(review, date, ["a.org", "b.org"], [])).toThrow("evidence");
+    expect(() => verifyDomainReview(review, date, ["a.org"], ["b.org", "c.org"])).toThrow("evidence");
+    expect(() => verifyDomainReview(review.replace("https://", ""), date, ["a.org"], ["b.org"])).toThrow("evidence");
+    expect(() => verifyDomainReview(review.replaceAll("b.org", "a.org"), date, ["a.org"], ["a.org"])).toThrow("both");
   });
 });

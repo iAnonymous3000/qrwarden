@@ -492,6 +492,43 @@ test("repeated private fields have distinct reveal and copy controls without dis
   await expect(result).not.toContainText(/Alice|Alicia/u);
 });
 
+test("a possible short link stays private and unopenable even after both reveals", async ({ page, context }) => {
+  await gotoControlled(page);
+  await context.setOffline(true);
+  await scan(page, new URL("./fixtures/possible-short-link.png", import.meta.url).pathname);
+  const result = page.locator(".result-layout");
+  await expect(page.locator("#result-title")).toHaveText("Possible web address");
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/HTTP or HTTPS.*short links/u);
+  await expect(result).not.toContainText(/bit\.ly|QRWARDEN-FIXTURE/u);
+  await expect(result.locator("a, .review-button")).toHaveCount(0);
+  await page.getByRole("button", { name: COPY.revealEmbedded }).click();
+  await expect(page.locator("#embedded-hosts bdi")).toHaveText("bit.ly");
+  await expect(result).not.toContainText("QRWARDEN-FIXTURE");
+  await page.getByRole("button", { name: "Reveal text", exact: true }).click();
+  await expect(page.locator("#field-value-text")).toHaveText("bit.ly/QRWARDEN-FIXTURE-PRIVATE");
+  await page.getByText(COPY.previewSummary, { exact: true }).click();
+  await expect(page.getByRole("region", { name: COPY.summaryPreviewLabel }))
+    .not.toContainText(/bit(?:\.|\[\.\])ly|QRWARDEN-FIXTURE/u);
+  await expect(result.locator("a, .review-button")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: COPY.openLink })).toHaveCount(0);
+});
+
+test("a publishing host keeps its full name and explains who may supply the page", async ({ page, context }) => {
+  await gotoControlled(page);
+  await context.setOffline(true);
+  await scan(page, new URL("./fixtures/shared-platform.png", import.meta.url).pathname);
+  await expect(page.locator(".site-name")).toHaveText("sites.google.com");
+  await expect(page.locator(".site-facts bdi")).toHaveText("google.com");
+  await expect(page.locator("#result-title")).toHaveAccessibleDescription(/Different people can publish/u);
+  await expect(page.locator("#caution")).toContainText("Find the official site or app another way.");
+  const review = page.getByRole("button", { name: COPY.continueToLink });
+  await review.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("region")).toHaveText("https://sites.google.com/view/qrwarden-fixture");
+  await dialog.getByRole("button", { name: COPY.cancel }).click();
+  await expect(review).toBeFocused();
+});
+
 test("tentative map searches and uncertain links in email stay private and inert", async ({ page }) => {
   await gotoControlled(page);
   await scan(page, new URL("./fixtures/map-search.png", import.meta.url).pathname);
@@ -665,7 +702,7 @@ test("a selected site has a numbered review before leaving, independent of tap t
   await expect(open).toHaveCount(0);
   await expect(page.locator("#result-kind")).toContainText("Code 3 of 4");
   await expect(page.locator("#result-title")).toHaveAccessibleDescription(/Code 3 of 4.*qrdemo-2/i);
-  await expect(page.locator("#result-reason")).toContainText("different owners");
+  await expect(page.locator("#result-reason")).toHaveText(COPY.sharedSuffixNote("pages.dev"));
   await expect(review).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Privacy" }).click();
   await page.getByRole("button", { name: "Back to review" }).first().click();

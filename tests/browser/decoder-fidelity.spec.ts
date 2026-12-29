@@ -146,40 +146,51 @@ test("a confirmed two-pass image can finish after the initial five seconds", asy
   await expect(page.locator("button.selection-option")).toHaveCount(2);
 });
 
-test("a stalled second read offers recovery without exposing the first code", async ({ page }) => {
-  await page.clock.install();
-  await page.addInitScript(() => {
-    let intercepted = false;
-    window.Worker = class extends Worker {
-      constructor(...args: ConstructorParameters<typeof Worker>) {
-        super(...args);
-        // Suppress only the final reply for the first two-pass image.
-        let hold = false;
-        this.addEventListener("message", (event: MessageEvent<DecoderResponse>) => {
-          if (hold) event.stopImmediatePropagation();
-          else if (!intercepted && event.data.type === "checking-image") {
-            intercepted = hold = true;
-            document.body.dataset.checkKeys = Object.keys(event.data).sort().join(",");
-          }
-        });
-      }
-    };
+for (const mode of ["stalled", "conflicting"] as const) {
+  test(`a ${mode} second read offers recovery without exposing the first code`, async ({ page }) => {
+    await page.clock.install();
+    await page.addInitScript((failure) => {
+      let intercepted = false;
+      window.Worker = class extends Worker {
+        constructor(...args: ConstructorParameters<typeof Worker>) {
+          super(...args);
+          // Suppress only the final reply for the first two-pass image.
+          let hold = false;
+          this.addEventListener("message", (event: MessageEvent<DecoderResponse>) => {
+            if (hold) {
+              event.stopImmediatePropagation();
+              if (failure === "conflicting" && event.data.type === "result") {
+                // Use the real job and epoch. Conflicting detections produce
+                // this failure in the worker lifecycle tests.
+                hold = false;
+                const { jobId, epoch } = event.data;
+                const data: DecoderResponse = { type: "failure", jobId, epoch, code: "image-unreadable" };
+                this.dispatchEvent(new MessageEvent("message", { data }));
+              }
+            } else if (!intercepted && event.data.type === "checking-image") {
+              intercepted = hold = true;
+              document.body.dataset.checkKeys = Object.keys(event.data).sort().join(",");
+            }
+          });
+        }
+      };
+    }, mode);
+    await gotoControlled(page);
+    const picker = page.locator('input[type="file"]');
+    const file = fileURLToPath(new URL("./fixtures/same-host-alpha.png", import.meta.url));
+    await picker.setInputFiles(file);
+    await expect(page.locator("body")).toHaveAttribute("data-check-keys", "epoch,jobId,type");
+    if (mode === "stalled") await page.clock.fastForward(MAX_IMAGE_TIMEOUT_MS);
+    const error = page.getByRole("alert");
+    await expect(error.getByRole("heading", { name: COPY.imageUnconfirmedHeading })).toBeFocused();
+    await expect(error).toContainText(COPY.imageUnconfirmedBody);
+    await expect(page.locator(".destination-origin, button.selection-option, dialog")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("tickets.example.org");
+    await error.getByRole("button", { name: COPY.tryAnotherCode }).click();
+    await picker.setInputFiles(file);
+    await expect(page.locator("button.selection-option")).toHaveCount(2);
   });
-  await gotoControlled(page);
-  const picker = page.locator('input[type="file"]');
-  const file = fileURLToPath(new URL("./fixtures/same-host-alpha.png", import.meta.url));
-  await picker.setInputFiles(file);
-  await expect(page.locator("body")).toHaveAttribute("data-check-keys", "epoch,jobId,type");
-  await page.clock.fastForward(MAX_IMAGE_TIMEOUT_MS);
-  const error = page.getByRole("alert");
-  await expect(error.getByRole("heading", { name: COPY.timeoutHeading })).toBeFocused();
-  await expect(error).toContainText(COPY.timeoutBody);
-  await expect(page.locator(".destination-origin, button.selection-option, dialog")).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText("tickets.example.org");
-  await error.getByRole("button", { name: COPY.tryAnotherCode }).click();
-  await picker.setInputFiles(file);
-  await expect(page.locator("button.selection-option")).toHaveCount(2);
-});
+}
 
 test("keeps mixed byte and Kanji addresses inspect-only through the worker", async ({ page }) => {
   await gotoControlled(page);

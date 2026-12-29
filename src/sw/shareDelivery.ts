@@ -1,6 +1,6 @@
 import { requestPendingShare } from "./client";
 import { readShareDeliveryMessage, type SharePayload } from "./protocol";
-import { shareAdmissionRejectionFromUrl, sharePendingTokenFromUrl } from "./shareToken";
+import { acceptsLegacyShares, shareAdmissionRejectionFromUrl, sharePendingTokenFromUrl } from "./shareToken";
 
 // The worker allows 10 seconds for parsing and 5 for client lookup. Allow
 // another 5 for message delivery, without assuming the worker stayed alive.
@@ -18,6 +18,7 @@ export function startShareDelivery(
 ): ShareDelivery {
   const workers = navigator.serviceWorker;
   const startup = new URL(window.location.href);
+  const legacy = acceptsLegacyShares(startup.origin);
   const rejection = shareAdmissionRejectionFromUrl(startup);
   let token = sharePendingTokenFromUrl(startup);
   const redirected = token !== null;
@@ -67,14 +68,17 @@ export function startShareDelivery(
       : { kind: "rejected", reason: message.reason });
   }
 
-  workers?.addEventListener("message", receive);
+  if (legacy) workers?.addEventListener("message", receive);
   // addEventListener alone does not enable buffered client messages.
   try {
     workers?.startMessages?.();
   } catch {
     // A startup queue failure must not abort rendering or the timeout.
   }
-  if (rejection !== null) {
+  if (!legacy) {
+    token = null;
+    clearMarker();
+  } else if (rejection !== null) {
     clearMarker();
     publish({ kind: "rejected", reason: rejection });
   } else if (token !== null) {

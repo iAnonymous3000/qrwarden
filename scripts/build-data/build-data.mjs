@@ -120,7 +120,7 @@ export async function runDataCommand(arguments_, command = "build-data.mjs") {
     psl.privateExceptionRules.length;
 
   process.stdout.write(
-    `${check ? "verified" : "generated"} pinned analyzer data (${pslRules} PSL rules, ${iana.ipv4.length + iana.ipv6.length} IP ranges, ${domains.suffixes.length} special-use domains, ${domains.shorteners.length} shorteners, ${unicode.packedByteLength} packed Unicode bytes)\n`,
+    `${check ? "verified" : "generated"} pinned analyzer data (${pslRules} PSL rules, ${iana.ipv4.length + iana.ipv6.length} IP ranges, ${domains.suffixes.length} special-use domains, ${domains.shorteners.length} shorteners, ${domains.publishingHosts.length} publishing hosts, ${unicode.packedByteLength} packed Unicode bytes)\n`,
   );
 }
 

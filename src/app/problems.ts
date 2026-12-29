@@ -7,6 +7,7 @@ export type ProblemCode =
   | "image-too-large"
   | "unsupported-image-type"
   | "image-unreadable"
+  | "image-unconfirmed"
   | "took-too-long"
   | "choose-one-image"
   | "share-busy"
@@ -68,6 +69,12 @@ export const PROBLEM_COPY: Readonly<Record<ProblemCode, ProblemCopy>> =
     "image-unreadable": {
       heading: COPY.imageUnreadableHeading,
       body: COPY.imageUnreadableBody,
+      imageFallback: true,
+      tone: "recovery",
+    },
+    "image-unconfirmed": {
+      heading: COPY.imageUnconfirmedHeading,
+      body: COPY.imageUnconfirmedBody,
       imageFallback: true,
       tone: "recovery",
     },

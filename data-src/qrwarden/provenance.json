@@ -1,13 +1,18 @@
 {
-  "schemaVersion": 1,
-  "dataset": "QRWarden link shorteners",
+  "schemaVersion": 2,
+  "dataset": "QRWarden link services",
   "reviewed": "2026-12-27",
   "review": {
     "file": "REVIEW.md",
-    "byteLength": 3607,
-    "sha256": "7c5d0389a5bc6c19d2e5807bcc4519e7fd9094076eeeeb1612c261f0fe61eb55"
+    "byteLength": 5177,
+    "sha256": "46f1d32a96004f292131da1f1b110542eb4f1bfd3be71c17b72e1c73b3ecb62f"
   },
   "file": "link-shorteners.txt",
-  "byteLength": 165,
-  "sha256": "521f1936b70f490142d72428e57494f6def4bbf0c0220370595f7b4bc0f999b9"
+  "byteLength": 175,
+  "sha256": "3f068603627576763183dd74b6ded214cb0e8ef8a2ec7fff36ba0a2bb32b262b",
+  "publishingHosts": {
+    "file": "publishing-hosts.txt",
+    "byteLength": 58,
+    "sha256": "0bc29152bdb8944387c290d51330d3b48af636765daaf4706ac0b9375ab3b831"
+  }
 }

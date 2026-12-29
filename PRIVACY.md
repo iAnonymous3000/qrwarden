@@ -12,7 +12,7 @@ Camera capture, file selection, clipboard paste and drag and drop pass images di
 
 When there are several codes, the chooser draws a map from their positions. It does not display the original image or the code patterns. A screenshot can still reveal positions, code types and website hostnames. The live camera view and any details you reveal are visible to someone watching or recording your screen.
 
-QRWarden hides personal details such as email recipients, subjects, message bodies and precise coordinates until you reveal them. Returning after the app is hidden masks them again. A site name can still identify a person. Review the redacted summary before sharing it.
+QRWarden hides personal details such as email recipients, subjects, message bodies and precise coordinates until you reveal them. Returning after the app is hidden masks them again. A completed result can stay in memory while a release check is retried. Its actions remain locked during that check. Choosing one code discards the other choices. A site name can still identify a person. Review the redacted summary before sharing it.
 
 The interface is in English. QRWarden does not read or store your language preferences. Decoded text keeps its original language.
 
@@ -25,6 +25,8 @@ QRWarden checks offline files when opening or reloading an installed copy and wh
 ## Sharing from another app
 
 The current manifest does not register QRWarden in the system share menu. The browser can [update an installed manifest later](https://web.dev/articles/manifest-updates) than it updates the app itself. An older installation might still be offered as a share target. Open QRWarden and choose the image directly.
+
+The legacy reader is limited to the original `qrwarden.pages.dev` origin and a loopback test server. On a different public origin, a controlling QRWarden service worker answers the old path locally with an empty response and skips the image. No share is offered to the page.
 
 On those older installations, the [Web Share Target API](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target) delivers an image as a multipart POST to `/share-target`. A website can submit the same kind of form. The current service worker rejects requests that identify another web origin. For an admitted request, it parses the bounded body locally and hands the file to the page in memory. A short-lived random token pairs the share with its page. The token contains no scan data. The app neither caches the file nor retries a rejected share over the network.
 
@@ -48,7 +50,7 @@ Copying a field sends its displayed text to the operating-system clipboard. Spec
 
 An app clipboard write requires a deliberate action. QRWarden allows one outstanding write per page. If another copy is still pending, wait for it to finish and choose Copy again. A previously requested write may finish after you leave a report. Other tabs and applications can also change the system clipboard. Check the pasted value before sending it.
 
-Only eligible HTTP(S) links offer **Review link…**. This step displays the complete destination on your screen, including any private details, without visiting the site. You can cancel. Only a separate **Open link** action hands the address to the browser or another app, which can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Device settings, other apps and network intermediaries can affect how the link opens.
+Only eligible HTTP(S) links offer **Review link…**. This step displays the complete destination on your screen, including any private details, without visiting the site. You can cancel. Only a separate **Open link** action hands the address to the browser or another app, which can send information to the site and follow redirects. QRWarden requests a new browsing context with no opener and no referrer. Your browser or another app may keep the opened address in its history or sync it to another device. Clearing a QRWarden result cannot erase those records. Device settings, other apps and network intermediaries can affect how the link opens.
 
 ## Canonical service
 
