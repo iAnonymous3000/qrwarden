@@ -1,10 +1,10 @@
-// Opt in with QRWARDEN_CAMERA_COMPARISON=1 and select this file with
-// --project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0.
+// Opt in with QRWARDEN_CAMERA_COMPARISON=1 or 2 and the same --workers
+// value. Select this file with --project=webkit --project=ios --repeat-each=100 --retries=0.
 // Each slot gets a fresh context. Rotate the first arm across repetitions.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { DecoderRequest, DecoderResponse } from "../../src/decoder/workerProtocol";
 import { notePreview, startPairStream, supplyFrames } from "./cameraPreview";
-import { comparisonArms as arms } from "./cameraPreviewReporter";
+import { comparisonArms as arms, comparisonWorkers } from "./cameraPreviewReporter";
 import { gotoControlled, watchSelectionTransfers } from "./support";
 
 const fixture = new URL("./fixtures/unsupported-pair.png", import.meta.url);
@@ -121,12 +121,13 @@ async function runPlayer(page: Page, workerName: string | null): Promise<void> {
   }
 }
 
-if (process.env.QRWARDEN_CAMERA_COMPARISON === "1") {
+const workers = comparisonWorkers();
+if (workers) {
   test.describe.configure({ retries: 0 });
   let name: string;
   test.beforeAll(async ({ browser, browserName, baseURL }, info) => {
     expect(browserName).toBe("webkit");
-    expect(info.config.workers).toBe(1);
+    expect(info.config.workers).toBe(workers);
     // The reporter checks each actual repeat index and retry. A worker's
     // project config can still contain the defaults despite CLI overrides.
     name = await observeWorkerName(browser, baseURL);

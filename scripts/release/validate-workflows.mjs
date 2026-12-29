@@ -490,13 +490,15 @@ export function validateCiWorkflow(text) {
   const comparisonStep = namedStep(effective, "browser", previewComparison);
   const comparisonHeader = "      - name: " + previewComparison + "\n" +
     "        if: ${{ github.job == 'browser' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison)) }}\n";
+  const compareCamera = (workers, output) =>
+    `QRWARDEN_CAMERA_COMPARISON=${workers} npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts ` +
+    `--project=webkit --project=ios --workers=${workers} --repeat-each=100 --retries=0 --output=test-results/${output} || status=1`;
   if (!effective.split(/^jobs:/mu)[0].includes('  schedule:\n    - cron: "23 7 * * 3"\n  workflow_dispatch:') ||
       !comparisonStep.join("\n").startsWith(comparisonHeader) ||
-      !comparisonStep.includes('          QRWARDEN_CAMERA_COMPARISON: "1"') ||
-      !executes(comparisonStep, "npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts " +
-        "--project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 --output=test-results/comparison",
-        "test -s test-results/comparison/camera-preview.json")) {
-    errors.push("weekly and manual camera comparisons must retain all 600 trials without retries");
+      !executes(comparisonStep, "status=0", compareCamera(1, "comparison"), compareCamera(2, "comparison-parallel"),
+        "test -s test-results/comparison/camera-preview.json || exit 1",
+        "test -s test-results/comparison-parallel/camera-preview.json || exit 1", 'exit "$status"')) {
+    errors.push("weekly and manual camera comparisons must retain 600 trials per worker configuration without retries");
   }
   // A skipped dependency can otherwise turn a required status into a
   // skipped (passing) check. Run the gate even when validation fails.

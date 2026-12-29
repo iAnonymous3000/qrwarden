@@ -79,19 +79,31 @@ Use `npm run test:browser -- --shard=2/4` to reproduce `browser-part-2`. Omit th
 
 ### Compare WebKit camera starts
 
-CI schedules a weekly comparison of a plain video player, a player with a decoder working on blank pixels, and the full scanner. Each trial uses a fresh browser context with a moving canvas stream. The scanner must display motion before the test presents a code. To repeat it, select the comparison option when manually running CI or run this separately on a quiet machine.
+Every week, CI compares a plain video player, a player with a decoder working on blank pixels, and the full scanner. It runs each workload with one worker, then with two workers as in the ordinary browser suite. Each trial uses a fresh browser context with a moving canvas stream. The scanner must display motion before the test presents a code. To repeat both comparisons, select the comparison option when manually running CI or run these commands in sequence on a quiet machine.
 
 ```sh
 QRWARDEN_CAMERA_COMPARISON=1 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
   --project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 \
   --output=test-results/comparison
+QRWARDEN_CAMERA_COMPARISON=2 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
+  --project=webkit --project=ios --workers=2 --repeat-each=100 --retries=0 \
+  --output=test-results/comparison-parallel
 ```
 
-Keep `test-results/comparison/camera-preview.json` from the comparison. Linux WebKit also records `test-results/camera-preview.json` in the regular suite. Compare runs on the same platform under similar load. The reports separate initial starts, stalls, recovery attempts, intentional resumes and test retries. For each project and workload with at least 24 initial starts, fewer than 75% ready on the first try fails the run.
+Keep `camera-preview.json` from each output directory. Compare runs on the same platform under similar load. Each comparison requires 600 complete trials. Both WebKit profiles, desktop and emulated iOS, must have 100 distinct starts for each workload. Missing, duplicate, skipped, failed or retried trials invalidate the comparison. In the two-worker run, at least 90 of 100 scanner tests in each profile must overlap another test of that profile on the other worker. This checks concurrent test execution. The camera streams themselves can start at different times.
 
-The serial comparison also requires 600 complete trials. Both WebKit profiles, desktop and emulated iOS, must have 100 distinct starts for each of the three workloads. Missing, duplicate, skipped, failed or retried trials invalidate the comparison. A scanner stall counts even if Resume works. A scanner that exhausts both recovery attempts fails the test. The two player workloads help diagnose the cause of stalls and stay out of the scanner totals.
+Each initial stall counts even if Resume works. Exhausting both recovery attempts fails the test. The two player workloads help diagnose stalls and stay out of the scanner totals. For each profile and workload with at least 24 starts, fewer than 75% ready on the first try fails the run. Either scanner limit in the table also fails its comparison.
 
-Investigate **13 or more initial scanner stalls in either set of 100**, or **19 or more across all 200**. Either condition fails the comparison. For scale, if both profiles had independent starts with a 4% stall probability, the two rules together would signal about 0.075% of runs. At 15% they would signal about 99.2%. To reproduce this calculation, sum the joint probabilities for two independent binomial counts of 100 each where either count reaches 13 or their sum reaches 19. Actual trials share a runner and can be correlated. These thresholds track simulator regressions. [Physical Safari checks](docs/RELEASE_ACCEPTANCE.md#independent-checks) remain separate.
+| Workers | Initial stalls in either profile | Initial stalls across both profiles |
+|---|---|---|
+| One | 13 or more of 100 | 19 or more of 200 |
+| Two | 26 or more of 100 | 44 or more of 200 |
+
+Before sharding, ordinary Linux CI requires `stream.spec.ts` in both WebKit profiles. Each shard running those tests records `test-results/camera-preview.json`. Each profile needs six complete initial previews from five tests, including one deliberate resume. Test retries and recovery attempts stay separate. A profile fails with **five or more initial stalls in six starts**, even if all recovered. The profiles can run on different machines. This small sample catches severe regressions in either one.
+
+The following sensitivity estimates cover the **initial scanner stall thresholds only**. They exclude control results, exhausted recoveries and other test failures. Model the two profiles as independent binomial counts of 100 scanner starts and sum the probabilities where either limit is reached. At a 4% stall probability the serial thresholds trigger about 0.075% of the time. At 15% they trigger 99.2% of the time.
+
+Three ordinary two-worker samples saw five stalls in 36 starts. Using 15% as a provisional scenario, the two-worker comparison retains the 75% floor and uses the lowest combined limit that keeps the modeled trigger probability under 1% (0.935%). At 25% it rises to 86.9%. The six-start rule alone triggers about 0.04% of the time per profile at 15%. Real starts can be correlated, and ordinary tests mix workloads differently. Recheck these assumptions as two-worker data accumulates. [Physical Safari checks](docs/RELEASE_ACCEPTANCE.md#independent-checks) remain separate.
 
 `scripts/lint-source.mjs` enforces project-specific bans in `src/` and `decoder-worker/`: `innerHTML`-style sinks, inline `style` attributes and Preact style props, console output, `window.open`, dynamic `href`/`src` attribute bindings, and `javascript:` URLs. These are not style preferences; do not add suppressions.
 

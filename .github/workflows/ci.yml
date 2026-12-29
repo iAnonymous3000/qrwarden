@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       camera_comparison:
-        description: Also run 600 matched WebKit camera trials after the normal checks
+        description: Also run 600 WebKit camera trials with one worker and 600 with two
         type: boolean
         default: false
 
@@ -155,13 +155,19 @@ jobs:
 
       - name: Compare WebKit camera previews weekly or on request
         if: ${{ github.job == 'browser' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison)) }}
-        env:
-          QRWARDEN_CAMERA_COMPARISON: "1"
+        # Collect both reports even if the first comparison fails. A failed
+        # run or missing evidence in either mode fails the job.
         run: |
-          npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
+          status=0
+          QRWARDEN_CAMERA_COMPARISON=1 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
             --project=webkit --project=ios --workers=1 --repeat-each=100 --retries=0 \
-            --output=test-results/comparison
-          test -s test-results/comparison/camera-preview.json
+            --output=test-results/comparison || status=1
+          QRWARDEN_CAMERA_COMPARISON=2 npm run test:browser -- tests/browser/camera-comparison.stream.spec.ts \
+            --project=webkit --project=ios --workers=2 --repeat-each=100 --retries=0 \
+            --output=test-results/comparison-parallel || status=1
+          test -s test-results/comparison/camera-preview.json || exit 1
+          test -s test-results/comparison-parallel/camera-preview.json || exit 1
+          exit "$status"
 
       # Keep first-preview counts, including every recovery, even on green
       # runs. Playwright also retains a failed first attempt if a retry passes.

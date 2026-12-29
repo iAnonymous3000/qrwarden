@@ -195,17 +195,46 @@ describe("release workflow policy", () => {
   });
 
   it.each([
-    "--retries=0", "--workers=1", "--repeat-each=100", "&& inputs.camera_comparison",
+    "--retries=0", "--workers=1", "--workers=2", "--repeat-each=100", "&& inputs.camera_comparison",
+    "QRWARDEN_CAMERA_COMPARISON=1", "QRWARDEN_CAMERA_COMPARISON=2", 'exit "$status"',
     "23 7 * * 3", "test -s test-results/comparison/camera-preview.json",
+    "--output=test-results/comparison-parallel || status=1", "test -s test-results/comparison-parallel/camera-preview.json",
     "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch'",
   ])(
     "requires the scheduled and opt-in comparison to keep %s", async (required) => {
       const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
       expect(validateCiWorkflow(ci.replace(required, ""))).toContain(
-        "weekly and manual camera comparisons must retain all 600 trials without retries",
+        "weekly and manual camera comparisons must retain 600 trials per worker configuration without retries",
       );
     },
   );
+
+  it("collects both camera reports and fails on either unsuccessful run or missing report", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    const step = ci.split("      - name: Compare WebKit camera previews weekly or on request\n")[1]?.split("\n\n")[0];
+    const script = step?.split("        run: |\n")[1];
+    if (!script) throw new Error("Missing camera comparison script");
+    const cwd = await temporary();
+    const serial = path.join(cwd, "test-results/comparison/camera-preview.json");
+    const parallel = path.join(cwd, "test-results/comparison-parallel/camera-preview.json");
+    for (const file of [serial, parallel]) await mkdir(path.dirname(file), { recursive: true });
+    const run = (fail = "") => {
+      const stub = 'npm() { echo "$QRWARDEN_CAMERA_COMPARISON"; [ "$QRWARDEN_CAMERA_COMPARISON" != "$FAIL" ]; }';
+      const result = spawnSync("/bin/sh", ["-e", "-c", stub + "\n" + script], {
+        cwd, encoding: "utf8", env: { FAIL: fail, PATH: "" },
+      });
+      expect(result.stdout).toBe("1\n2\n");
+      return result.status;
+    };
+    await writeFile(serial, "{}");
+    expect(run()).toBe(1);
+    await writeFile(parallel, "{}");
+    expect(run()).toBe(0);
+    expect(run("1")).toBe(1);
+    expect(run("2")).toBe(1);
+    await writeFile(serial, "");
+    expect(run()).toBe(1);
+  });
 
   it.each(["preflight", "build", "screen", "attest", "verify-attestations", "finalize"])(
     "rejects a partial rerun entering the %s job", async (job) => {
