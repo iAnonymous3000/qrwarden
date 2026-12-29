@@ -489,7 +489,7 @@ export function validateCiWorkflow(text) {
   const previewComparison = "Compare WebKit camera previews weekly or on request";
   const comparisonStep = namedStep(effective, "browser", previewComparison);
   const comparisonHeader = "      - name: " + previewComparison + "\n" +
-    "        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison) }}\n";
+    "        if: ${{ github.job == 'browser' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison)) }}\n";
   if (!effective.split(/^jobs:/mu)[0].includes('  schedule:\n    - cron: "23 7 * * 3"\n  workflow_dispatch:') ||
       !comparisonStep.join("\n").startsWith(comparisonHeader) ||
       !comparisonStep.includes('          QRWARDEN_CAMERA_COMPARISON: "1"') ||
@@ -498,7 +498,37 @@ export function validateCiWorkflow(text) {
         "test -s test-results/comparison/camera-preview.json")) {
     errors.push("weekly and manual camera comparisons must retain all 600 trials without retries");
   }
-  if (CONDITION.test(effective.replace(upload, "").replace(comparisonHeader, ""))) {
+  // A skipped dependency can otherwise turn a required status into a
+  // skipped (passing) check. Run the gate even when validation fails.
+  const browserHeader = "  browser:\n    needs: [validate, shards]\n    if: ${{ always() }}\n";
+  const prerequisiteHeader = "    steps: &browser-steps\n      - name: Require successful prerequisites\n" +
+    "        if: ${{ always() }}\n";
+  const guard = namedStep(effective, "browser", "Require successful prerequisites");
+  if (!effective.includes(browserHeader) || !effective.includes(prerequisiteHeader) ||
+      !guard.includes("          VALIDATION_RESULT: ${{ needs.validate.result }}") ||
+      !executes(guard, 'test "$VALIDATION_RESULT" = success || exit 1', 'case "$GITHUB_JOB:$BROWSER_SHARD" in',
+        'browser:4) test "$SHARDS_RESULT" = success ;;', "shards:[123]) ;;", "*) exit 1 ;;", "esac")) {
+    errors.push("the required browser job must fail if validation or any shard did not pass");
+  }
+  const settings = "    env:\n      HOME: /root\n      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright\n" +
+    '      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"\n';
+  const parallel = "  shards:\n    name: browser-part-${{ matrix.shard }}\n    needs: validate\n" +
+    "    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    strategy:\n      fail-fast: false\n" +
+    "      matrix:\n        shard: [1, 2, 3]\n    container: *playwright\n" + settings +
+    "      BROWSER_SHARD: ${{ matrix.shard }}\n    steps: *browser-steps";
+  const lines = effective.split("\n");
+  const index = lines.indexOf("  shards:");
+  if (index < 0 || index !== lines.lastIndexOf("  shards:") ||
+      indentedBlock(lines, index, 2).join("\n").trimEnd() !== parallel ||
+      !effective.includes(`    container: &playwright\n      image: ${PLAYWRIGHT_IMAGE}\n`) ||
+      !effective.includes(settings + '      BROWSER_SHARD: "4"\n' +
+        "      SHARDS_RESULT: ${{ needs.shards.result }}\n" + prerequisiteHeader)) {
+    errors.push("all four browser shards must share the same pinned runtime and steps");
+  }
+  requireText("name: playwright-evidence-${{ env.BROWSER_SHARD }}" + RUN_SUFFIX + "\n          path: test-results/",
+    "retain separate browser evidence per shard, run and attempt");
+  if (CONDITION.test(effective.replace(upload, "").replace(comparisonHeader, "")
+    .replace(browserHeader, "").replace(prerequisiteHeader, ""))) {
     errors.push("CI gates must run unconditionally");
   }
   if (ALLOW_FAILURE.test(namedStep(effective, "validate", "Audit the shipped dependency tree").join("\n"))) {
@@ -511,7 +541,7 @@ export function validateCiWorkflow(text) {
   const revision = "QRWARDEN_COMMIT: ${{ github.sha }}";
   if (!effective.split(/^jobs:/mu)[0].includes("env:\n  " + revision) ||
       occurrences(effective, "QRWARDEN_COMMIT:") !== 1) {
-    errors.push("both CI jobs must build the workflow revision");
+    errors.push("all CI jobs must build the workflow revision");
   }
   for (const [job, step, command, message] of [
     ["validate", "Audit the shipped dependency tree", "npm audit --omit=dev --audit-level=high",
@@ -527,7 +557,7 @@ export function validateCiWorkflow(text) {
     ["browser", "Validate the pinned Playwright browser runtime",
       'npm run validate:playwright-runtime -- --installed-root "$PLAYWRIGHT_BROWSERS_PATH"',
       "CI must validate the installed Playwright runtime before the browser suite"],
-    ["browser", "Run production-serving browser checks", "npm run test:browser",
+    ["browser", "Run production-serving browser checks", 'npm run test:browser -- --shard="$BROWSER_SHARD/4"',
       "CI must run the production-serving browser suite"],
   ]) {
     if (!executes(namedStep(effective, job, step), command)) errors.push(message);
@@ -548,18 +578,13 @@ export function validateCiWorkflow(text) {
     "options: --platform linux/amd64 --ipc=host",
     "the Playwright container must force linux/amd64 and Chromium host IPC",
   );
-  requireText(
-    "PLAYWRIGHT_BROWSERS_PATH: /ms-playwright",
-    "the browser job must use the image's pinned browser path",
-  );
-  requireText(
-    "HOME: /root",
-    "the root-run Playwright container must use its root-owned home directory",
-  );
-  requireText(
-    "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: \"1\"",
-    "the browser job must forbid dependency installation from downloading browsers",
-  );
+  for (const [setting, error] of [
+    ["PLAYWRIGHT_BROWSERS_PATH: /ms-playwright", "the browser job must use the image's pinned browser path"],
+    ["HOME: /root", "the root-run Playwright container must use its root-owned home directory"],
+    ['PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"', "the browser job must forbid dependency installation from downloading browsers"],
+  ]) {
+    if (occurrences(effective, setting) !== 2) errors.push(error);
+  }
   if (/\bplaywright\s+install(?:-deps)?\b/u.test(effective)) {
     errors.push("CI must not download Playwright browsers or OS dependencies at runtime");
   }

@@ -85,18 +85,36 @@ jobs:
           sha256sum dist.sha256
           echo "digest=$(sha256sum dist.sha256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
+  # Keep the required status stable. GitHub may treat a skipped job as
+  # passing, so explicitly fail this job if validation or any shard failed.
+  # Run the last quarter here to keep this gate a real browser check.
   browser:
-    needs: validate
+    needs: [validate, shards]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.camera_comparison) && 90 || 30 }}
-    container:
+    container: &playwright
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --platform linux/amd64 --ipc=host
     env:
       HOME: /root
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-    steps:
+      BROWSER_SHARD: "4"
+      SHARDS_RESULT: ${{ needs.shards.result }}
+    steps: &browser-steps
+      - name: Require successful prerequisites
+        if: ${{ always() }}
+        env:
+          VALIDATION_RESULT: ${{ needs.validate.result }}
+        run: |
+          test "$VALIDATION_RESULT" = success || exit 1
+          case "$GITHUB_JOB:$BROWSER_SHARD" in
+            browser:4) test "$SHARDS_RESULT" = success ;;
+            shards:[123]) ;;
+            *) exit 1 ;;
+          esac
+
       - name: Check out the exact revision
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -124,7 +142,7 @@ jobs:
         run: npm run validate:playwright-runtime -- --installed-root "$PLAYWRIGHT_BROWSERS_PATH"
 
       - name: Run production-serving browser checks
-        run: npm run test:browser
+        run: npm run test:browser -- --shard="$BROWSER_SHARD/4"
 
       # Pages reads this successful step from the public jobs API and compares
       # its own distribution against the same digest. No write token is needed.
@@ -136,7 +154,7 @@ jobs:
           echo "$EXPECTED_DIGEST  dist.sha256" | sha256sum --check -
 
       - name: Compare WebKit camera previews weekly or on request
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison) }}
+        if: ${{ github.job == 'browser' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.camera_comparison)) }}
         env:
           QRWARDEN_CAMERA_COMPARISON: "1"
         run: |
@@ -151,7 +169,26 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: playwright-evidence-${{ env.BROWSER_SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: test-results/
           retention-days: 14
           if-no-files-found: ignore
+
+  # Use independent runners with the same pinned image and checks. Keep
+  # the existing worker limit per runner and collect every shard's evidence.
+  shards:
+    name: browser-part-${{ matrix.shard }}
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    container: *playwright
+    env:
+      HOME: /root
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      BROWSER_SHARD: ${{ matrix.shard }}
+    steps: *browser-steps

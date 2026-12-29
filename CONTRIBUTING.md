@@ -71,6 +71,12 @@ For the long offline camera and image check, run `npm run test:endurance` separa
 
 Run the [photo benchmark](tests/acceptance/photos.md) on a quiet machine.
 
+### Reproduce a CI browser job
+
+CI divides the production browser suite into four [Playwright shards](https://playwright.dev/docs/test-sharding) to finish within the Pages deployment window. The first three run in parallel after source validation. The required `browser` job checks that all three passed, then runs the fourth. Each runner uses two workers, builds the same revision and compares its own manifest with the validated digest. Each retains its own evidence. The weekly or manual camera comparison runs only in the fourth job.
+
+Use `npm run test:browser -- --shard=2/4` to reproduce `browser-part-2`. Omit the shard option to run the entire suite locally. Always rerun the entire CI workflow when a new attempt is needed so every job has the same attempt number.
+
 ### Compare WebKit camera starts
 
 CI schedules a weekly comparison of a plain video player, a player with a decoder working on blank pixels, and the full scanner. Each trial uses a fresh browser context with a moving canvas stream. The scanner must display motion before the test presents a code. To repeat it, select the comparison option when manually running CI or run this separately on a quiet machine.

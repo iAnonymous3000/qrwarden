@@ -25,10 +25,13 @@ export const browser = {
   steps: [
     { ...passed, name: "Run production-serving browser checks" },
     { ...passed, name: "Verify Pages manifest " + digest },
+    { ...passed, name: "Require successful prerequisites" },
+    { ...passed, name: "Validate the pinned Playwright browser runtime" },
   ],
 };
 export const runs = { total_count: 1, workflow_runs: [run] };
-export const jobs = { total_count: 2, jobs: [validate, browser] };
+export const shards = [1, 2, 3].map((index) => ({ ...browser, name: "browser-part-" + index }));
+export const jobs = { total_count: 2 + shards.length, jobs: [validate, browser, ...shards] };
 export const ref = { ref: "refs/heads/main", object: { type: "commit", sha } };
 export const runPath = "/actions/runs?event=push&branch=main&head_sha=" + sha + "&per_page=100";
 export const jobPath = "/actions/runs/11/attempts/2/jobs?per_page=100";

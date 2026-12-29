@@ -15,14 +15,16 @@ npm run build
 
 The committed `.npmrc` defaults to `ignore-scripts=true` and `strict-allow-scripts=true`, so an unqualified install skips lifecycle scripts and any deliberate scripts-on override remains fail-closed. Release builds retain the explicit strict flag for review visibility, use npm 11.16.0's native exact `allowScripts` policy, and exercise approved, denied, and unreviewed synthetic hooks before installing the release graph.
 
-For ordinary CI, both jobs build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. The browser job regenerates that manifest after its tests and requires an identical digest. Its **Verify Pages manifest** step includes the expected digest in the step name. The [Pages build](docs/DEPLOY_CLOUDFLARE.md#current-pages-project) checks that this step passed and that its own output matches. To compare your own clean build of the same commit with the **Record the verified distribution** step, run:
+In ordinary CI, validation and [four browser jobs](CONTRIBUTING.md#reproduce-a-ci-browser-job) each build the checked-out revision. The validation job records the SHA-256 of the sorted file manifest, including `_headers` and the public files under `.well-known/`. Each browser job regenerates that manifest after its tests and requires an identical digest. The [Pages build](docs/DEPLOY_CLOUDFLARE.md#current-pages-project) requires all jobs to pass and compares its own output with the digest in the final `browser` job’s successful **Verify Pages manifest** step.
+
+To compare your own clean build of the same commit with the **Record the verified distribution** step, run the following commands.
 
 ```sh
 node scripts/release/generate-dist-files-manifest.mjs --output release-output/dist.sha256
 shasum -a 256 release-output/dist.sha256
 ```
 
-The CI browser job runs on `linux/amd64` in the exact Playwright v1.66.1 Noble image pinned to manifest digest `sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`; a repository contract checks that image reference and platform, the installed package graph and browser registry, and the expected browser artifact directories before tests start. This pins the browser-test userspace input, not the runner host, kernel, hypervisor, or hardware, and therefore is browser evidence rather than whole-host bit reproducibility. Local developers may continue to install the exact package-selected revisions with `npx playwright install chromium firefox webkit`.
+Every CI browser job runs on `linux/amd64` in the Playwright v1.66.1 Noble image pinned to manifest digest `sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`. Before tests start, repository checks verify the image reference and platform, the installed package graph and browser registry, and the expected browser artifact directories. The runner host, kernel, hypervisor and hardware can vary. Local developers can install the exact package-selected revisions with `npx playwright install chromium firefox webkit`.
 
 The image and its Playwright browser executables are test-runner inputs, not release inputs: they are never copied into `dist/`, the release archives, the SBOM, or the attested seven-file candidate. They remain outside the byte-reproducible release boundary.
 
@@ -36,6 +38,6 @@ The app version comes from `package.json`. Validation checks both lockfile entri
 
 Source archives contain exactly the Git-tracked release files under `qrwarden-X.Y.Z/` using the normalized POSIX tar format. Distribution archives contain the verified output under `qrwarden-X.Y.Z-dist/` in a limited ustar format. Both require bytewise order, UID/GID 0, empty owner/group, normalized modes, `SOURCE_DATE_EPOCH`, GNU tar and `gzip -n -9`. Reject traversal, absolute paths, duplicates, normalization collisions, symlinks, hard links and special files.
 
-The validation job computes a SHA-256 over the complete dist-files manifest, including `dist/_headers`. The browser job independently rebuilds and compares the same manifest after testing. Use the successful `Verify Pages manifest` step for the exact main push attempt as the reference. Two identical replicas alone cannot establish that the tested files were packaged. Check the manifest digest and the archived files before accepting the result.
+Release approval and deployment readback require matching **Verify Pages manifest** results from all four browser jobs for the same main push attempt. Two identical replicas alone cannot establish that the tested files were packaged. Check the manifest digest and the archived files before accepting the result.
 
 For a release, two dependency-free checkouts reconstruct the normalized source archive directly from Git, before the build and again at final approval. A separate job checks the replica bytes before either attestation job starts. Confirm the final archive manifest SHA-256 independently and retain it with the [release evidence](RELEASE.md#candidate-gate) outside the downloaded set.

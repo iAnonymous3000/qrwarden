@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readTestedDistribution, requireSameEvidence } from "../../scripts/release/ci-evidence.mjs";
 import { github, pagesBuild } from "../../scripts/release/pages-ci.mjs";
 import {
-  sha, digest, passed, run, job, validate, browser, runs, jobs, ref, runPath, jobPath, refPath,
+  sha, digest, passed, run, job, validate, browser, shards, runs, jobs, ref, runPath, jobPath, refPath,
 } from "./ci-fixture";
 
 const env = { CF_PAGES: "1", CF_PAGES_BRANCH: "main", CF_PAGES_COMMIT_SHA: sha };
@@ -32,8 +32,29 @@ describe("automatic Pages production builds", () => {
     const steps = validate.steps.map((step) =>
       step.name === gate.name ? { ...step, conclusion: "skipped" } : step,
     );
-    replies.set(jobPath, { ...jobs, jobs: [{ ...validate, steps }, browser] });
+    replies.set(jobPath, { ...jobs, jobs: [{ ...validate, steps }, browser, ...shards] });
     await expect(release()).rejects.toThrow(gate.name);
+  });
+
+  it.each(shards)("requires a complete and matching $name for release evidence", async (part) => {
+    const { release, replies, check, options } = fixture();
+    const other = jobs.jobs.filter((item) => item.name !== part.name);
+    replies.set(jobPath, { total_count: other.length, jobs: other });
+    await expect(release()).rejects.toThrow(part.name);
+    replies.set(jobPath, { total_count: jobs.total_count + 1, jobs: [...jobs.jobs, part] });
+    await expect(release()).rejects.toThrow(part.name);
+    for (const step of part.steps) {
+      const steps = part.steps.map((entry) => entry === step ? { ...entry, conclusion: "skipped" } : entry);
+      replies.set(jobPath, { ...jobs, jobs: [...other, { ...part, steps }] });
+      await expect(release()).rejects.toThrow();
+    }
+    const steps = part.steps.map((entry) => ({ ...entry, name: entry.name.replace(digest, "c".repeat(64)) }));
+    replies.set(jobPath, { ...jobs, jobs: [...other, { ...part, steps }] });
+    await expect(release()).rejects.toThrow("different distributions");
+    replies.set(jobPath, { ...jobs, jobs: [...other, { ...part, conclusion: "failure" }] });
+    await expect(release()).rejects.toThrow("unsuccessful CI job");
+    await expect(check()).rejects.toThrow("unsuccessful job");
+    expect(options.build).not.toHaveBeenCalled();
   });
 
   it("binds release approval to the same push, attempt and manifest as Pages", async () => {
@@ -91,15 +112,15 @@ describe("automatic Pages production builds", () => {
 
   it.each([
     { ...jobs, total_count: 101 },
-    { ...jobs, jobs: [{ ...validate, steps: [] }, browser] },
+    { ...jobs, jobs: [{ ...validate, steps: [] }, browser, ...shards] },
     { total_count: 1, jobs: [validate] },
     { total_count: 2, jobs: [browser, browser] },
-    { ...jobs, jobs: [validate, { ...browser, run_attempt: 1 }] },
-    { ...jobs, jobs: [validate, { ...browser, run_id: 10 }] },
-    { ...jobs, jobs: [validate, { ...browser, head_sha: "c".repeat(40) }] },
-    { ...jobs, jobs: [validate, { ...browser, status: "in_progress" }] },
-    { ...jobs, jobs: [validate, { ...browser, conclusion: "skipped" }] },
-    { ...jobs, jobs: [{ ...validate, conclusion: "failure" }, browser] },
+    { ...jobs, jobs: [validate, { ...browser, run_attempt: 1 }, ...shards] },
+    { ...jobs, jobs: [validate, { ...browser, run_id: 10 }, ...shards] },
+    { ...jobs, jobs: [validate, { ...browser, head_sha: "c".repeat(40) }, ...shards] },
+    { ...jobs, jobs: [validate, { ...browser, status: "in_progress" }, ...shards] },
+    { ...jobs, jobs: [validate, { ...browser, conclusion: "skipped" }, ...shards] },
+    { ...jobs, jobs: [{ ...validate, conclusion: "failure" }, browser, ...shards] },
     { total_count: 3, jobs: [validate, browser, { ...job, name: "extra", conclusion: "failure" }] },
   ])("requires every job in the same attempt to pass %#", async (response) => {
     const { check, options, replies, release } = fixture();
@@ -133,13 +154,13 @@ describe("automatic Pages production builds", () => {
   });
 
   it.each([
-    [browser.steps[0]], [browser.steps[1]], [...browser.steps, browser.steps[1]],
+    [browser.steps[0]], [browser.steps[1]], [browser.steps[0], browser.steps[1], browser.steps[1]],
     [browser.steps[0], { ...browser.steps[1], conclusion: "skipped" }],
     [{ ...browser.steps[0], conclusion: "skipped" }, browser.steps[1]],
     [browser.steps[0], { ...passed, name: "Verify Pages manifest short" }],
   ])("requires a single successful browser comparison %#", async (...steps) => {
     const { check, options, replies, release } = fixture();
-    replies.set(jobPath, { ...jobs, jobs: [validate, { ...browser, steps }] });
+    replies.set(jobPath, { ...jobs, jobs: [validate, { ...browser, steps: [...browser.steps.slice(2), ...steps] }, ...shards] });
     await expect(check()).rejects.toThrow("Pages deployment blocked");
     await expect(release()).rejects.toThrow();
     expect(options.build).not.toHaveBeenCalled();

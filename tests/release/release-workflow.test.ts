@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -290,7 +290,7 @@ describe("release workflow policy", () => {
 
   it("uses one revision for the validated and browser builds", async () => {
     const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    const missing = "both CI jobs must build the workflow revision";
+    const missing = "all CI jobs must build the workflow revision";
     expect(validateCiWorkflow(ci)).toEqual([]);
     expect(validateCiWorkflow(ci.replace("${{ github.sha }}", "0000"))).toContain(missing);
     const proof = "the browser job must compare and expose the validated Pages manifest digest";
@@ -302,6 +302,52 @@ describe("release workflow policy", () => {
       expect(validateCiWorkflow(ci.replace(required, "missing"))).toContain(proof);
     }
     expect(validateCiWorkflow(ci.replace("HOME: /root", "HOME: /root\n      QRWARDEN_COMMIT: stale"))).toContain(missing);
+  });
+
+  it("keeps the complete browser matrix and one required status across all shards", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    expect(validateCiWorkflow(ci)).toEqual([]);
+    for (const [from, to] of [
+      ["needs: [validate, shards]", "needs: validate"],
+      ["if: ${{ always() }}", "if: success()"],
+      ["needs.validate.result", "'success'"],
+      ["needs.shards.result", "'success'"],
+      ['test "$SHARDS_RESULT" = success', "true"],
+      ['BROWSER_SHARD: "4"', 'BROWSER_SHARD: "3"'],
+      ['--shard="$BROWSER_SHARD/4"', "--shard=1/3"],
+      ["shard: [1, 2, 3]", "shard: [1, 3]"],
+      ["fail-fast: false", "fail-fast: true"],
+      ["browser-part-${{ matrix.shard }}", "other"],
+      ["container: *playwright", "container: node:latest"],
+      ["steps: *browser-steps", "steps: []"],
+      ["playwright-evidence-${{ env.BROWSER_SHARD }}", "playwright-evidence"],
+      ["github.job == 'browser' && ", ""],
+    ] as const) {
+      expect(validateCiWorkflow(ci.replace(from, to)), from).not.toEqual([]);
+    }
+  });
+
+  it("executes the required browser guard even for unsuccessful prerequisites", async () => {
+    const ci = await readFile(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    const step = ci.split("      - name: Require successful prerequisites\n")[1]?.split("\n\n")[0];
+    const script = step?.split("        run: |\n")[1];
+    if (!script) throw new Error("Missing browser prerequisite script");
+    const run = (job: string, shard: string, validation: string, parts?: string) =>
+      spawnSync("sh", ["-e", "-c", script], {
+        env: { GITHUB_JOB: job, BROWSER_SHARD: shard, VALIDATION_RESULT: validation, SHARDS_RESULT: parts },
+      }).status;
+    for (const shard of ["1", "2", "3"]) {
+      expect(run("shards", shard, "success")).toBe(0);
+      expect(run("browser", shard, "success", "success")).toBe(1);
+    }
+    expect(run("browser", "4", "success", "success")).toBe(0);
+    expect(run("shards", "4", "success")).toBe(1);
+    for (const result of ["failure", "skipped", "cancelled", ""]) {
+      expect(run("shards", "1", result)).toBe(1);
+      expect(run("browser", "4", result, "success")).toBe(1);
+      expect(run("browser", "4", "success", result)).toBe(1);
+    }
+    expect(run("browser", "4", "success")).toBe(1);
   });
 
   it("rejects floating actions and weakened independent-build invariants", async () => {

@@ -67,7 +67,6 @@ export async function readTestedDistribution(commit, read) {
     throw new Error("unexpected, skipped or unsuccessful CI job");
   }
   const validate = exactlyOne(jobs.filter((job) => job.name === "validate"), "validate job");
-  const browser = exactlyOne(jobs.filter((job) => job.name === "browser"), "browser job");
   for (const name of [
     "Audit the shipped dependency tree",
     "Audit the build and test dependency tree",
@@ -77,13 +76,23 @@ export async function readTestedDistribution(commit, read) {
     "Check the locked license inventory and CycloneDX JSON",
     "Record the verified distribution",
   ]) successfulStep(validate, name);
-  successfulStep(browser, "Run production-serving browser checks");
-  const proof = exactlyOne(
-    browser.steps.filter((step) => step.name.startsWith("Verify Pages manifest ")),
-    "browser manifest comparison",
-  );
-  const digest = /^Verify Pages manifest ([a-f0-9]{64})$/u.exec(proof.name)?.[1];
-  if (!digest || !successful(proof)) throw new Error("invalid browser-tested distribution digest");
+  // Each job builds and tests its own copy. Bind all four to the same
+  // digest, including the three parallel jobs behind the required status.
+  let digest;
+  for (const name of ["browser", "browser-part-1", "browser-part-2", "browser-part-3"]) {
+    const browser = exactlyOne(jobs.filter((job) => job.name === name), name + " job");
+    successfulStep(browser, "Require successful prerequisites");
+    successfulStep(browser, "Validate the pinned Playwright browser runtime");
+    successfulStep(browser, "Run production-serving browser checks");
+    const proof = exactlyOne(
+      browser.steps.filter((step) => step.name.startsWith("Verify Pages manifest ")),
+      name + " manifest comparison",
+    );
+    const actual = /^Verify Pages manifest ([a-f0-9]{64})$/u.exec(proof.name)?.[1];
+    if (!actual || !successful(proof)) throw new Error("invalid browser-tested distribution digest");
+    if (digest && actual !== digest) throw new Error("browser shards tested different distributions");
+    digest = actual;
+  }
   await requireMainHead(commit, read);
   return { attempt: `${run.id}/${run.run_attempt}`, digest };
 }
