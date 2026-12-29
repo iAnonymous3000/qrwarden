@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES } from "../src/image/policy";
+import { acceptsImageLabel, MAX_FILE_BYTES } from "../src/image/policy";
 
 export const MAX_ENCODED_PIXELS = 16_777_216;
 export const MAX_ENCODED_AXIS = 8_192;
@@ -9,7 +9,6 @@ export type EncodedImageFormat = "jpeg" | "png" | "webp";
 export type ImageHeaderErrorCode =
   | "file-too-large"
   | "unsupported-format"
-  | "mime-mismatch"
   | "malformed-header"
   | "metadata-too-large"
   | "animated-image"
@@ -34,6 +33,8 @@ export interface ImageHeader {
   readonly orientation: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** WebP only: an EXIF chunk is declared but sits past the bounded header read. */
   readonly orientationUnresolved?: true;
+  /** Set after full validation only when the native decoder needs a clean VP8X word. */
+  readonly normalizedVp8xFlags?: number;
   /** Set only when the validated format cannot vary with the background. */
   readonly opaque?: true;
 }
@@ -92,10 +93,6 @@ function assertDimensions(width: number, height: number): void {
   ) {
     fail("invalid-dimensions");
   }
-}
-
-function assertMime(actual: ImageHeader["mime"], declared: string): void {
-  if (declared !== "" && declared !== actual) fail("mime-mismatch");
 }
 
 function incomplete(completeFileInBuffer: boolean): never {
@@ -323,10 +320,9 @@ function parseVp8lDimensions(data: Uint8Array): { width: number; height: number 
 
 function parseVp8x(data: Uint8Array): { width: number; height: number; flags: number } {
   if (data.byteLength < 10) fail("malformed-header");
-  const flags = data[0]!;
-  if ((flags & 0xc1) !== 0 || data[1] !== 0 || data[2] !== 0 || data[3] !== 0) {
-    fail("malformed-header");
-  }
+  // RFC 9649 §2.7 requires readers to ignore both sets of reserved
+  // flag bits and the following three reserved bytes.
+  const flags = data[0]! & 0x3e;
   if ((flags & 0x02) !== 0) fail("animated-image");
   const width = 1 + data[4]! + (data[5]! << 8) + (data[6]! << 16);
   const height = 1 + data[7]! + (data[8]! << 8) + (data[9]! << 16);
@@ -424,6 +420,7 @@ export function parseImageHeaderBytes(
   totalSize: number,
   declaredMime = "",
 ): ImageHeader {
+  if (!acceptsImageLabel(declaredMime)) fail("unsupported-format");
   const complete = bytes.byteLength === totalSize;
   let header: ImageHeader;
 
@@ -441,7 +438,6 @@ export function parseImageHeaderBytes(
     fail("unsupported-format");
   }
 
-  assertMime(header.mime, declaredMime);
   return Object.freeze(header);
 }
 
@@ -614,6 +610,7 @@ async function validateWebpStructure(
   let primaryType: "VP8 " | "VP8L" | null = null;
   let sawAlpha = false;
   let deferredOrientation: number | null = null;
+  let normalizedVp8xFlags: number | undefined;
 
   while (offset < file.size) {
     checkDeadline();
@@ -630,10 +627,12 @@ async function validateWebpStructure(
 
     if (type === "VP8X") {
       if (index !== 0 || length !== 10) fail("malformed-structure");
-      const extended = parseVp8x(await readAt(file, offset + 8, 10));
+      const data = await readAt(file, offset + 8, 10);
+      const extended = parseVp8x(data);
       if (extended.width !== header.width || extended.height !== header.height) {
         fail("malformed-structure");
       }
+      if (u32le(data, 0) !== extended.flags) normalizedVp8xFlags = extended.flags;
       declaresAlpha = (extended.flags & 0x10) !== 0;
       declaresExif = (extended.flags & WEBP_EXIF_FLAG) !== 0;
     } else if (type === "ALPH") {
@@ -678,15 +677,31 @@ async function validateWebpStructure(
   // if the extension flags and chunks disagree. VP8L can carry alpha in its
   // pixel stream even when the optional alpha hint is clear.
   const opaque = primaryType === "VP8 " && !sawAlpha && !declaresAlpha;
-  if (deferredOrientation === null && opaque === (header.opaque === true)) return header;
+  if (deferredOrientation === null && normalizedVp8xFlags === undefined &&
+      opaque === (header.opaque === true)) return header;
   return Object.freeze({
     format: header.format,
     mime: header.mime,
     width: header.width,
     height: header.height,
     orientation: (deferredOrientation ?? header.orientation) as ImageHeader["orientation"],
+    ...(normalizedVp8xFlags === undefined ? {} : { normalizedVp8xFlags }),
     ...(opaque ? { opaque: true as const } : {}),
   });
+}
+
+/** Use only after validateStaticImageStructure. Give the native decoder
+ * the validated format, regardless of filename. Some browser codecs reject
+ * reserved bits even though WebP readers must ignore them. VP8X is always
+ * first, after the 12-byte RIFF and 8-byte chunk headers. Preserve every
+ * defined flag and all other bytes, without reading the whole file into JS. */
+export function rasterSource(file: Blob, header: ImageHeader): Blob {
+  if (header.format !== "webp" || header.normalizedVp8xFlags === undefined) {
+    return file.type === header.mime ? file : file.slice(0, file.size, header.mime);
+  }
+  return new Blob([
+    file.slice(0, 20), Uint8Array.of(header.normalizedVp8xFlags, 0, 0, 0), file.slice(24),
+  ], { type: header.mime });
 }
 
 /**

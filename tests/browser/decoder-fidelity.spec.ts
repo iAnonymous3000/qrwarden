@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 import { COPY } from "../../src/copy";
+import { MAX_IMAGE_TIMEOUT_MS } from "../../src/decoder/limits";
+import type { DecoderResponse } from "../../src/decoder/workerProtocol";
 import { gotoControlled } from "./support";
 
 function fixture(name: string): string {
@@ -51,6 +53,132 @@ test("the browser rasterizes JPEG orientation zero identically to upright", asyn
     sizes: [[540, 424], [540, 424], [424, 540]],
     samePixels: true,
   });
+});
+
+test("reads the same WebP code with every reserved VP8X bit set", async ({ page }) => {
+  const bytes = await readFile(new URL("./fixtures/parking.webp", import.meta.url));
+  expect(bytes.toString("ascii", 12, 16)).toBe("VP8X");
+  expect(bytes.readUInt32LE(20)).toBe(0);
+  bytes.writeUInt32LE(0xffffffc1, 20);
+  await gotoControlled(page);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "parking.webp", mimeType: "image/webp", buffer: bytes,
+  });
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+  await page.getByRole("button", { name: COPY.continueToLink }).click();
+  await expect(page.getByRole("dialog").getByRole("region", { name: COPY.confirmFullUrlLabel }))
+    .toHaveText("https://pay.north-lot.pages.dev/LOT-17?ticket=CANARY-17#receipt");
+});
+
+test("a supported extension cannot override the actual photo format", async ({ page }) => {
+  await gotoControlled(page);
+  for (const [source, name, mimeType, site] of [
+    ["parking.png", "renamed.jpg", "image/jpeg", "pay.north-lot.pages.dev"],
+    ["angled-photo.jpg", "renamed.webp", "image/webp", "zone-74.example.org"],
+    ["parking.webp", "renamed.png", "image/png", "pay.north-lot.pages.dev"],
+  ] as const) {
+    const buffer = await readFile(new URL("./fixtures/" + source, import.meta.url));
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType, buffer });
+    await expect(page.locator(".site-name")).toHaveText(site);
+    await page.getByRole("button", { name: COPY.scanAnother }).click();
+  }
+});
+
+test("refuses ambiguous files and still reads the original code", async ({ page }) => {
+  const png = await readFile(new URL("./fixtures/parking.png", import.meta.url));
+  const webp = await readFile(new URL("./fixtures/parking.webp", import.meta.url));
+  webp.writeUInt32LE(0xffffffc1, 20);
+  const trailing = Buffer.from([0, 1]);
+  await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  for (const { heading, ...file } of [
+    { name: "tail.png", mimeType: "image/png", buffer: Buffer.concat([png, trailing]), heading: COPY.imageUnreadableHeading },
+    { name: "tail.webp", mimeType: "image/webp", buffer: Buffer.concat([webp, trailing]), heading: COPY.imageUnreadableHeading },
+    { name: "rotation.jpg", mimeType: "image/jpeg", buffer: await orientedJpeg(9), heading: COPY.imageUnreadableHeading },
+    { name: "unsupported.gif", mimeType: "image/gif", buffer: png, heading: COPY.unsupportedImageHeading },
+    { name: "renamed.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([png, trailing]), heading: COPY.imageUnreadableHeading },
+    { name: "renamed.png", mimeType: "image/png", buffer: await orientedJpeg(9), heading: COPY.imageUnreadableHeading },
+  ]) {
+    await picker.setInputFiles(file);
+    const error = page.getByRole("alert");
+    await expect(error.getByRole("heading", { name: heading })).toBeFocused();
+    await expect(page.locator(".destination-origin, button.selection-option, dialog")).toHaveCount(0);
+    await error.getByRole("button", { name: COPY.tryAnotherCode }).click();
+  }
+  await picker.setInputFiles({ name: "parking.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator(".site-name")).toHaveText("pay.north-lot.pages.dev");
+});
+
+test("a confirmed two-pass image can finish after the initial five seconds", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        // Delay the two real messages, leaving the reader, the scan ID and
+        // the result intact. The page clock does not advance the worker.
+        const hold = (event: MessageEvent<DecoderResponse>) => {
+          if (event.data.type !== "checking-image" && event.data.type !== "result") return;
+          event.stopImmediatePropagation();
+          const type = event.data.type;
+          document.body.dataset.held = type;
+          window.addEventListener("deliver-" + type, () => {
+            this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+          }, { once: true });
+          if (type === "result") this.removeEventListener("message", hold);
+        };
+        this.addEventListener("message", hold);
+      }
+    };
+  });
+  await gotoControlled(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 60_000));
+  const file = fileURLToPath(new URL("./fixtures/same-host-alpha.png", import.meta.url));
+  await page.locator('input[type="file"]').setInputFiles(file);
+  await expect(page.locator("body")).toHaveAttribute("data-held", "result");
+  await page.clock.fastForward(3_000);
+  await page.evaluate(() => { window.dispatchEvent(new Event("deliver-checking-image")); });
+  await page.clock.fastForward(3_000);
+  await expect(page.locator(".view-reading")).toBeVisible();
+  await expect(page.locator(".site-name, button.selection-option, dialog")).toHaveCount(0);
+  await page.evaluate(() => { window.dispatchEvent(new Event("deliver-result")); });
+  await page.clock.resume();
+  await expect(page.locator("button.selection-option")).toHaveCount(2);
+});
+
+test("a stalled second read offers recovery without exposing the first code", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    let intercepted = false;
+    window.Worker = class extends Worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        super(...args);
+        // Suppress only the final reply for the first two-pass image.
+        let hold = false;
+        this.addEventListener("message", (event: MessageEvent<DecoderResponse>) => {
+          if (hold) event.stopImmediatePropagation();
+          else if (!intercepted && event.data.type === "checking-image") {
+            intercepted = hold = true;
+            document.body.dataset.checkKeys = Object.keys(event.data).sort().join(",");
+          }
+        });
+      }
+    };
+  });
+  await gotoControlled(page);
+  const picker = page.locator('input[type="file"]');
+  const file = fileURLToPath(new URL("./fixtures/same-host-alpha.png", import.meta.url));
+  await picker.setInputFiles(file);
+  await expect(page.locator("body")).toHaveAttribute("data-check-keys", "epoch,jobId,type");
+  await page.clock.fastForward(MAX_IMAGE_TIMEOUT_MS);
+  const error = page.getByRole("alert");
+  await expect(error.getByRole("heading", { name: COPY.timeoutHeading })).toBeFocused();
+  await expect(error).toContainText(COPY.timeoutBody);
+  await expect(page.locator(".destination-origin, button.selection-option, dialog")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("tickets.example.org");
+  await error.getByRole("button", { name: COPY.tryAnotherCode }).click();
+  await picker.setInputFiles(file);
+  await expect(page.locator("button.selection-option")).toHaveCount(2);
 });
 
 test("keeps mixed byte and Kanji addresses inspect-only through the worker", async ({ page }) => {
@@ -103,6 +231,7 @@ test("refuses a 24 MP JPEG then reads a 16 MP JPEG with orientation zero", async
   await picker.setInputFiles(fixture("phone-24mp-over.jpg"));
   const error = page.getByRole("alert");
   await expect(error.getByRole("heading", { name: COPY.imageTooLargeHeading })).toBeFocused();
+  await expect(error).toContainText(COPY.imageTooLargeBody);
   await expect(page.locator(".destination-origin")).toHaveCount(0);
   await error.getByRole("button", { name: COPY.tryAnotherCode }).click();
 

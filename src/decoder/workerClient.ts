@@ -14,10 +14,10 @@ import {
   type WorkerDetection,
   type WorkerDecoderOutcome,
 } from "./workerProtocol";
-import { MAX_SELECTION_CODES } from "./limits";
+import { DEFAULT_DECODE_TIMEOUT_MS, MAX_IMAGE_TIMEOUT_MS, MAX_SELECTION_CODES } from "./limits";
 import type { DecodeSource } from "./types";
 
-export const DEFAULT_DECODE_TIMEOUT_MS = 5_000;
+export { DEFAULT_DECODE_TIMEOUT_MS, MAX_IMAGE_TIMEOUT_MS };
 /**
  * Absolute deadline for the worker to post "ready" or "fatal". Generous
  * because a first visit legitimately downloads the WASM reader over a slow
@@ -33,7 +33,10 @@ interface PendingJob {
   readonly source: DecodeSource | null;
   readonly resolve: (outcome: DecoderOutcome | undefined) => void;
   readonly reject: (reason: unknown) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  readonly startedAt: number;
+  expiresAt: number;
+  checkingImage: boolean;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 function adaptDetection(
@@ -144,9 +147,9 @@ export class DecoderWorkerClient {
     this.#worker.addEventListener("error", this.#onWorkerError);
     this.#worker.addEventListener("messageerror", this.#onWorkerError);
     // A worker that starts but never posts "ready" or "fatal" would otherwise
-    // hang every caller awaiting readiness; expiry fails like a fatal init.
+    // hang every caller awaiting readiness. No image has been transferred,
+    // so show reader recovery instead of advice to crop a slow photo.
     this.#startupTimer = setTimeout(() => {
-      this.#rejectReady(new DecoderFailure("took-too-long"));
       this.dispose("reader-stopped");
     }, STARTUP_TIMEOUT_MS);
   }
@@ -179,12 +182,6 @@ export class DecoderWorkerClient {
     const jobId = this.#nextJobId;
     this.#nextJobId += 1;
     const promise = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.#pending?.jobId !== jobId) return;
-        this.#pending = null;
-        this.dispose("cancelled");
-        reject(new DecoderFailure("took-too-long"));
-      }, this.#timeoutMs);
       this.#pending = {
         jobId,
         epoch,
@@ -198,7 +195,7 @@ export class DecoderWorkerClient {
           resolve();
         },
         reject,
-        timer,
+        ...this.#startDeadline(jobId),
       };
     });
     try {
@@ -219,6 +216,22 @@ export class DecoderWorkerClient {
     this.#worker.terminate();
     this.#rejectReady(new DecoderFailure(code));
     this.#rejectPending(new DecoderFailure(code));
+  }
+
+  #startDeadline(jobId: number) {
+    const startedAt = performance.now();
+    return {
+      startedAt,
+      expiresAt: startedAt + this.#timeoutMs,
+      checkingImage: false,
+      timer: setTimeout(() => this.#expire(jobId), this.#timeoutMs),
+    };
+  }
+
+  #expire(jobId: number): void {
+    if (this.#pending?.jobId !== jobId) return;
+    this.#rejectPending(new DecoderFailure("took-too-long"));
+    this.dispose("cancelled");
   }
 
   async #decode(
@@ -254,12 +267,6 @@ export class DecoderWorkerClient {
     this.#nextJobId += 1;
 
     const promise = new Promise<DecoderOutcome>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.#pending?.jobId !== jobId) return;
-        this.#pending = null;
-        this.dispose("cancelled");
-        reject(new DecoderFailure("took-too-long"));
-      }, this.#timeoutMs);
       this.#pending = {
         jobId,
         epoch,
@@ -273,7 +280,7 @@ export class DecoderWorkerClient {
           resolve(outcome);
         },
         reject,
-        timer,
+        ...this.#startDeadline(jobId),
       };
     });
 
@@ -323,6 +330,7 @@ export class DecoderWorkerClient {
     if (
       message?.type !== "result" &&
       message?.type !== "failure" &&
+      message?.type !== "checking-image" &&
       message?.type !== "smoke-ok"
     ) return;
     const pending = this.#pending;
@@ -331,6 +339,26 @@ export class DecoderWorkerClient {
       message.jobId !== pending.jobId ||
       message.epoch !== pending.epoch
     ) {
+      return;
+    }
+
+    // A busy page may service the message queue before an overdue timer.
+    // A progress event or final result must never revive an expired job.
+    const now = performance.now();
+    if (now >= pending.expiresAt) {
+      this.#expire(pending.jobId);
+      return;
+    }
+    if (message.type === "checking-image") {
+      if (pending.source !== "image" || pending.checkingImage ||
+          this.#timeoutMs !== DEFAULT_DECODE_TIMEOUT_MS) return;
+      pending.checkingImage = true;
+      pending.expiresAt = Math.min(
+        pending.startedAt + MAX_IMAGE_TIMEOUT_MS,
+        now + DEFAULT_DECODE_TIMEOUT_MS,
+      );
+      clearTimeout(pending.timer);
+      pending.timer = setTimeout(() => this.#expire(pending.jobId), Math.ceil(pending.expiresAt - now));
       return;
     }
 

@@ -161,7 +161,7 @@ describe("image intake validation matrix", () => {
 
     await vi.advanceTimersByTimeAsync(STARTUP_TIMEOUT_MS);
 
-    expect(onProblem).toHaveBeenCalledExactlyOnceWith("took-too-long");
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith("reader-stopped");
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(controller.busy).toBe(false);
   });

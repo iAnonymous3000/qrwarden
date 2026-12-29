@@ -26,6 +26,7 @@ vi.mock("../../decoder-worker/imageHeaders", () => ({
     readonly code = "invalid-image";
   },
   inspectImageHeader: workerMocks.inspectImageHeader,
+  rasterSource: (source: Blob) => source,
   validateStaticImageStructure: workerMocks.validateStaticImageStructure,
 }));
 vi.mock("../../decoder-worker/raster", () => ({
@@ -85,6 +86,27 @@ function fakeBitmap(): { readonly bitmap: ImageBitmap; readonly close: ReturnTyp
   };
 }
 
+function sampleCode(text: string) {
+  const encoder = new TextEncoder();
+  return {
+    isValid: true, error: "", format: "QRCode", symbology: "QRCode",
+    contentType: "Text", bytes: encoder.encode(text), bytesECI: encoder.encode("]Q1" + text), text,
+    symbologyIdentifier: "]Q1", hasECI: false, extra: '{"Version":"2"}',
+    sequenceSize: -1, sequenceIndex: -1, sequenceId: "",
+    position: {
+      topLeft: { x: 1, y: 1 }, topRight: { x: 60, y: 1 },
+      bottomLeft: { x: 1, y: 60 }, bottomRight: { x: 60, y: 60 },
+    },
+  };
+}
+
+function mockImage({ width, height, opaque }: { width: number; height: number; opaque?: true }) {
+  workerMocks.validateStaticImageStructure.mockResolvedValue({ width, height, opaque });
+  workerMocks.withRasterizedFile.mockImplementation((
+    _file, _header, _edge, _pixels, consume: (image: { width: number; height: number }) => Promise<unknown>,
+  ) => consume({ width, height }));
+}
+
 describe("decoder worker request lifecycle", () => {
   it.each(["qrwarden-decoder", "qrwarden-decoder:old", ""])(
     "refuses a mismatched document (%s) before loading the reader or listening", async (name) => {
@@ -117,6 +139,7 @@ describe("decoder worker request lifecycle", () => {
     }));
 
     expect(workerMocks.readBarcodes).toHaveBeenCalledTimes(2);
+    expect(harness.messages.some((message) => message.type === "checking-image")).toBe(false);
     expect(workerMocks.readBarcodes.mock.calls[0]![0]).toBe(original);
     expect(workerMocks.readBarcodes.mock.calls[1]![0]).toBe(redraw ? retry : original);
     expect(workerMocks.readBarcodes.mock.calls[0]![1]).toMatchObject({ binarizer: "LocalAverage" });
@@ -137,6 +160,64 @@ describe("decoder worker request lifecycle", () => {
     }
   });
 
+  it.each([
+    { first: 4_999, last: 7_999, second: "match", expected: "success" },
+    { first: 4_999, last: 8_000, second: "match", expected: "took-too-long" },
+    { first: 1_000, last: 6_000, second: "match", expected: "took-too-long" },
+    { first: 5_000, last: 5_100, second: "match", expected: "took-too-long" },
+    { first: 2_500, last: 6_000, second: "conflict", expected: "image-unreadable" },
+  ])("keeps partial data in the worker at $first/$last ms ($second)", async ({
+    first, last, second, expected,
+  }) => {
+    const harness = await loadWorker();
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    // Two backgrounds over the same geometry. The reader and clock are
+    // controlled, while the real capture, comparison and outcome code runs.
+    mockImage({ width: 400, height: 300 });
+    const address = "https://example.org/";
+    workerMocks.readBarcodes.mockImplementationOnce(() => {
+      clock = first;
+      return [sampleCode(address)];
+    }).mockImplementationOnce(() => {
+      clock = last;
+      return [sampleCode(second === "match" ? address : "https://example.net/")];
+    });
+
+    harness.dispatch({ type: "decode-image", jobId: 12, epoch: 8, file: {} as File });
+    await vi.waitFor(() => expect(harness.messages.at(-1)?.type).toMatch(/^(result|failure)$/u));
+    expect(workerMocks.readBarcodes).toHaveBeenCalledTimes(first === 5_000 ? 1 : 2);
+    expect(harness.messages.slice(1, -1)).toEqual(first === 5_000 ? [] : [
+      { type: "checking-image", jobId: 12, epoch: 8 },
+    ]);
+    if (expected === "success") {
+      expect(harness.messages.at(-1)).toMatchObject({
+        type: "result", jobId: 12, epoch: 8,
+        outcome: { kind: "detections", detections: [
+          { kind: "supported", decoding: { kind: "text", text: address } },
+        ] },
+      });
+    } else {
+      expect(harness.messages.at(-1)).toEqual({ type: "failure", jobId: 12, epoch: 8, code: expected });
+    }
+  });
+
+  it.each([
+    { count: 1, valid: false, reads: 2, outcome: "no-result" },
+    { count: 9, valid: true, reads: 1, outcome: "overflow" },
+  ])("does not extend the budget for $outcome", async ({ count, valid, reads, outcome }) => {
+    const harness = await loadWorker();
+    mockImage({ width: 400, height: 300 });
+    workerMocks.readBarcodes.mockResolvedValue([]).mockResolvedValueOnce(
+      Array.from({ length: count }, () => ({ ...sampleCode("text"), isValid: valid })),
+    );
+    harness.dispatch({ type: "decode-image", jobId: 12, epoch: 8, file: {} as File });
+    await vi.waitFor(() => expect(harness.messages.slice(1)).toEqual([
+      { type: "result", jobId: 12, epoch: 8, outcome: { kind: outcome } },
+    ]));
+    expect(workerMocks.readBarcodes).toHaveBeenCalledTimes(reads);
+  });
+
   it("finishes after one miss on a nearly uniform opaque image", async () => {
     const harness = await loadWorker();
     const size = { width: 2, height: 1 };
@@ -155,20 +236,9 @@ describe("decoder worker request lifecycle", () => {
 
   it("does not replace an unsupported detection with a different contrast reading", async () => {
     const harness = await loadWorker();
-    const size = { width: 640, height: 480 };
-    workerMocks.validateStaticImageStructure.mockResolvedValue({ ...size, opaque: true });
-    workerMocks.withRasterizedFile.mockImplementation((
-      _file, _header, _edge, _pixels, consume: (image: typeof size) => Promise<unknown>,
-    ) => consume(size));
+    mockImage({ width: 640, height: 480, opaque: true });
     workerMocks.readBarcodes.mockResolvedValue([{
-      isValid: true, error: "", format: "QRCode", symbology: "QRCode",
-      contentType: "Text", bytes: Uint8Array.of(65), bytesECI: Uint8Array.of(65),
-      symbologyIdentifier: "]Q1", hasECI: false, extra: '{"Version":"1"}',
-      sequenceSize: 2, sequenceIndex: 0, sequenceId: "AA",
-      position: {
-        topLeft: { x: 1, y: 1 }, topRight: { x: 60, y: 1 },
-        bottomLeft: { x: 1, y: 60 }, bottomRight: { x: 60, y: 60 },
-      },
+      ...sampleCode("A"), sequenceSize: 2, sequenceIndex: 0, sequenceId: "AA",
     }]);
     harness.dispatch({ type: "decode-image", jobId: 8, epoch: 6, file: {} as File });
     await vi.waitFor(() => expect(harness.messages.at(-1)).toMatchObject({

@@ -6,8 +6,10 @@ import {
   type ReadResult,
 } from "zxing-wasm/reader";
 import readerWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+import { DEFAULT_DECODE_TIMEOUT_MS, MAX_IMAGE_TIMEOUT_MS } from "../src/decoder/limits";
 import { decoderWorkerIdentity } from "../src/decoder/workerProtocol";
 import type {
+  DecodeImageRequest,
   DecoderFailureCode,
   DecoderRequest,
   DecoderResponse,
@@ -18,6 +20,7 @@ import { captureReaderResults, buildWorkerOutcome } from "./decode";
 import {
   ImageHeaderError,
   inspectImageHeader,
+  rasterSource,
   validateStaticImageStructure,
 } from "./imageHeaders";
 import { createStrictLocateFile } from "./locateFile";
@@ -35,16 +38,18 @@ import { makeReaderOptions } from "./readerOptions";
 import { createSmokeFixture, SMOKE_TEXT } from "./smokeFixture";
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
-const WORKER_DEADLINE_MS = 5_000;
 
 class DeadlineError extends Error {}
 
-function now(): number {
-  return performance.now();
+interface Deadline {
+  readonly startedAt: number;
+  expiresAt: number;
 }
 
-function assertBefore(deadline: number): void {
-  if (now() >= deadline) throw new DeadlineError();
+function assertBefore(deadline: Deadline): number {
+  const now = performance.now();
+  if (now >= deadline.expiresAt) throw new DeadlineError();
+  return now;
 }
 
 async function readCaptured(
@@ -56,8 +61,8 @@ async function readCaptured(
 }
 
 async function decodeImage(
-  file: File,
-  deadline: number,
+  { file, jobId, epoch }: DecodeImageRequest,
+  deadline: Deadline,
 ): Promise<WorkerDecoderOutcome> {
   assertBefore(deadline);
   const header = await inspectImageHeader(file);
@@ -69,6 +74,7 @@ async function decodeImage(
     assertBefore(deadline),
   );
   assertBefore(deadline);
+  const source = rasterSource(file, resolved);
 
   // When the background matters, both reads need the same detail. A small
   // light symbol can vanish on white and be unreadable at the lower scale.
@@ -76,7 +82,7 @@ async function decodeImage(
   const sameRaster = opaque &&
     Math.max(resolved.width, resolved.height) <= PASS_1_MAX_EDGE;
   const first = await withRasterizedFile(
-    file,
+    source,
     resolved,
     opaque ? PASS_1_MAX_EDGE : PASS_2_MAX_EDGE,
     opaque ? PASS_1_MAX_EDGE * PASS_1_MAX_EDGE : PASS_2_MAX_PIXELS,
@@ -84,8 +90,14 @@ async function decodeImage(
       assertBefore(deadline);
       let results = await readCaptured(imageData, "file");
       assertBefore(deadline);
-      if (!sameRaster && enforceResultCount(results).kind !== "overflow") {
-        return { done: false as const, results, width: imageData.width, height: imageData.height };
+      if (!sameRaster) {
+        const counted = enforceResultCount(results);
+        if (counted.kind !== "overflow") {
+          return {
+            done: false as const, results, width: imageData.width, height: imageData.height,
+            hasDetection: counted.kind === "results",
+          };
+        }
       }
       // A redraw at native size without transparency would repeat the
       // same read. Only adjust contrast after a clean miss. A detected
@@ -105,9 +117,18 @@ async function decodeImage(
 
   // Only bounded reader evidence survives. The first bitmap, canvas and
   // ImageData are released before allocating the second raster.
-  assertBefore(deadline);
+  const secondStart = assertBefore(deadline);
+  if (first.hasDetection) {
+    // Only a completed, productive first pass can start a verification
+    // budget. The page enforces its own cap from before it sent the job.
+    deadline.expiresAt = Math.min(
+      deadline.startedAt + MAX_IMAGE_TIMEOUT_MS,
+      secondStart + DEFAULT_DECODE_TIMEOUT_MS,
+    );
+    workerScope.postMessage({ type: "checking-image", jobId, epoch } satisfies DecoderResponse);
+  }
   return withRasterizedFile(
-    file,
+    source,
     resolved,
     PASS_2_MAX_EDGE,
     PASS_2_MAX_PIXELS,
@@ -125,7 +146,7 @@ async function decodeImage(
 
 async function decodeCamera(
   bitmap: ImageBitmap,
-  deadline: number,
+  deadline: Deadline,
 ): Promise<WorkerDecoderOutcome> {
   assertBefore(deadline);
   return withCameraRaster(bitmap, async (imageData) => {
@@ -135,7 +156,7 @@ async function decodeCamera(
   });
 }
 
-async function runSmoke(deadline: number): Promise<void> {
+async function runSmoke(deadline: Deadline): Promise<void> {
   assertBefore(deadline);
   const fixture = createSmokeFixture();
   const results = captureReaderResults(await readBarcodes(fixture, makeReaderOptions()));
@@ -159,11 +180,7 @@ function failureCode(error: unknown): Exclude<DecoderFailureCode, "cancelled"> {
     if (error.code === "file-too-large" || error.code === "invalid-dimensions") {
       return "image-too-large";
     }
-    if (
-      error.code === "unsupported-format" ||
-      error.code === "mime-mismatch" ||
-      error.code === "animated-image"
-    ) {
+    if (error.code === "unsupported-format" || error.code === "animated-image") {
       return "unsupported-image-type";
     }
     return "image-unreadable";
@@ -202,7 +219,8 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
     return;
   }
   busy = true;
-  const deadline = now() + WORKER_DEADLINE_MS;
+  const startedAt = performance.now();
+  const deadline = { startedAt, expiresAt: startedAt + DEFAULT_DECODE_TIMEOUT_MS };
   try {
     if (request.type === "smoke") {
       await runSmoke(deadline);
@@ -216,7 +234,7 @@ async function handleRequest(request: DecoderRequest): Promise<void> {
 
     const outcome =
       request.type === "decode-image"
-        ? await decodeImage(request.file, deadline)
+        ? await decodeImage(request, deadline)
         : await decodeCamera(request.bitmap, deadline);
     assertBefore(deadline);
     const response: DecoderResponse = {

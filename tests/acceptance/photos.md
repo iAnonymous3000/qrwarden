@@ -20,7 +20,11 @@ The three engines run serially. Each starts an isolated headless browser,
 loads the production app and its service worker, waits for offline readiness
 and then shuts down that origin’s loopback server. The test inherits the application's trusted script URL
 and named worker options from the startup check. Each photo gets a fresh
-release decoder with its real identity check and five-second deadline.
+release decoder with its real identity check and a five-second initial
+deadline. A valid first detection that needs another pass can extend the
+budget once, allowing up to five seconds for that pass and eight seconds
+total. The first reading stays in the worker until verification finishes.
+On timeout the app offers a new scan without revealing a partial result.
 The test drives the worker directly. The ordinary browser suite exercises
 the file picker, error recovery and code chooser end to end.
 
@@ -34,6 +38,33 @@ The expected sequence is
    2048 × 1536 and 4096 × 3072 pixels. This verifies recovery in the same
    offline page after rejection.
 
+## Before raising the pixel ceiling
+
+Keep the 16,777,216-pixel intake limit until device measurements justify a
+change. A 5712 × 4284 JPEG can need about 93 MiB for a single RGBA bitmap
+before the canvas, pixel readback and decoder. A small output canvas does
+not limit the browser's source allocation. The HTML [bitmap
+algorithm](https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap)
+specifies scaling of the output, and [WebCodecs requested
+dimensions](https://www.w3.org/TR/webcodecs/#dom-imagedecoderinit-desiredwidth)
+are best effort.
+
+Follow the [physical photo checks](../../docs/RELEASE_ACCEPTANCE.md#physical-photo-checks)
+on the exact candidate. Include an actual default-resolution phone photo
+of a synthetic code and a cropped copy with a clear border. Record the
+dimensions and format that the picker delivers, including any conversion,
+and check the re-selection path after a refusal. Keep scan contents,
+filenames, EXIF and photos out of the record.
+
+Evaluate any larger limit in a separate test build. Compare it with the
+current build on the same devices, including the oldest supported phones.
+Measure peak process memory where available, time to result, correctness
+and unexpected reloads during repeated upright and rotated imports.
+Try backgrounding during the second pass, then scan an ordinary image.
+Retain the current limit if the result is wrong, recovery fails, the
+browser evicts the page, device memory evidence is missing or a
+supported browser cannot enforce the intended bounds.
+
 ## Reading the measurements
 
 Each invocation writes one `measurements.json` per engine under
@@ -44,8 +75,13 @@ videos, traces and retries are disabled.
 
 * `elapsedMs` is page-side wall time from sending the prepared file through
   the worker reply. Worker startup and test file preparation are excluded.
-  The separate client timer and the worker's internal deadline both remain
-  in force. A timeout fails the test and may leave no pass measurements.
+  The test page independently enforces the same deadlines as the client
+  while the worker enforces its own. A timeout fails the test and may
+  leave no pass measurements.
+* `checkingAtMs` records when the worker announced a second pass after
+  finding a code. A null value means no such announcement. `deadlineMs`
+  records the effective budget from request start. These desktop fixtures
+  must still finish within the original five-second performance target.
 * A test-only observer installed after worker readiness records times at
   bitmap creation, pixel readback and sending the reply. `started` counts
   bitmap calls. `rasterMs` runs through readback. `remainderMs` runs until

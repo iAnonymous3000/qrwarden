@@ -4,6 +4,7 @@ import {
   DEFAULT_DECODE_TIMEOUT_MS,
   DecoderFailure,
   DecoderWorkerClient,
+  MAX_IMAGE_TIMEOUT_MS,
   STARTUP_TIMEOUT_MS,
 } from "../../src/decoder";
 import { CameraDecoderAdapter } from "../../src/camera/decoderAdapter";
@@ -74,9 +75,10 @@ describe("decoder worker client startup deadline", () => {
     await started;
     await decode;
     expect(startFailure).toBeInstanceOf(DecoderFailure);
-    expect((startFailure as DecoderFailure).code).toBe("took-too-long");
+    expect((startFailure as DecoderFailure).code).toBe("reader-stopped");
     expect(decodeFailure).toBeInstanceOf(DecoderFailure);
-    expect((decodeFailure as DecoderFailure).code).toBe("took-too-long");
+    expect((decodeFailure as DecoderFailure).code).toBe("reader-stopped");
+    expect(worker.postMessage).not.toHaveBeenCalled();
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
@@ -207,6 +209,96 @@ describe("multi-code worker geometry", () => {
 });
 
 describe("decoder worker client request deadline", () => {
+  const checking = { type: "checking-image", jobId: 1, epoch: 7 } as const;
+  const complete = { type: "result", jobId: 1, epoch: 7, outcome: { kind: "no-result" } } as const;
+
+  async function start(source: "image" | "camera" | "smoke" = "image", timeoutMs?: number) {
+    vi.useFakeTimers();
+    const worker = new FakeDecoderWorker();
+    const client = new DecoderWorkerClient(() => worker as unknown as Worker, timeoutMs);
+    worker.emit({ type: "ready", identity });
+    const request = source === "image" ? client.decodeImage(new File(["x"], "photo.jpg"), 7)
+      : source === "camera" ? client.decodeCamera({ close: vi.fn() } as unknown as ImageBitmap, 7)
+      : client.smoke(7);
+    await Promise.resolve();
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    return { worker, client, request };
+  }
+
+  it("allows an image with a second check to finish after five seconds", async () => {
+    const { worker, client, request } = await start();
+    await vi.advanceTimersByTimeAsync(4_000);
+    worker.emit(checking);
+    await vi.advanceTimersByTimeAsync(3_999);
+    worker.emit(complete);
+    await expect(request).resolves.toEqual({ kind: "no-result", epoch: 7 });
+    expect(vi.getTimerCount()).toBe(0);
+    client.dispose();
+  });
+
+  it.each([
+    [1_000, 6_000],
+    [4_999, 8_000],
+  ])("only extends once at %d ms, up to %d ms total", async (firstMs, deadline) => {
+    expect(MAX_IMAGE_TIMEOUT_MS).toBe(8_000);
+    const { worker, request } = await start();
+    const failure = expect(request).rejects.toMatchObject({ code: "took-too-long" });
+    await vi.advanceTimersByTimeAsync(firstMs);
+    worker.emit(checking);
+    await vi.advanceTimersByTimeAsync(1_000);
+    worker.emit(checking);
+    await vi.advanceTimersByTimeAsync(deadline - firstMs - 1_001);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await failure;
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["camera", "smoke", "image"] as const)(
+    "ignores progress for another job, epoch or request type (%s)", async (source) => {
+      const { worker, request } = await start(source);
+      const failure = expect(request).rejects.toMatchObject({ code: "took-too-long" });
+      await vi.advanceTimersByTimeAsync(3_000);
+      worker.emit({ ...checking, jobId: 2 });
+      worker.emit({ ...checking, epoch: 6 });
+      if (source !== "image") worker.emit(checking);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await failure;
+      expect(worker.terminate).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("honors a custom deadline even during verification", async () => {
+    const { worker, request } = await start("image", 500);
+    const failure = expect(request).rejects.toMatchObject({ code: "took-too-long" });
+    await vi.advanceTimersByTimeAsync(100);
+    worker.emit(checking);
+    await vi.advanceTimersByTimeAsync(400);
+    await failure;
+  });
+
+  it.each([checking, complete])("expires $type queued ahead of a delayed timeout callback", async (message) => {
+    const { worker, request } = await start();
+    vi.spyOn(performance, "now").mockReturnValue(5_000);
+    worker.emit(message);
+    await expect(request).rejects.toMatchObject({ code: "took-too-long" });
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels a pending verification, including its extended timer", async () => {
+    const { worker, client, request } = await start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    worker.emit(checking);
+    client.dispose();
+    worker.emit(checking);
+    worker.emit(complete);
+    await expect(request).rejects.toMatchObject({ code: "cancelled" });
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("terminates a ready worker when a hostile image decode stays silent", async () => {
     vi.useFakeTimers();
     const worker = new FakeDecoderWorker();

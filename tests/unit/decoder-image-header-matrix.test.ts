@@ -5,6 +5,7 @@ import {
   inspectImageHeader,
   orientationCorrectedDimensions,
   parseImageHeaderBytes,
+  rasterSource,
   validateStaticImageStructure,
 } from "../../decoder-worker/imageHeaders";
 import { RasterError, withRasterizedFile } from "../../decoder-worker/raster";
@@ -248,18 +249,25 @@ describe("encoded image header boundary matrix", () => {
     },
   );
 
-  it("requires exact MIME when one is declared", () => {
+  it("uses the validated format for every supported or missing file label", async () => {
     const fixtures = [
       [png(), "image/png"],
       [webp(), "image/webp"],
       [jpeg(), "image/jpeg"],
     ] as const;
     for (const [bytes, mime] of fixtures) {
-      expect(parseImageHeaderBytes(bytes, bytes.length, "").mime).toBe(mime);
-      expect(parseImageHeaderBytes(bytes, bytes.length, mime).mime).toBe(mime);
+      for (const type of ["", "image/png", "image/jpeg", "image/webp"]) {
+        const file = blobFrom(bytes).slice(0, bytes.length, type);
+        const header = await inspectImageHeader(file);
+        expect(header.mime).toBe(mime);
+        const source = rasterSource(file, await validateStaticImageStructure(file, header));
+        expect(source.type).toBe(mime);
+        expect(new Uint8Array(await source.arrayBuffer())).toEqual(bytes);
+        expect(file.type).toBe(type);
+      }
       expectHeaderError(
         () => parseImageHeaderBytes(bytes, bytes.length, "application/octet-stream"),
-        "mime-mismatch",
+        "unsupported-format",
       );
     }
   });
@@ -345,6 +353,41 @@ describe("encoded image header boundary matrix", () => {
       () => parseImageHeaderBytes(duplicateSof, duplicateSof.length),
       "malformed-header",
     );
+  });
+
+  it("ignores reserved VP8X bits without losing the alpha or EXIF flags", async () => {
+    const extended = vp8xData(3, 2, 0xc1 | 0x10 | 0x08);
+    extended.fill(0xff, 1, 4);
+    const bytes = webpFromChunks([
+      webpChunk("VP8X", extended),
+      webpChunk("VP8 ", vp8Data(3, 2)),
+      webpChunk("EXIF", tiffOrientation(6, true)),
+    ]);
+    const header = parseImageHeaderBytes(bytes, bytes.length);
+    expect(header).toMatchObject({ width: 3, height: 2, orientation: 6 });
+    const file = blobFrom(bytes);
+    const resolved = await validateStaticImageStructure(file, header);
+    expect(resolved.orientation).toBe(6);
+    expect(resolved.opaque).toBeUndefined();
+    const source = rasterSource(file, resolved);
+    expect(source.type).toBe("image/webp");
+    const expected = bytes.slice();
+    expected.set([0x18, 0, 0, 0], 20);
+    expect(new Uint8Array(await source.arrayBuffer())).toEqual(expected);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+    const clean = await validateStaticImageStructure(source, await inspectImageHeader(source));
+    expect(rasterSource(source, clean)).toBe(source);
+  });
+
+  it("still rejects animation and undeclared trailing bytes with reserved VP8X bits", () => {
+    const create = (flags: number) => webpFromChunks([
+      webpChunk("VP8X", vp8xData(3, 2, 0xc1 | flags)),
+      webpChunk("VP8 ", vp8Data(3, 2)),
+    ]);
+    const animated = create(0x02);
+    expectHeaderError(() => parseImageHeaderBytes(animated, animated.length), "animated-image");
+    const trailing = Uint8Array.from([...create(0), 0, 0]);
+    expectHeaderError(() => parseImageHeaderBytes(trailing, trailing.length), "malformed-header");
   });
 
   it("rejects animated and dimension-inconsistent extended WebP", () => {

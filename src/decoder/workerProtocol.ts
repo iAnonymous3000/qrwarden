@@ -89,6 +89,13 @@ export type WorkerDecoderOutcome =
 
 export type DecoderResponse =
   | { readonly type: "ready"; readonly identity: string }
+  // No partial evidence leaves the worker. A second pass can find
+  // additional codes, or a conflict that invalidates the first reading.
+  | {
+      readonly type: "checking-image";
+      readonly jobId: number;
+      readonly epoch: number;
+    }
   | {
       readonly type: "smoke-ok";
       readonly jobId: number;

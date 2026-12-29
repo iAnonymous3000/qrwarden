@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type Worker as BrowserWorker } from "@playwright/test";
 import { COPY } from "../../src/copy";
-import { DEFAULT_DECODE_TIMEOUT_MS, STARTUP_TIMEOUT_MS } from "../../src/decoder/workerClient";
+import { DEFAULT_DECODE_TIMEOUT_MS, MAX_IMAGE_TIMEOUT_MS, STARTUP_TIMEOUT_MS } from "../../src/decoder/workerClient";
 import type { DecoderResponse, DecodeImageRequest } from "../../src/decoder/workerProtocol";
 import { serveInstallation } from "../browser/serveInstallation";
 import { sampleMemory, samplePeriodMs } from "./photoMemory";
@@ -97,26 +97,42 @@ async function observePasses(worker: BrowserWorker) {
 
 interface Reading {
   elapsedMs: number;
+  checkingAtMs: number | null;
+  deadlineMs: number;
   supported: number;
   tooLarge: number;
   expired: number;
 }
 
 async function readPhoto(page: Page, encoded: string): Promise<Reading> {
-  return page.evaluate(({ encoded, deadline }) => {
+  return page.evaluate(({ encoded, initial, maximum }) => {
     const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
     const file = new File([bytes], "sample.jpg", { type: "image/jpeg" });
     const decoder = window.photoWorker;
     const job = { type: "decode-image", jobId: 1, epoch: 1, file } satisfies DecodeImageRequest;
     return new Promise<Reading>((resolve) => {
       const start = performance.now();
-      const timer = setTimeout(() => {
+      let checkingAtMs: number | null = null;
+      let deadlineMs = initial;
+      const expire = () => {
         decoder.terminate();
-        resolve({ elapsedMs: performance.now() - start, supported: 0, tooLarge: 0, expired: 1 });
-      }, deadline);
+        resolve({
+          elapsedMs: performance.now() - start, checkingAtMs, deadlineMs,
+          supported: 0, tooLarge: 0, expired: 1,
+        });
+      };
+      let timer = setTimeout(expire, deadlineMs);
       decoder.onmessage = ({ data }: MessageEvent<DecoderResponse>) => {
         const elapsedMs = performance.now() - start;
         clearTimeout(timer);
+        if (elapsedMs >= deadlineMs) return expire();
+        if (data.type === "checking-image" && checkingAtMs === null &&
+            data.jobId === job.jobId && data.epoch === job.epoch) {
+          checkingAtMs = elapsedMs;
+          deadlineMs = Math.min(maximum, elapsedMs + initial);
+          timer = setTimeout(expire, Math.ceil(deadlineMs - elapsedMs));
+          return;
+        }
         let supported = -1;
         let tooLarge = 0;
         let expired = 0;
@@ -133,11 +149,11 @@ async function readPhoto(page: Page, encoded: string): Promise<Reading> {
             }
           }
         }
-        resolve({ elapsedMs, supported, tooLarge, expired });
+        resolve({ elapsedMs, checkingAtMs, deadlineMs, supported, tooLarge, expired });
       };
       decoder.postMessage(job);
     });
-  }, { encoded, deadline: DEFAULT_DECODE_TIMEOUT_MS });
+  }, { encoded, initial: DEFAULT_DECODE_TIMEOUT_MS, maximum: MAX_IMAGE_TIMEOUT_MS });
 }
 
 async function measure(page: Page, pid: number, name: string) {
@@ -165,6 +181,7 @@ test("measures two full JPEG passes and recovery after pixel rejection", async (
   playwright, browserName, baseURL,
 }, info) => {
   expect(DEFAULT_DECODE_TIMEOUT_MS).toBe(5_000);
+  expect(MAX_IMAGE_TIMEOUT_MS).toBe(8_000);
   if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Expected local test server");
   const engine = playwright[browserName];
   const server = await engine.launchServer({ headless: true, host: "127.0.0.1" });
@@ -190,12 +207,22 @@ test("measures two full JPEG passes and recovery after pixel rejection", async (
       samples.push({ megapixels, ...sample });
       await writeFile(info.outputPath("measurements.json"), JSON.stringify({
         release, browserName, version: browser.version(), samplePeriodMs,
-        deadlineMs: DEFAULT_DECODE_TIMEOUT_MS, external, samples,
+        initialDeadlineMs: DEFAULT_DECODE_TIMEOUT_MS, maximumDeadlineMs: MAX_IMAGE_TIMEOUT_MS, external, samples,
       }, null, 2));
       expect.soft(sample.expired).toBe(0);
+      // Keep the existing desktop baseline even when verification has more time.
       expect.soft(sample.elapsedMs).toBeLessThan(DEFAULT_DECODE_TIMEOUT_MS);
       expect.soft(sample.supported).toBe(expected);
       expect.soft(sample.tooLarge).toBe(Number(expected === 0));
+      if (expected === 0) {
+        expect.soft(sample.checkingAtMs).toBeNull();
+        expect.soft(sample.deadlineMs).toBe(DEFAULT_DECODE_TIMEOUT_MS);
+      } else {
+        expect.soft(sample.checkingAtMs).not.toBeNull();
+        expect.soft(sample.deadlineMs).toBe(Math.min(
+          MAX_IMAGE_TIMEOUT_MS, (sample.checkingAtMs ?? 0) + DEFAULT_DECODE_TIMEOUT_MS,
+        ));
+      }
       expect.soft(sample.started).toBe(sizes.length);
       expect.soft(sample.passes.map(({ width, height }) => [width, height])).toEqual(sizes);
       expect.soft(sample.passes.every((pass) => pass.rasterMs >= 0 && pass.remainderMs >= 0)).toBe(true);

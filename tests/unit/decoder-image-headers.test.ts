@@ -80,8 +80,8 @@ describe("bounded image headers", () => {
     expect(parseImageHeaderBytes(jpeg(), jpeg().length, "image/jpeg")).toMatchObject({ format: "jpeg", width: 3, height: 2, orientation: 6 });
   });
 
-  it("rejects MIME mismatch, unknown input, bombs, and animation", async () => {
-    expect(() => parseImageHeaderBytes(png(), png().length, "image/jpeg")).toThrow(ImageHeaderError);
+  it("rejects unsupported labels, unknown input, bombs, and animation", async () => {
+    expect(() => parseImageHeaderBytes(png(), png().length, "image/svg+xml")).toThrow(ImageHeaderError);
     expect(() => parseImageHeaderBytes(new TextEncoder().encode("<svg/>"), 6, "image/svg+xml")).toThrow(ImageHeaderError);
     const bomb = png(4_096, 4_097);
     expect(() => parseImageHeaderBytes(bomb, bomb.length)).toThrowError("invalid-dimensions");
