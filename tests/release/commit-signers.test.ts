@@ -9,7 +9,7 @@ import { verifyLocalReleaseCommit } from "../../scripts/release/verify-local-rel
 it("matches an actual Git SSH signature to the reviewed maintainer and rejects an unrelated trusted key", () => {
   const root = mkdtempSync(path.join(tmpdir(), "qrwarden signer "));
   try {
-    const email = "fixture@example.invalid";
+    const email = "signing.fixture+git@example.invalid";
     const maintainers = [{ name: "Signing Fixture", email }];
     const run = (name: string, ...args: string[]) => execFileSync(name, args, {
       cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: {
@@ -28,6 +28,9 @@ it("matches an actual Git SSH signature to the reviewed maintainer and rejects a
     };
     const allowed = key("approved");
     const other = key("unrelated");
+    for (const bad of ["o'neil@example.invalid", "foo..bar@example.invalid", "*@example.invalid"]) {
+      expect(() => commitSigners(allowed.replace(email, bad), [{ name: "Test", email: bad }])).toThrow("named maintainer");
+    }
     const allSigners = path.join(root, "fixture-trust");
     writeFileSync(allSigners, allowed + other);
     git("config", "gpg.ssh.allowedSignersFile", allSigners);

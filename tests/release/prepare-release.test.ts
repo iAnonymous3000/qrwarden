@@ -138,6 +138,8 @@ describe("release identity", () => {
       [roster[0], { name: "Test Two", email: "placeholder@example.com" }],
       [roster[0], { name: "Test Two", email: "two@qrw-fixture..demo" }],
       [roster[0], { name: "Test Two", email: "two..name@qrw-fixture.demo" }],
+      [roster[0], { name: "Test Two", email: "o'neil@qrw-fixture.demo" }],
+      [roster[0], { name: "Test Two", email: "*@qrw-fixture.demo" }],
       [roster[0], { name: "Test Two", email: "PRIVATE" }],
       [roster[0], { name: "Test Two", email: "two@qrw-fixture.demo", extra: true }],
     ]) {
@@ -154,29 +156,30 @@ describe("local release preparation", () => {
     const before = await readdir(root);
     const original = await read("release/constants.json");
     const proposal = await prepareRelease(root, input);
-    expect(proposal.files).toHaveLength(9);
+    expect(proposal.files).toHaveLength(10);
     expect(await readdir(root)).toEqual(before);
     expect(await read("release/constants.json")).toBe(original);
     expect(await read(publicPath)).toContain("UNCONFIGURED");
     expect(await read("CHANGELOG.md")).toBe(changelog);
   });
 
-  it("prepares all seven Wrangler profiles and the same key bytes on repeat runs", async () => {
+  it("prepares all eight Wrangler profiles and the same key bytes on repeat runs", async () => {
     const { root, read, input } = await fixture();
     const options = { ...input, write: true, date: "2028-02-29" };
     const first = await prepareRelease(root, options);
-    expect(first.files).toHaveLength(10);
+    expect(first.files).toHaveLength(11);
     expect(validateReleaseConstants(JSON.parse(await read("release/constants.json")))).toEqual([]);
     expect(await read(publicPath)).toBe(publicFile);
     expect(await read("CHANGELOG.md")).toBe(changelog.replace("Unreleased", "2028-02-29"));
     const files = (await readdir(root)).filter((name) => name.startsWith("wrangler."));
-    expect(files).toHaveLength(7);
+    expect(files).toHaveLength(8);
+    expect(files).toContain("wrangler.bootstrap.jsonc");
     for (const file of files) {
       const config = JSON.parse(await read(file)) as Record<string, unknown>;
       expect(config.workers_dev).toBe(false);
       expect("assets" in config).toBe(!file.includes("triggers"));
       expect(config.preview_urls).toBe(/preview|release/.test(file));
-      if (/preview|closed/.test(file)) expect(config.routes).toBeUndefined();
+      if (/preview|closed|bootstrap/.test(file)) expect(config.routes).toBeUndefined();
       else expect(config.routes).toEqual([{ pattern: domain, custom_domain: true }]);
     }
     expect((await prepareRelease(root, options)).files).toEqual([]);
@@ -186,7 +189,7 @@ describe("local release preparation", () => {
   it("allows separate decisions without inventing missing public values", async () => {
     const { root, read, input } = await fixture();
     const result = await prepareRelease(root, { domain, write: true });
-    expect(result.files).toHaveLength(8);
+    expect(result.files).toHaveLength(9);
     expect(result.constants.signing).toEqual(pending().signing);
     expect(result.constants.maintainers).toEqual(pending().maintainers);
     expect(validateReleaseConstants(result.constants)).toHaveLength(6);

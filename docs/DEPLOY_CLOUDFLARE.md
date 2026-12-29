@@ -85,7 +85,7 @@ The initial public deployment must be described as a signed beta or release rehe
 6. Create no Cache Rule that overrides the signed `Cache-Control` values and no Transform Rule that mutates a signed body or required header.
 7. Create a least-privilege deployment API token scoped only to the QRWarden account and canonical zone. Set it through `CLOUDFLARE_API_TOKEN`; never place it in a command argument, source file, release artifact, or retained shell transcript.
 8. Create or identify the account's single persistent Cloudflare Access application whose destination is `all_preview_workers`. Keep only a catch-all Block policy attached so unknown previews are denied. If the account is shared, coordinate with the existing application's owners instead of replacing it. Never attach a QRWarden Service Auth policy to this account-wide application because that would grant the release token access to unrelated Worker previews.
-9. Once the first version upload creates the Worker and returns its immutable `worker_tag`, create a second persistent Access application with destination `preview_worker` for that exact Worker. Keep a catch-all Block policy attached. For each release window, add a short-lived Service Auth policy and token only to this QRWarden-specific application; Service Auth is evaluated before Block, and the specific destination takes precedence over the account-wide guard. Read back both persistent applications and their exact destinations before opening previews. Never delete either persistent application or its Block policy during routine QRWarden cleanup.
+9. After [detached creation](#first-signed-beta-or-rehearsal), once both maintainers have read back the Worker’s immutable `worker_tag`, create a second persistent Access application with destination `preview_worker` for that exact Worker. Keep a catch-all Block policy attached. For each release window, add a short-lived Service Auth policy and token only to this QRWarden-specific application; Service Auth is evaluated before Block, and the specific destination takes precedence over the account-wide guard. Read back both persistent applications and their exact destinations before opening previews. Never delete either persistent application or its Block policy during routine QRWarden cleanup.
 
 Read the response headers back from every preview and canonical hostname used in a release. `NEL`, `Report-To`, and `Reporting-Endpoints` must all be absent. The generated `_headers` file requests detachment, but it is not evidence that a platform-level reporting feature stayed disabled: Cloudflare can add headers after the static-asset layer. If any reporting header is present, stop, disable Network Error Logging or the equivalent account/zone feature, and repeat live verification until the exact response is free of reporting endpoints.
 
@@ -93,13 +93,14 @@ At steady state, `_qrwarden-release-key.<canonical-domain>` has exactly one TXT 
 
 ## Generated Wrangler configurations
 
-Use [local release preparation](../RELEASE.md#prepare-the-first-release-locally) to derive the TXT owner and all seven configurations from the approved [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). Review the files and run `npm run release:wrangler:check` before committing them. Writing these files does not change any Cloudflare setting. The profiles that enable previews apply only to the separate controlled release window described below.
+Use [local release preparation](../RELEASE.md#prepare-the-first-release-locally) to derive the TXT owner and all eight configurations from the approved [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). Review the files and run `npm run release:wrangler:check` before committing them. Writing these files does not change any Cloudflare setting. The profiles that enable previews apply only to the separate controlled release window described below.
 
 Their roles are intentionally narrow:
 
 | Configuration | Assets | Canonical domain | Preview URLs | Use |
 | --- | --- | --- | --- | --- |
 | `wrangler.jsonc` | enabled | attached | disabled | canonical production asset-upload shape |
+| `wrangler.bootstrap.jsonc` | enabled | absent | disabled | one-time creation of a missing Worker with signed assets |
 | `wrangler.release.jsonc` | enabled | attached | enabled | repeat-release version upload |
 | `wrangler.preview.jsonc` | enabled | absent | enabled | first-release version upload before launch |
 | `wrangler.triggers.production.jsonc` | absent | attached | disabled | retain production, close previews, and inspect live state |
@@ -107,33 +108,37 @@ Their roles are intentionally narrow:
 | `wrangler.triggers.preview.jsonc` | absent | absent | enabled | first-release triggers and initial traffic deployment |
 | `wrangler.triggers.closed.jsonc` | absent | absent | disabled | close previews only after the custom domain is confirmed absent |
 
-Use the three asset-bearing configs only with `wrangler versions upload`. Use trigger-only configs with `wrangler triggers deploy` and with every version or deployment command that does not upload bytes. Trigger-only configs deliberately omit `assets`, so a clean verification machine never falls back to or validates a checkout-local `dist/`.
+Reserve `wrangler.bootstrap.jsonc` for the first detached deployment only. Use the three other asset-bearing configs only with `wrangler versions upload`. Use trigger-only configs with `wrangler triggers deploy` and with every version or deployment command that does not upload bytes. Trigger-only configs deliberately omit `assets`, so a clean verification machine never falls back to or validates a checkout-local `dist/`.
 
 `wrangler triggers deploy` is currently experimental and is separate from `wrangler versions upload`. Always run its dry run, apply it, and then read back preview, workers.dev, and custom-domain state. Omitting `routes` does not detach a custom domain already present on Cloudflare; emergency unpublish must use the exact domain ID and the Workers Domains API procedure below. A configuration file is intent; Cloudflare's returned state is evidence.
 
 ## Release workspace and evidence
 
-Use the repository-local Wrangler and an evidence directory outside the checkout:
+Use a dedicated shell in a clean checkout. Supply `APPROVED_VERSION` and `APPROVED_COMMIT` from the independently retained approval record. Set `ARTIFACTS` to the absolute signed artifact directory. Choose separate, new absolute paths for `STAGE` and `EVIDENCE` outside the checkout. Use the repository-local Wrangler.
 
 ```sh
-set -o pipefail
 set +x
+set -euo pipefail
+umask 077
 
 W=./node_modules/.bin/wrangler
 ACCOUNT_ID="$(jq -er '.cloudflare.accountId' release/constants.json)"
 WORKER="$(jq -er '.product.workerName' release/constants.json)"
 CANONICAL_DOMAIN="$(jq -er '.production.canonicalDomain' release/constants.json)"
-VERSION=0.1.0
-COMMIT=<40-lowercase-hex-release-commit>
+VERSION="$(jq -er '.version' package.json)"
+COMMIT="$(git rev-parse HEAD)"
+test "$VERSION" = "$APPROVED_VERSION"
+test "$COMMIT" = "$APPROVED_COMMIT"
+test -z "$(git status --porcelain=v1 --untracked-files=all)"
+node scripts/release/verify-local-release-commit.mjs
+npm run release:wrangler:check
 RELEASE_ID="v$VERSION+$COMMIT"
 ORIGIN="https://$CANONICAL_DOMAIN"
-ARTIFACTS=<absolute-signed-artifact-directory>
-STAGE=<absolute-empty-private-staging-directory>
-EVIDENCE=<absolute-private-evidence-directory>
 
 test "$($W --version)" = "$(node -p "require('./package.json').devDependencies.wrangler")"
 test -d "$ARTIFACTS"
 test ! -e "$STAGE"
+test ! -e "$EVIDENCE"
 mkdir -m 700 "$STAGE" "$EVIDENCE"
 
 cloudflare_api() {
@@ -254,10 +259,35 @@ If state or recovery cannot be verified, escalate to the release operator. Prese
 
 ## First signed beta or rehearsal
 
-The first deployment has no OLD Worker version. Its rollback is API detachment of the captured canonical-domain ID, not a claim that an earlier application version was restored.
+The first public launch has no independently verified OLD version. Its rollback is API detachment of the captured canonical-domain ID. A closed bootstrap deployment never counts as OLD.
 
-1. Read back the persistent account-wide Access preview guard and its catch-all Block policy. It must have no QRWarden Service Auth policy.
-2. Upload the signed candidate once without attaching the canonical domain:
+1. Verify the persistent account-wide Access preview guard and catch-all Block policy. It must have no QRWarden Service Auth policy. Both maintainers must confirm the exact account, the absence of routes and custom domains, and exclusive control over changes throughout this window. If an unexpected service, partial deployment or failed read appears, stop and reconcile it.
+
+2. **Only for an absent Worker**, create it with the closed bootstrap profile. Pinned Wrangler 4.177.0 rejects `versions upload` until an existing Worker has a script. A dry run skips that remote check. [Wrangler deploy](https://developers.cloudflare.com/workers/versions-and-deployments/) immediately assigns 100% to a version, so the initial Worker must have no route, custom domain, workers.dev address or preview access. Use the verified signed assets. Review the dry run and recheck absence immediately before creation. `--strict` alone does not establish absence.
+
+   ```sh
+   "$W" deploy -c wrangler.bootstrap.jsonc --assets "$STAGE/dist" --strict --dry-run
+   ```
+
+   ```sh
+   WRANGLER_OUTPUT_FILE_PATH="$EVIDENCE/bootstrap.jsonl" \
+   "$W" deploy -c wrangler.bootstrap.jsonc --assets "$STAGE/dist" --strict \
+     --tag "bootstrap-v$VERSION-$COMMIT" \
+     --message "Create detached QRWarden service for $COMMIT"
+   ```
+
+   Record one `deploy` event and reconcile its version with `deployments status -c wrangler.triggers.closed.jsonc --json`. Read the exact service back from the account and record its immutable Worker tag. A new Worker can have a null `worker_tag` in the creation event. Verify both URLs disabled, no routes or custom domains, and only the expected deployment. If resuming a documented, already-created detached Worker, skip creation and independently recheck its tag and closed state. Never repeat `deploy` after an ambiguous result or use it for a repeat release.
+
+3. Create or recheck the persistent QRWarden-specific `preview_worker` Access application for that exact Worker tag and its catch-all Block policy. Add the short-lived Service Auth policy and token only to this application. Read both guards back before enabling [version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/), which otherwise provide public access.
+
+   ```sh
+   "$W" triggers deploy -c wrangler.triggers.preview.jsonc --dry-run
+   "$W" triggers deploy -c wrangler.triggers.preview.jsonc
+   ```
+
+   Require `workers_dev == false`, previews enabled, no routes and no custom domain. If state is uncertain, close previews and stop.
+
+4. Upload one separately tagged NEW version from the same verified signed directory, still without attaching the canonical domain.
 
    ```sh
    WRANGLER_OUTPUT_FILE_PATH="$EVIDENCE/first-upload.jsonl" \
@@ -269,17 +299,7 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
      --message "QRWarden v$VERSION commit $COMMIT"
    ```
 
-3. Extract exactly one NEW version ID and `worker_tag` from the `version-upload` event. If Wrangler returns an ambiguous error, inspect `versions list -c wrangler.triggers.preview.jsonc --json` for the unique full tag before retrying. Never create a second version blindly. Create or read back the persistent QRWarden-specific `preview_worker` Access application for that exact `worker_tag`, verify its catch-all Block policy, and attach this release's short-lived Service Auth policy and token only to that application.
-4. Enable route-less previews and read the state back:
-
-   ```sh
-   "$W" triggers deploy -c wrangler.triggers.preview.jsonc --dry-run
-   "$W" triggers deploy -c wrangler.triggers.preview.jsonc
-   ```
-
-   Require `workers_dev == false`, previews enabled, and no custom domain. If the uploaded version has no discoverable version preview after this transition, stop the rehearsal; do not attach production. Rehearse that platform behavior before the signed launch window.
-
-5. Run the [pinned preview check](#live-verification-and-preview-credentials) and verify denial without credentials.
+5. Require exactly one `version-upload` event with the expected `worker_tag`, a new version ID and a protected version URL. Reconcile with `versions list -c wrangler.triggers.preview.jsonc --json` and the unique full release tag. On ambiguous failure inspect existing versions before retrying. Run the [pinned preview check](#live-verification-and-preview-credentials) and verify denial without credentials. Stop before attachment if any check fails.
 
 6. Deploy NEW at 100% while the canonical domain is still detached:
 
@@ -326,7 +346,7 @@ The first deployment has no OLD Worker version. Its rollback is API detachment o
 ## Repeat release with OLD and NEW
 
 1. Using `wrangler.triggers.production.jsonc`, capture `deployments status --json` and require exactly one OLD version at 100%. Capture `versions view "$OLD" --json` and the custom-domain state with the same asset-free config.
-2. Extract the prior signed release into a separate staging directory and run `release:verify:live` against ordinary production. Stop if live OLD differs from its signed bytes or headers.
+2. Use a separate clean [checkout of OLD](../DEPENDENCIES.md#decoder-provenance) with its own approved commit, keys, artifact contract, manifest digest and release ID for **every** OLD check, including pre-promotion and rollback. Verify and stage that signed release in a separate directory. From that checkout run `release:verify:live` against ordinary production. Stop if live OLD differs from its signed bytes or headers.
 3. Read back both persistent Access guards and their Block policies. Attach this release's short-lived Service Auth policy and token only to the QRWarden-specific `preview_worker` application.
 4. Enable previews without changing the existing custom domain:
 
@@ -464,7 +484,7 @@ Before or after promotion, restore the independently verified OLD version determ
   --yes
 ```
 
-Poll until OLD alone serves 100% of traffic. Verify ordinary production against OLD's signed dist. If NEW's service worker reached any client, prepare a separate corrective release through the full review process. Continue to cleanup only.
+Poll until OLD alone serves 100% of traffic. Repeat the [OLD verification](#repeat-release-with-old-and-new) using the separate OLD checkout and signed dist. If NEW's service worker reached any client, prepare a separate corrective release through the full review process. Continue to cleanup only.
 
 ## Cleanup and final publication
 

@@ -14,6 +14,15 @@ function validHost(domain) {
     domainToASCII(domain) === domain;
 }
 
+// Each contact must also work as one literal OpenSSH allowed_signers
+// principal. Keep this subset identical for roster and key enrollment.
+export function isMaintainerPrincipal(email) {
+  if (typeof email !== "string") return false;
+  const [local, domain, ...extra] = email.split("@");
+  return extra.length === 0 && validHost(domain) &&
+    /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*$/u.test(local);
+}
+
 export function releaseKeyOwner(domain) {
   const prefix = "_qrwarden-release-key.";
   if (!validHost(domain) || prefix.length + domain.length > 253) {
@@ -175,11 +184,9 @@ export function validateReleaseConstants(constants, { development = false, pendi
         names.add(identity);
       }
       if (literal(email, label + ".email")) {
-        const [local, domain, ...extra] = email.split("@");
-        if (email !== email.toLowerCase() || extra.length || !validHost(domain) ||
-            !/^[^.\s,;:()"\[\]\\]+(?:\.[^.\s,;:()"\[\]\\]+)*$/.test(local) ||
+        if (!isMaintainerPrincipal(email) ||
             /@(?:[^@]*\.)?(?:example\.(?:org|net|com)|example|invalid|test|localhost)$/.test(email)) {
-          errors.push(label + ".email must be a lowercase public contact address");
+          errors.push(label + ".email must be a lowercase public contact address usable as a literal Git signer");
         }
         if (emails.has(email)) errors.push("maintainer emails must be unique");
         emails.add(email);

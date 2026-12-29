@@ -70,6 +70,9 @@ export function renderWranglerConfig(
 export function wranglerFiles(constants, baseline) {
   return new Map([
     ["wrangler.jsonc", renderWranglerConfig(constants, baseline, false)],
+    // A first upload requires an existing Worker. Its initial deployment
+    // must have neither a public route nor version URLs.
+    ["wrangler.bootstrap.jsonc", renderWranglerConfig(constants, baseline, false, false)],
     ["wrangler.release.jsonc", renderWranglerConfig(constants, baseline, true)],
     ["wrangler.preview.jsonc", renderWranglerConfig(constants, baseline, true, false)],
     ["wrangler.triggers.production.jsonc", renderWranglerConfig(constants, baseline, false, true, false)],

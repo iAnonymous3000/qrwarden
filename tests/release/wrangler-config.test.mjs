@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   renderWranglerConfig,
   wranglerConfig,
+  wranglerFiles,
 } from "../../scripts/release/render-wrangler-configs.mjs";
 
 const constants = {
@@ -31,6 +32,21 @@ test("the first-release upload config cannot attach the canonical domain", () =>
     { ...wranglerConfig(constants, baseline, true), routes: undefined },
     { ...preview, routes: undefined },
   );
+});
+
+test("bootstrap is asset-only, detached and closed before a Worker-specific guard exists", () => {
+  const files = wranglerFiles(constants, baseline);
+  const bootstrap = JSON.parse(files.get("wrangler.bootstrap.jsonc"));
+  const preview = JSON.parse(files.get("wrangler.preview.jsonc"));
+  assert.deepEqual(bootstrap, { ...preview, preview_urls: false });
+  assert.deepEqual(bootstrap, {
+    ...JSON.parse(files.get("wrangler.triggers.closed.jsonc")),
+    assets: wranglerConfig(constants, baseline, false).assets,
+  });
+  for (const field of ["routes", "main", "route", "triggers", "services"]) {
+    assert.equal(field in bootstrap, false);
+  }
+  assert.equal(bootstrap.workers_dev, false);
 });
 
 test("trigger-only configs never validate or upload a checkout-local dist", () => {

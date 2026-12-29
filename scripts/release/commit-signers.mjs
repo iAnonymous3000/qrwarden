@@ -4,6 +4,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { assertCommit } from "./release-contract.mjs";
+import { isMaintainerPrincipal } from "./release-identity.mjs";
 
 export const SIGNERS_FILE = "release/commit-signers";
 
@@ -15,8 +16,10 @@ export function commitSigners(text, maintainers, { development = false } = {}) {
   const signers = new Map();
   for (const line of text.split("\n")) {
     if (line === "" || line.startsWith("#")) continue;
-    const match = /^([a-z0-9._+%-]+@[a-z0-9.-]+) namespaces="git" ssh-ed25519 ([A-Za-z0-9+/]{68})$/u.exec(line);
-    if (!match || !roster.has(match[1])) throw new Error("expected a Git signing key for a named maintainer");
+    const match = /^(\S+) namespaces="git" ssh-ed25519 ([A-Za-z0-9+/]{68})$/u.exec(line);
+    if (!match || !isMaintainerPrincipal(match[1]) || !roster.has(match[1])) {
+      throw new Error("expected a Git signing key for a named maintainer");
+    }
     const key = Buffer.from(match[2], "base64");
     // An OpenSSH Ed25519 public blob contains the SSH algorithm string
     // followed by one 32-byte key. Git and ssh-keygen verify the signature.
